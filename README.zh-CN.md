@@ -16,7 +16,7 @@
   </p>
 
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-v2.2-16a34a?logo=googlechrome&logoColor=white">
+    <img alt="Version" src="https://img.shields.io/badge/version-v2.2.1-16a34a?logo=googlechrome&logoColor=white">
     <img alt="Chrome Web Store" src="https://img.shields.io/badge/Chrome_Web_Store-Pending_Review-4285F4?logo=googlechrome&logoColor=white">
     <img alt="Manifest" src="https://img.shields.io/badge/manifest-v3-00aeec">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-27c499">
@@ -24,9 +24,9 @@
 </div>
 
 > [!NOTE]
-> ### ✅ v2.2 正式发布版
-> **KenEasy Gemini MCP Auto Helper v2.2** 现已正式发布！
-> 全新推出**默认模型锁定与全尺寸自动切换守护**（支持桌面宽屏、分屏、窄屏移动端、高缩放比例与后台最小化，检测到模型偏离自动切回默认模型，目标模型不可用或反复被切回时立即报错停止并弹出 `ERR` 桌面通知），叠加 Notion 极简双主题 UI、单对话独立开关与隔离急停、后台 / 最小化 / 熄屏 MAIN 世界点击升级、超时自动续接、拟人防降速节流与 6 层防刷熔断器，全部 **129/129** 项自动化与端到端测试全通过。
+> ### ✅ v2.2.1 正式发布版
+> **KenEasy Gemini MCP Auto Helper v2.2.1** 现已正式发布！
+> 进一步加固 MV3 后台稳定性：新增 **`chrome.storage.session` 延迟唤醒队列持久化与冷启动自动恢复**，以及后台卡死连接/思考指示器 **45 秒安全上限**，叠加默认模型锁定与全尺寸自动切换守护、Notion 极简双主题 UI、单对话独立开关与隔离急停、后台 / 最小化 / 熄屏 MAIN 世界点击升级、超时自动续接、拟人防降速节流与 6 层防刷熔断器，全部 **131/131** 项自动化与端到端测试全通过。
 > - 可在悬浮窗或设置弹窗中一键设置/探测默认模型、自定义续接话术或关键词，欢迎前往 [GitHub Issues](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/issues) 反馈。
 > - 欢迎各位开发者 Star 🌟 与提交 PR，共同完善 Gemini 网页端自动化生态！
 
@@ -44,8 +44,8 @@
 
 直接点击下方任意一个下载链接即可**一键自动下载 `.zip` 安装包**：
 
-- 📦 **[点击直接下载：手动安装完整包 (`KenEasy-Gemini-MCP-Auto-Helper-v2.2-manual-install.zip`)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v2.2/KenEasy-Gemini-MCP-Auto-Helper-v2.2-manual-install.zip)**（推荐，解压后含 `KenEasy-Gemini-MCP-Auto-Helper` 文件夹及说明文档）
-- 🏪 **[点击直接下载：纯净扩展包 (`KenEasy-Gemini-MCP-Auto-Helper-v2.2-store.zip`)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v2.2/KenEasy-Gemini-MCP-Auto-Helper-v2.2-store.zip)**（解压即根目录 `manifest.json`）
+- 📦 **[点击直接下载：手动安装完整包 (`KenEasy-Gemini-MCP-Auto-Helper-v2.2.1-manual-install.zip`)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v2.2.1/KenEasy-Gemini-MCP-Auto-Helper-v2.2.1-manual-install.zip)**（推荐，解压后含 `KenEasy-Gemini-MCP-Auto-Helper` 文件夹及说明文档）
+- 🏪 **[点击直接下载：纯净扩展包 (`KenEasy-Gemini-MCP-Auto-Helper-v2.2.1-store.zip`)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v2.2.1/KenEasy-Gemini-MCP-Auto-Helper-v2.2.1-store.zip)**（解压即根目录 `manifest.json`）
 
 安装步骤：
 1. 点击上方链接下载 `.zip` 压缩包并解压到本地目录（例如 `E:\code\KenEasy-Gemini-MCP-Auto-Helper`）。
@@ -263,6 +263,10 @@ popup.js, popup.html, popup.css
 ---
 
 ## 📝 更新记录
+
+### [v2.2.1](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/tag/v2.2.1) - 2026-12-08
+- **MV3 延迟唤醒队列持久化与冷启动恢复**：将每标签页的后台延迟唤醒任务持久化至 `chrome.storage.session`，在 Service Worker 休眠重启后自动恢复：刚到期的任务立即唤醒、未到期任务重新排期，超 5 分钟的陈旧记录自动清理。
+- **后台连接/思考指示器 45 秒防卡死上限**：后台或失焦标签页中保留 MCP 连接/思考状态保护期，同时在无「停止」按钮且回复内容 45 秒无变化时自动放行，避免残留动画导致自动续接永久卡死（**131/131 全通过**）。
 
 ### [v2.2](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/tag/v2.2) - 2026-11-24
 - **默认模型锁定与全尺寸自动切换守护**：新增 `modelLockEnabled`、`preferredModel`、`maxModelSwitchRetries`、`stopOnModelUnavailable` 配置，支持全局与单对话独立控制；HUD 内置无 `innerHTML` 可折叠模型配置面板，Popup 新增预设/探测模型芯片与一键「使用当前模型 / 探测模型 / 立即切回」；空闲、续点「继续」及超时自动续接前自动校验并切回默认模型。

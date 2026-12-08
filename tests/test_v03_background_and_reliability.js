@@ -1735,6 +1735,132 @@ function runTests(test) {
     assert.strictEqual(resolveClickTarget(mwcBtn, 1), mwcBtn);
     assert.strictEqual(resolveClickTarget(mwcBtn, 2), nativeBtn, 'Attempt 2 pierces MWC Shadow DOM button');
   });
+
+  // 17. Background stalled thinking/connecting indicator yields after 45s safety cap when output is frozen
+  test('background stalled thinking indicator yields after 45s safety cap when no Stop button and unchanged output', () => {
+    let now = 500000;
+    const { doc, win } = createEnv(GEMINI_ORIGIN + '/app/stalled-cap-test');
+    doc.hidden = true;
+    doc.visibilityState = 'hidden';
+
+    const spinner = doc.createElement('mat-progress-spinner', { rect: { width: 24, height: 24 } });
+    const thinking = doc.createElement('div', { className: 'thinking-indicator', text: 'Thinking...' });
+    const contBtn = doc.createElement('button', { text: '继续' });
+    addTurn(doc, 'Partial output awaiting continuation...', [contBtn]);
+    doc.body.appendChild(spinner);
+    doc.body.appendChild(thinking);
+
+    const engine = new GmahEngine({
+      doc,
+      win,
+      now: () => now,
+      settings: D.mergeSettings({
+        enabled: true,
+        autoContinue: true,
+        backgroundMode: true,
+        idleSettleMs: 1200,
+        continueCooldownMs: 0,
+        humanPacingEnabled: false
+      })
+    });
+
+    // At t=0 and t+30s: still protected as generating
+    assert.strictEqual(engine.scanOnce().reason, 'generating');
+    now += 30000;
+    assert.strictEqual(engine.scanOnce().reason, 'generating');
+    assert.strictEqual(contBtn.clickCount, 0);
+
+    // At t+46s (exceeds 45s safety cap): frozen thinking indicator yields and Auto-Continue proceeds
+    now += 16000;
+    const res = engine.scanOnce();
+    assert.strictEqual(res.action, 'clicked_continue');
+    assert.strictEqual(contBtn.clickCount, 1);
+  });
+
+  // 18. MV3 background controller persists scheduled ticks in storage.session and restores on cold start
+  test('background controller persists scheduled ticks to storage.session and restores/prunes on cold start', () => {
+    let clock = 100000;
+    const sessionStore = {};
+    const sentMessages = [];
+    const scheduledTimers = new Map();
+    let nextTimerId = 1;
+
+    const mockTimers = {
+      setTimeout: (fn, ms) => {
+        const id = nextTimerId++;
+        scheduledTimers.set(id, { fn, ms });
+        return id;
+      },
+      clearTimeout: (id) => {
+        scheduledTimers.delete(id);
+      },
+      setInterval: () => 999,
+      clearInterval: () => {}
+    };
+
+    const makeMockChrome = () => ({
+      runtime: { lastError: null, onConnect: { addListener: () => {} }, onMessage: { addListener: () => {} } },
+      storage: {
+        local: {
+          get: (_keys, cb) => cb({ [D.STORAGE_KEY]: { enabled: true, backgroundMode: true } }),
+          set: (_obj, cb) => cb && cb()
+        },
+        session: {
+          get: (keys, cb) => {
+            const out = {};
+            for (const k of keys) out[k] = sessionStore[k];
+            cb(out);
+          },
+          set: (obj, cb) => {
+            Object.assign(sessionStore, obj);
+            if (cb) cb();
+          }
+        },
+        onChanged: { addListener: () => {} }
+      },
+      tabs: {
+        query: (_q, cb) => cb([]),
+        sendMessage: (tabId, msg, cb) => {
+          sentMessages.push({ tabId, msg });
+          if (cb) cb({ ok: true });
+        },
+        update: () => {},
+        onUpdated: { addListener: () => {} },
+        onRemoved: { addListener: () => {} },
+        onActivated: { addListener: () => {} }
+      },
+      alarms: { create: () => {}, clear: () => {}, onAlarm: { addListener: () => {} } },
+      windows: { onFocusChanged: { addListener: () => {} } },
+      notifications: { onClicked: { addListener: () => {} } }
+    });
+
+    // Worker instance 1 schedules two delayed ticks -> persisted to storage.session
+    const bg1 = createBackgroundController(makeMockChrome(), mockTimers, () => clock);
+    bg1.init();
+    assert.strictEqual(bg1.scheduleDelayedTick(101, 2000, 'overdue_tick'), true);
+    assert.strictEqual(bg1.scheduleDelayedTick(102, 8000, 'future_tick'), true);
+    assert.ok(Array.isArray(sessionStore.gmah_scheduled_ticks));
+    assert.strictEqual(sessionStore.gmah_scheduled_ticks.length, 2);
+
+    // Inject a >5-minute stale entry to verify pruning
+    sessionStore.gmah_scheduled_ticks.push([103, { dueAt: clock - 400000, source: 'stale_tick' }]);
+
+    // Advance 3s and simulate MV3 Service Worker cold restart (fresh controller, cleared in-memory timers)
+    clock += 3000;
+    scheduledTimers.clear();
+    sentMessages.length = 0;
+
+    const bg2 = createBackgroundController(makeMockChrome(), mockTimers, () => clock);
+    bg2.init();
+
+    // Tab 101 was overdue by 1s -> pinged immediately; Tab 103 was >5m stale -> pruned, NOT pinged
+    assert.ok(sentMessages.some((m) => m.tabId === 101 && m.msg.source === 'overdue_tick'));
+    assert.ok(!sentMessages.some((m) => m.tabId === 103));
+    // Tab 102 is still 5s in the future -> rescheduled in memory & persisted alone in session storage
+    assert.deepStrictEqual(bg2.getScheduledTickTabIds(), [102]);
+    assert.strictEqual(sessionStore.gmah_scheduled_ticks.length, 1);
+    assert.strictEqual(sessionStore.gmah_scheduled_ticks[0][0], 102);
+  });
 }
 
 module.exports = { runTests };

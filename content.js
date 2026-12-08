@@ -3531,22 +3531,24 @@
       // which can leave a finished response's spinner/streaming-indicator stuck in DOM with opacity:1
       // after the Stop button is already gone. Once no Stop button and no new text arrive for >= 2.2s,
       // treat the lingering spinner as frozen UI rather than active generation so Auto-Continue runs in BG!
-      // Ensure the grace timer NEVER expires if MCP connectingText, tool calls, or thinking indicators are active!
+      // Keep grace timer active for MCP connectingText/tools/thinking, with a 45s safety cap if stalled.
       if (isBackgroundOrUnfocused(this.doc, this.win) && typeof now === 'number') {
+        const turnFp = computeResponseFingerprint(turns) || '';
         const hasConnecting = Boolean(this.detectConnectingStatus(roots, turns));
         const hasToolOrThinking = hasActiveToolOrThinking(this.doc, this.win, roots);
-        if (hasConnecting || hasToolOrThinking) {
-          this.bgNoStopSinceAt = now;
-          return true;
-        }
+        const graceMs = Math.max(2200, this.settings.idleSettleMs);
 
-        const turnFp = computeResponseFingerprint(turns) || '';
         if (this.bgNoStopSinceAt === 0 || turnFp !== this.bgNoStopTurnFp) {
           this.bgNoStopSinceAt = now;
           this.bgNoStopTurnFp = turnFp;
           return true;
         }
-        const graceMs = Math.max(2200, this.settings.idleSettleMs);
+        if (hasConnecting || hasToolOrThinking) {
+          if (now - this.bgNoStopSinceAt >= 45000) {
+            return false;
+          }
+          return true;
+        }
         if (now - this.bgNoStopSinceAt >= graceMs) {
           return false;
         }

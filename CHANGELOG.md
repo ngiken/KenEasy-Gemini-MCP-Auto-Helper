@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.2.1] - 2026-12-08
+
+### 🛡️ MV3 Background Resilience & Stalled-Spinner Safety Cap (`background.js`, `content.js`, `manifest.json`, `defaults.js`, `popup.html`)
+- **MV3 Scheduled-Tick Session Persistence (`persistScheduledTicks`, `restorePersistedScheduledTicks`)**:
+  - Persists pending per-tab delayed wake ticks into `chrome.storage.session` (`gmah_scheduled_ticks`) and restores them automatically on Service Worker cold start (`init`, `onStartup`, `onInstalled`).
+  - Immediately pings recently-overdue tabs, reschedules still-pending future ticks, and prunes stale (>5 min) entries so background continuation survives Chrome MV3 worker suspension cleanly.
+- **45-Second Safety Cap for Stalled Background Connecting / Thinking Indicators (`content.js`)**:
+  - Preserves grace-period protection for active MCP connecting / tool / thinking indicators in background/unfocused tabs while capping frozen no-Stop-button states at 45 seconds when response output has stopped changing, preventing indefinite stalls.
+- **Verification & Release Packages**:
+  - Added automated unit coverage for session-backed tick persistence/restoration and the 45s stalled-indicator cap (**131/131 passing tests** across 8 suites) and rebuilt `v2.2.1` store and manual-install packages.
+
+---
+
 ## [2.2] - 2026-11-24
 
 ### 🎯 Default Model Lock & Auto-Switch Guard (`defaults.js`, `content.js`, `background.js`, `hud.js`, `hud.css`, `popup.html`, `popup.js`, `popup.css`)

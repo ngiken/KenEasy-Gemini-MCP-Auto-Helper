@@ -471,6 +471,21 @@
       }
     }
 
+    function persistScheduledTicks() {
+      if (!api || !api.storage || !api.storage.session || typeof api.storage.session.set !== 'function') return;
+      try {
+        const rows = [];
+        for (const [tabId, entry] of scheduledTicks.entries()) {
+          if (typeof tabId === 'number' && entry && typeof entry.dueAt === 'number') {
+            rows.push([tabId, { dueAt: entry.dueAt, source: entry.source || 'scheduled' }]);
+          }
+        }
+        api.storage.session.set({ gmah_scheduled_ticks: rows }, () => {
+          void (api.runtime && api.runtime.lastError);
+        });
+      } catch (_) {}
+    }
+
     function clearScheduledTick(tabId) {
       const entry = scheduledTicks.get(tabId);
       if (entry) {
@@ -478,6 +493,7 @@
           t.clearTimeout(entry.timerId);
         } catch (_) {}
         scheduledTicks.delete(tabId);
+        persistScheduledTicks();
       }
     }
 
@@ -485,6 +501,7 @@
       for (const tabId of Array.from(scheduledTicks.keys())) {
         clearScheduledTick(tabId);
       }
+      persistScheduledTicks();
     }
 
     function scheduleDelayedTick(tabId, delayMs, source) {
@@ -503,16 +520,58 @@
       if (existing) {
         clearScheduledTick(tabId);
       }
+      const tickSource = source || 'scheduled';
       const timerId = t.setTimeout(() => {
         scheduledTicks.delete(tabId);
+        persistScheduledTicks();
         withLoadedSettings(() => {
           if (isAnyBackgroundActive()) {
-            pingTab(tabId, source || 'scheduled');
+            pingTab(tabId, tickSource);
           }
         });
       }, clamped);
-      scheduledTicks.set(tabId, { timerId, dueAt });
+      scheduledTicks.set(tabId, { timerId, dueAt, source: tickSource });
+      persistScheduledTicks();
       return true;
+    }
+
+    function restorePersistedScheduledTicks() {
+      if (!api || !api.storage || !api.storage.session || typeof api.storage.session.get !== 'function') return;
+      if (!isAnyBackgroundActive()) return;
+      try {
+        api.storage.session.get(['gmah_scheduled_ticks'], (res) => {
+          if (api.runtime && api.runtime.lastError) return;
+          if (!isAnyBackgroundActive()) return;
+          if (!res || !Array.isArray(res.gmah_scheduled_ticks)) return;
+          const now = nowFn();
+          const STALE_TICK_MS = 5 * 60 * 1000;
+          let changed = false;
+          for (const item of res.gmah_scheduled_ticks) {
+            if (!Array.isArray(item) || typeof item[0] !== 'number' || !item[1]) {
+              changed = true;
+              continue;
+            }
+            const tabId = item[0];
+            const dueAt = Number(item[1].dueAt);
+            const src = item[1].source || 'restored_tick';
+            if (!Number.isFinite(dueAt) || scheduledTicks.has(tabId)) {
+              changed = true;
+              continue;
+            }
+            if (dueAt <= now) {
+              changed = true;
+              if (now - dueAt <= STALE_TICK_MS) {
+                pingTab(tabId, src);
+              }
+            } else {
+              scheduleDelayedTick(tabId, dueAt - now, src);
+            }
+          }
+          if (changed) {
+            persistScheduledTicks();
+          }
+        });
+      } catch (_) {}
     }
 
     function wakeTabRenderer(tabId) {
@@ -1254,6 +1313,7 @@
       loadSettings(() => {
         ensureAlarm();
         syncAllGeminiTabs(false, true);
+        restorePersistedScheduledTicks();
       });
 
       if (!api) return;
@@ -1289,6 +1349,7 @@
           loadSettings(() => {
             ensureAlarm();
             syncAllGeminiTabs(false, true);
+            restorePersistedScheduledTicks();
           });
         });
       }
@@ -1297,6 +1358,7 @@
           loadSettings(() => {
             ensureAlarm();
             syncAllGeminiTabs(false, true);
+            restorePersistedScheduledTicks();
           });
         });
       }
@@ -1317,6 +1379,7 @@
       injectIntoTab,
       scheduleDelayedTick,
       clearScheduledTick,
+      restorePersistedScheduledTicks,
       keepServiceWorkerAlive,
       tickConnectedPorts,
       clearAllStallNotifications,
