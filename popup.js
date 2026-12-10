@@ -14,6 +14,30 @@
     let currentTabState = null;
     let currentTabMeta = null;
 
+    let preferredTabId = null;
+    let isStandaloneWindow = false;
+    try {
+      const search =
+        (typeof window !== 'undefined' && window.location && window.location.search) ||
+        (d && d.defaultView && d.defaultView.location && d.defaultView.location.search) ||
+        '';
+      if (search && typeof URLSearchParams === 'function') {
+        const params = new URLSearchParams(search);
+        isStandaloneWindow = params.get('standalone') === '1';
+        const rawTabId = Number(params.get('tabId'));
+        if (Number.isFinite(rawTabId) && rawTabId > 0) {
+          preferredTabId = rawTabId;
+        }
+      }
+    } catch (_) {}
+    if (isStandaloneWindow && d && d.body) {
+      if (d.body.classList && typeof d.body.classList.add === 'function') {
+        d.body.classList.add('standalone-mode');
+      } else {
+        d.body.className = `${String(d.body.className || '')} standalone-mode`.trim();
+      }
+    }
+
     const CHAT_TOGGLE_BINDINGS = [
       { id: 'chatEnabled', key: 'enabled' },
       { id: 'chatAutoAllow', key: 'autoAllow' },
@@ -21,7 +45,8 @@
       { id: 'chatBackgroundMode', key: 'backgroundMode' },
       { id: 'chatStallAlertEnabled', key: 'stallAlertEnabled' },
       { id: 'chatStallAutoRecoverEnabled', key: 'stallAutoRecoverEnabled' },
-      { id: 'chatModelLockEnabled', key: 'modelLockEnabled' }
+      { id: 'chatModelLockEnabled', key: 'modelLockEnabled' },
+      { id: 'chatAutoBranchOnRepeatedError', key: 'autoBranchOnRepeatedError' }
     ];
 
     function byId(id) {
@@ -99,6 +124,9 @@
         'preferAlwaysAllow',
         'fallbackSingleAllow',
         'autoContinue',
+        'autoTypeContinueWhenNoChip',
+        'autoErrorRecoverEnabled',
+        'autoBranchOnRepeatedError',
         'backgroundMode',
         'preventTabDiscard',
         'showHud',
@@ -131,6 +159,10 @@
       setVal('stallAutoRecoverMinutes', s.stallAutoRecoverMinutes);
       setVal('maxStallRecoveriesPerTask', s.maxStallRecoveriesPerTask);
       setVal('stallAutoRecoverPrompt', s.stallAutoRecoverPrompt);
+      setVal('missingChipContinueDelaySec', Math.round((s.missingChipContinueDelayMs || 4000) / 1000));
+      setVal('missingChipContinuePrompt', s.missingChipContinuePrompt || '继续');
+      setVal('errorBranchThreshold', s.errorBranchThreshold || 10);
+      setVal('maxErrorBranchesPerTask', s.maxErrorBranchesPerTask || 2);
       setVal('preferredModel', s.preferredModel || '');
       setVal('maxModelSwitchRetries', s.maxModelSwitchRetries);
       setVal('customAlwaysAllowKeywords', (s.customAlwaysAllowKeywords || []).join('\n'));
@@ -215,38 +247,29 @@
       }
     }
 
-    function renderModelChips(settings, tabState) {
+    function renderModelChips(settings) {
       const wrap = byId('modelPresetChips');
       if (!wrap || !d || typeof d.createElement !== 'function') return;
       wrap.textContent = '';
       const s = settings || currentSettings || D.DEFAULT_SETTINGS;
       const pref = (s.preferredModel || '').trim().toLowerCase();
-      const detected =
-        tabState && Array.isArray(tabState.availableModels) ? tabState.availableModels : [];
-      const presets = Array.isArray(D.MODEL_PRESETS) ? D.MODEL_PRESETS : ['Pro', 'Thinking', 'Fast'];
-      const seen = new Set();
-      const combined = [];
-      for (const name of detected.concat(presets)) {
-        if (typeof name !== 'string') continue;
+      // Strictly use curated preset models (no scraped/garbled DOM labels)
+      const presets = Array.isArray(D.MODEL_PRESETS)
+        ? D.MODEL_PRESETS
+        : ['Pro', 'Thinking', 'Fast', '3 Pro', '2.5 Pro', '2.5 Flash'];
+      for (const name of presets) {
+        if (typeof name !== 'string' || !name.trim()) continue;
         const clean = name.trim();
-        if (!clean) continue;
-        const key = clean.toLowerCase();
-        if (seen.has(key)) continue;
-        seen.add(key);
-        combined.push(clean);
-        if (combined.length >= 12) break;
-      }
-      for (const name of combined) {
         const chip = d.createElement('button');
         chip.type = 'button';
-        chip.className = pref && name.toLowerCase() === pref ? 'model-chip active' : 'model-chip';
-        chip.textContent = name;
+        chip.className = pref && clean.toLowerCase() === pref ? 'model-chip active' : 'model-chip';
+        chip.textContent = clean;
         chip.addEventListener('click', () => {
           const inp = byId('preferredModel');
-          if (inp) inp.value = name;
+          if (inp) inp.value = clean;
           saveSettings(
-            Object.assign({}, readSettingsFromForm(), { preferredModel: name }),
-            tr('toastModelSetCurrent', { model: name })
+            Object.assign({}, readSettingsFromForm(), { preferredModel: clean }),
+            tr('toastModelSetCurrent', { model: clean })
           );
         });
         wrap.appendChild(chip);
@@ -267,21 +290,7 @@
       currentTabState = tabState || null;
       currentTabMeta = meta || null;
       renderChatControl(tabState);
-      renderModelChips(currentSettings, tabState);
-
-      const detectedBadge = byId('detectedModelBadge');
-      if (detectedBadge) {
-        const detected = tabState && tabState.detectedModel ? String(tabState.detectedModel) : '';
-        detectedBadge.textContent = detected || tr('modelUnknown');
-        const mismatch = Boolean(
-          tabState && tabState.settings && tabState.settings.modelLockEnabled && tabState.modelMismatchActive
-        );
-        detectedBadge.className = mismatch
-          ? 'model-live-pill warn'
-          : detected
-            ? 'model-live-pill ok'
-            : 'model-live-pill';
-      }
+      renderModelChips(currentSettings);
 
       const liveEl = byId('statLive');
       if (!liveEl) return;
@@ -347,6 +356,10 @@
 
       const cooldownSec = getNum('continueCooldownSec', D.DEFAULT_SETTINGS.continueCooldownMs / 1000);
       const settleSec = getNum('idleSettleSec', D.DEFAULT_SETTINGS.idleSettleMs / 1000);
+      const missingChipDelaySec = getNum(
+        'missingChipContinueDelaySec',
+        (D.DEFAULT_SETTINGS.missingChipContinueDelayMs || 4000) / 1000
+      );
 
       return D.mergeSettings(
         Object.assign({}, currentSettings, {
@@ -356,6 +369,31 @@
           preferAlwaysAllow: getBool('preferAlwaysAllow', D.DEFAULT_SETTINGS.preferAlwaysAllow),
           fallbackSingleAllow: getBool('fallbackSingleAllow', D.DEFAULT_SETTINGS.fallbackSingleAllow),
           autoContinue: getBool('autoContinue', D.DEFAULT_SETTINGS.autoContinue),
+          autoTypeContinueWhenNoChip: getBool(
+            'autoTypeContinueWhenNoChip',
+            D.DEFAULT_SETTINGS.autoTypeContinueWhenNoChip
+          ),
+          missingChipContinueDelayMs: Math.round(missingChipDelaySec * 1000),
+          missingChipContinuePrompt:
+            byId('missingChipContinuePrompt')
+              ? getStr('missingChipContinuePrompt')
+              : currentSettings.missingChipContinuePrompt,
+          autoErrorRecoverEnabled: getBool(
+            'autoErrorRecoverEnabled',
+            D.DEFAULT_SETTINGS.autoErrorRecoverEnabled
+          ),
+          autoBranchOnRepeatedError: getBool(
+            'autoBranchOnRepeatedError',
+            D.DEFAULT_SETTINGS.autoBranchOnRepeatedError
+          ),
+          errorBranchThreshold: getNum(
+            'errorBranchThreshold',
+            D.DEFAULT_SETTINGS.errorBranchThreshold
+          ),
+          maxErrorBranchesPerTask: getNum(
+            'maxErrorBranchesPerTask',
+            D.DEFAULT_SETTINGS.maxErrorBranchesPerTask
+          ),
           backgroundMode: getBool('backgroundMode', D.DEFAULT_SETTINGS.backgroundMode),
           preventTabDiscard: getBool('preventTabDiscard', D.DEFAULT_SETTINGS.preventTabDiscard),
           showHud: getBool('showHud', D.DEFAULT_SETTINGS.showHud),
@@ -492,12 +530,14 @@
             if (cb) cb(null, { reason: 'no_tab', tabCount: 0 });
             return;
           }
-          // Prefer currently focused window & active tab so multi-browser/multi-tab status reflects what the user is looking at
+          // Prefer explicit sender tabId (from HUD "Detailed Settings"), else currently focused window & active tab
           const ordered = tabs.slice().sort((a, b) => {
+            const aPref = preferredTabId !== null && a && a.id === preferredTabId ? 8 : 0;
+            const bPref = preferredTabId !== null && b && b.id === preferredTabId ? 8 : 0;
             const aWin = focusedWinId !== null && a && a.windowId === focusedWinId ? 4 : 0;
             const bWin = focusedWinId !== null && b && b.windowId === focusedWinId ? 4 : 0;
-            const aScore = aWin + (a && a.active ? 2 : 0) + (a && a.highlighted ? 1 : 0);
-            const bScore = bWin + (b && b.active ? 2 : 0) + (b && b.highlighted ? 1 : 0);
+            const aScore = aPref + aWin + (a && a.active ? 2 : 0) + (a && a.highlighted ? 1 : 0);
+            const bScore = bPref + bWin + (b && b.active ? 2 : 0) + (b && b.highlighted ? 1 : 0);
             return bScore - aScore;
           });
           const targets = activeOnly ? ordered.slice(0, 1) : ordered;
@@ -641,6 +681,9 @@
         'preferAlwaysAllow',
         'fallbackSingleAllow',
         'autoContinue',
+        'autoTypeContinueWhenNoChip',
+        'autoErrorRecoverEnabled',
+        'autoBranchOnRepeatedError',
         'backgroundMode',
         'preventTabDiscard',
         'showHud',
@@ -657,7 +700,14 @@
         const el = byId(id);
         if (el) {
           el.addEventListener('change', () => {
-            saveSettings(null, tr('toastSynced'));
+            const next = readSettingsFromForm();
+            if (id === 'modelLockEnabled' && next.modelLockEnabled && !next.preferredModel) {
+              const fallbackPreset = (Array.isArray(D.MODEL_PRESETS) && D.MODEL_PRESETS[0]) || 'Pro';
+              next.preferredModel = fallbackPreset;
+              const inp = byId('preferredModel');
+              if (inp) inp.value = fallbackPreset;
+            }
+            saveSettings(next, tr('toastSynced'));
           });
         }
       }
@@ -667,6 +717,10 @@
         'dailyContinueLimit',
         'continueCooldownSec',
         'idleSettleSec',
+        'missingChipContinueDelaySec',
+        'missingChipContinuePrompt',
+        'errorBranchThreshold',
+        'maxErrorBranchesPerTask',
         'stallAlertMinutes',
         'stallAutoRecoverMinutes',
         'maxStallRecoveriesPerTask',
@@ -686,55 +740,6 @@
             scheduleAutoSave();
           });
         }
-      }
-
-      const btnUseCurrentModel = byId('btnUseCurrentModel');
-      if (btnUseCurrentModel) {
-        btnUseCurrentModel.addEventListener('click', () => {
-          sendToActiveGeminiTab({ type: 'GMAH_USE_CURRENT_MODEL' }, (state, meta) => {
-            renderLiveStatus(state, meta);
-            const detected = state && state.detectedModel ? String(state.detectedModel) : '';
-            if (detected) {
-              const inp = byId('preferredModel');
-              if (inp) inp.value = detected;
-              saveSettings(
-                Object.assign({}, readSettingsFromForm(), { preferredModel: detected }),
-                tr('toastModelSetCurrent', { model: detected })
-              );
-            } else if (meta && meta.reason === 'needs_reload') {
-              showToast(tr('toastNeedsReload'), true);
-            } else {
-              showToast(tr('toastModelNotDetected'), true);
-            }
-          });
-        });
-      }
-
-      const btnDetectModels = byId('btnDetectModels');
-      if (btnDetectModels) {
-        btnDetectModels.addEventListener('click', () => {
-          sendToActiveGeminiTab({ type: 'GMAH_DETECT_MODELS' }, (state, meta) => {
-            renderLiveStatus(state, meta);
-            if (!state) {
-              showToast(meta && meta.reason === 'needs_reload' ? tr('toastNeedsReload') : tr('toastNoGeminiTab'), true);
-              return;
-            }
-            const count = Array.isArray(state.availableModels) ? state.availableModels.length : 0;
-            if (count > 0) {
-              showToast(tr('toastModelDetectedCount', { count }));
-            } else {
-              // Menu opens asynchronously; fetch refreshed state shortly after
-              setTimeout(() => {
-                sendToActiveGeminiTab({ type: 'GMAH_GET_STATE' }, (refreshed, refreshedMeta) => {
-                  renderLiveStatus(refreshed, refreshedMeta);
-                  const n = refreshed && Array.isArray(refreshed.availableModels) ? refreshed.availableModels.length : 0;
-                  if (n > 0) showToast(tr('toastModelDetectedCount', { count: n }));
-                  else showToast(tr('toastModelNotDetected'), true);
-                });
-              }, 700);
-            }
-          });
-        });
       }
 
       const btnSwitchModelNow = byId('btnSwitchModelNow');

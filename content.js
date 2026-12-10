@@ -297,6 +297,137 @@
 
   const FOLLOWUP_PROMPT_OVERRIDE_CUES = ['?', '？'].concat(STRONG_FOLLOWUP_PROMPT_CUES);
 
+  const MISSING_CHIP_CONTINUE_CUES = [
+    '是否继续',
+    '是否需要继续',
+    '要继续吗',
+    '可以继续吗',
+    '要我继续',
+    '要不要继续',
+    '需要我继续',
+    '继续下一步',
+    '进入下一步',
+    '开始下一步',
+    '执行下一步',
+    '进行下一步',
+    '下一步吗',
+    '下一步？',
+    '下一步?',
+    '是否开始下一步',
+    '是否执行下一步',
+    '请确认是否继续',
+    '请确认',
+    '确认后继续',
+    '确认后我将',
+    '确认无误后',
+    '如果没问题',
+    '如无异议',
+    '需要我执行',
+    '需要我修改',
+    '需要我更新',
+    '回复继续',
+    '回复「继续」',
+    '回复 「继续」',
+    '回复“继续”',
+    '回复 “继续”',
+    '请直接回复继续',
+    '请直接回复「继续」',
+    '请直接回复 「继续」',
+    '回复「好」',
+    '回复好',
+    '回复是',
+    '输入继续',
+    '输入「继续」',
+    '告诉我是否继续',
+    '是否需要我继续',
+    '接下来继续',
+    '继续吗',
+    '继续？',
+    '继续?',
+    '要唔要继续',
+    '继续唔继续',
+    '是否繼續',
+    '是否需要繼續',
+    '要繼續嗎',
+    '可以繼續嗎',
+    '要我繼續',
+    '要不要繼續',
+    '需要我繼續',
+    '繼續下一步',
+    '進入下一步',
+    '開始下一步',
+    '執行下一步',
+    '下一步嗎',
+    '下一步？',
+    '請確認',
+    '是否開始下一步',
+    '是否執行下一步',
+    '請確認是否繼續',
+    '確認後繼續',
+    '回覆繼續',
+    '回覆「繼續」',
+    '回覆 「繼續」',
+    '請直接回覆繼續',
+    '請直接回覆「繼續」',
+    '請直接回覆 「繼續」',
+    '輸入繼續',
+    '繼續嗎',
+    '繼續？',
+    '繼續?',
+    'would you like me to continue',
+    'would you like me to proceed',
+    'would you like to continue',
+    'would you like to proceed',
+    'do you want me to continue',
+    'do you want me to proceed',
+    'shall i continue',
+    'shall i proceed',
+    'should i continue',
+    'should i proceed',
+    'want me to continue',
+    'want me to proceed',
+    'proceed to the next',
+    'move on to the next',
+    'continue with the next',
+    'ready for the next step',
+    'ready to proceed',
+    'let me know if you want me to continue',
+    'let me know if you would like me to continue',
+    "let me know if you'd like me to proceed",
+    'say continue',
+    'type continue',
+    'reply continue',
+    'reply "continue"',
+    'please reply "continue"',
+    'confirm to proceed',
+    '「続行」と返信',
+    '「続ける」と返信',
+    '続けますか',
+    '続行しますか',
+    '次のステップに進みますか'
+  ];
+
+  const POLITE_CLOSING_EXCLUSION_CUES = [
+    '随时告诉我',
+    '隨時告訴我',
+    '随时联系',
+    '如有其他问题',
+    '如有其他問題',
+    '如果还有其他',
+    '如果還有其他',
+    '还需要什么帮助',
+    '還需要什麼幫助',
+    '还有其他需要',
+    '還有其他需要',
+    'if you have any other questions',
+    'if you need anything else',
+    'anything else i can help',
+    'feel free to ask',
+    'let me know if you have any questions',
+    '何かお手伝いできることは',
+    '他にご質問があれば'
+  ];
+
   const STOP_BUTTON_COMBINED_SELECTOR = STOP_BUTTON_SELECTORS.join(',');
   const LOADING_COMBINED_SELECTOR = LOADING_SELECTORS.join(',');
   const ALERT_COMBINED_SELECTOR = ALERT_SELECTORS.join(',');
@@ -315,13 +446,37 @@
   ];
   const TOOL_OR_THINKING_COMBINED_SELECTOR = TOOL_OR_THINKING_SELECTORS.join(',');
 
-  function hasActiveToolOrThinking(doc, win, searchRoots) {
+  function hasActiveToolOrThinking(doc, win, searchRoots, turns) {
     if (!doc) return false;
     const roots = Array.isArray(searchRoots) ? searchRoots : collectSearchRoots(doc.body || doc, []);
     const nodes = queryAllFromRoots(roots, TOOL_OR_THINKING_COMBINED_SELECTOR, []);
     for (const n of nodes) {
       if (!n || isIgnoredAncestor(n)) continue;
-      if (isElementVisible(n, win, doc, { relaxHiddenLayout: true })) return true;
+      if (Array.isArray(turns) && turns.length > 0 && isInsideOlderTurn(n, turns)) continue;
+      if (!isElementVisible(n, win, doc, { relaxHiddenLayout: true })) continue;
+      const cls =
+        typeof n.className === 'string'
+          ? n.className
+          : (n.getAttribute && n.getAttribute('class')) || '';
+      const isExplicitLiveIndicator =
+        /\b(thinking-indicator|mcp-status|tool-execution)\b/i.test(cls) ||
+        (n.getAttribute && n.getAttribute('aria-busy') === 'true');
+      if (isExplicitLiveIndicator) return true;
+      // Completed Gemini responses keep collapsed "Show thinking" / "Used tool" blocks in DOM.
+      // Only treat generic tool/thinking blocks as active if they still have a live spinner/progressbar
+      // or an active connecting/running status label!
+      try {
+        if (
+          typeof n.querySelector === 'function' &&
+          n.querySelector('[aria-busy="true"], mat-progress-spinner, mat-progress-bar, [role="progressbar"], .streaming-indicator')
+        ) {
+          return true;
+        }
+      } catch (_) {}
+      const txt = (n.innerText || n.textContent || '').replace(/\s+/g, ' ').trim();
+      if (txt && txt.length <= 160 && D.containsKeyword(txt, CONNECTING_KEYWORDS)) {
+        return true;
+      }
     }
     return false;
   }
@@ -436,7 +591,7 @@
     const d = doc || (el.ownerDocument || (typeof document !== 'undefined' ? document : null));
 
     const isPageHidden = Boolean(d && d.hidden === true);
-    const isBgOrUnfocused = Boolean(d && isBackgroundOrUnfocused(d));
+    const isBgOrUnfocused = Boolean(d && isBackgroundOrUnfocused(d, w));
     let isWindowMinimized = false;
     try {
       isWindowMinimized = Boolean(
@@ -1249,8 +1404,166 @@
   const STALL_STOP_SETTLE_MS = 800;
   const STALL_STOP_RETRY_MS = 2500;
   const STALL_STOP_GIVEUP_MS = 6000;
+  const STALL_CONFIRM_RETRY_MS = 1500;
   const STALL_SEND_SETTLE_MS = 400;
   const STALL_SEND_FALLBACK_MS = 2000;
+
+  const CANCEL_GENERATION_DIALOG_SELECTORS = [
+    '[role="dialog"]',
+    '[role="alertdialog"]',
+    'dialog[open]',
+    'mat-dialog-container',
+    '.mat-mdc-dialog-container',
+    'mat-bottom-sheet-container',
+    '.cdk-overlay-pane',
+    '[aria-modal="true"]'
+  ];
+  const CANCEL_GENERATION_DIALOG_COMBINED = CANCEL_GENERATION_DIALOG_SELECTORS.join(',');
+
+  const CANCEL_GENERATION_TITLE_KEYWORDS = [
+    '要取消生成回答吗',
+    '取消生成回答',
+    '要停止生成回答吗',
+    '停止生成回答',
+    '要取消生成吗',
+    '要取消產生回答嗎',
+    '取消產生回答',
+    '要停止產生回答嗎',
+    '停止產生回答',
+    '要取消產生嗎',
+    'cancel generating response',
+    'cancel this response',
+    'cancel response',
+    'stop generating response',
+    'cancel generation',
+    '回答の生成をキャンセルしますか',
+    '生成をキャンセルしますか',
+    '回答の生成を停止しますか'
+  ];
+
+  const CANCEL_GENERATION_CONFIRM_LABELS = [
+    '是，取消',
+    '是, 取消',
+    '是,取消',
+    '是、取消',
+    '是 取消',
+    '是，取消生成',
+    '是, 取消生成',
+    '是，停止',
+    '是, 停止',
+    '是,停止',
+    '是的，取消',
+    '是的, 取消',
+    '是的,取消',
+    '确认取消',
+    '确定取消',
+    '确认停止',
+    '取消生成',
+    '停止生成',
+    '確認取消',
+    '確定取消',
+    '確認停止',
+    '取消產生',
+    '停止產生',
+    'yes, cancel',
+    'yes,cancel',
+    'yes cancel',
+    'yes, cancel response',
+    'yes, stop',
+    'yes,stop',
+    'yes stop',
+    'cancel response',
+    'stop generating',
+    'confirm cancel',
+    'はい、キャンセル',
+    'はい, キャンセル',
+    'はい,キャンセル',
+    'はい、キャンセルする',
+    'はい、中止',
+    'はい、停止',
+    'キャンセルする',
+    '生成をキャンセル',
+    '生成を停止'
+  ];
+
+  const CANCEL_CONFIRM_NEGATIVE_GUARD_RE = /不要|不取消|don't|do not|keep|いいえ|続行|继续|繼續/i;
+
+  function findCancelGenerationDialog(doc, win, searchRoots) {
+    if (!doc) return null;
+    const roots = Array.isArray(searchRoots) ? searchRoots : collectSearchRoots(doc.body || doc, []);
+    const dialogs = queryAllFromRoots(roots, CANCEL_GENERATION_DIALOG_COMBINED, []);
+    for (let i = dialogs.length - 1; i >= 0; i--) {
+      const dialog = dialogs[i];
+      if (!dialog || isIgnoredAncestor(dialog)) continue;
+      if (!isNodeDisplayed(dialog, win, doc, { relaxHiddenLayout: true })) continue;
+
+      const dRoots = collectSearchRoots(dialog, []);
+      let titleText = '';
+      const headings = queryAllFromRoots(
+        dRoots,
+        'h1, h2, h3, h4, [mat-dialog-title], .mat-mdc-dialog-title, [role="heading"]',
+        []
+      );
+      for (const h of headings) {
+        if (!h || !isNodeDisplayed(h, win, doc, { relaxHiddenLayout: true })) continue;
+        const txt = stripIconGlyphsAndLigatures(h.innerText || h.textContent || '');
+        if (txt && D.containsKeyword(txt, CANCEL_GENERATION_TITLE_KEYWORDS)) {
+          titleText = txt;
+          break;
+        }
+      }
+      if (!titleText) {
+        const raw = stripIconGlyphsAndLigatures(dialog.innerText || dialog.textContent || '');
+        if (raw && raw.length <= 600 && D.containsKeyword(raw, CANCEL_GENERATION_TITLE_KEYWORDS)) {
+          titleText = raw;
+        }
+      }
+      if (!titleText) continue;
+
+      const btns = queryAllFromRoots(
+        dRoots,
+        'button, [role="button"], a[role="button"], md-filled-button, md-outlined-button, md-text-button, md-tonal-button, md-elevated-button, mwc-button',
+        []
+      );
+      let confirmBtn = null;
+      let confirmLabel = '';
+      let confirmDisabled = false;
+      for (const btn of btns) {
+        if (!btn || isIgnoredAncestor(btn)) continue;
+        if (!isNodeDisplayed(btn, win, doc, { relaxHiddenLayout: true })) continue;
+        const lbl = getElementLabel(btn);
+        if (!lbl || CANCEL_CONFIRM_NEGATIVE_GUARD_RE.test(lbl)) continue;
+        const compactLbl = lbl.replace(/([,，、])\s+/g, '$1');
+        const hit =
+          D.matchButtonLabel(lbl, CANCEL_GENERATION_CONFIRM_LABELS, {
+            maxLen: 40,
+            mode: 'exact'
+          }) ||
+          (compactLbl !== lbl
+            ? D.matchButtonLabel(compactLbl, CANCEL_GENERATION_CONFIRM_LABELS, {
+                maxLen: 40,
+                mode: 'exact'
+              })
+            : null);
+        if (hit) {
+          confirmBtn = btn;
+          confirmLabel = lbl;
+          confirmDisabled =
+            isNodeDisabled(btn) || !isElementVisible(btn, win, doc, { relaxHiddenLayout: true });
+          break;
+        }
+      }
+
+      return {
+        dialog,
+        titleText,
+        confirmBtn,
+        confirmLabel,
+        confirmDisabled
+      };
+    }
+    return null;
+  }
 
   function isInsideHudOrNonComposer(el) {
     let cur = el;
@@ -1372,7 +1685,7 @@
       const btn = findClosestButtonAncestor(icon);
       if (btn && !isIgnoredAncestor(btn) && isElementVisible(btn, win, doc)) return btn;
     }
-    if (!strictOnly && isBackgroundOrUnfocused(doc)) {
+    if (!strictOnly && isBackgroundOrUnfocused(doc, win)) {
       for (const n of nodes) {
         if (!n || isIgnoredAncestor(n)) continue;
         if (isElementVisible(n, win, doc, { relaxHiddenLayout: true })) return n;
@@ -1936,7 +2249,7 @@
           ? el.className
           : (el.getAttribute && el.getAttribute('class')) || '';
       if (
-        /\b(disabled|is-disabled|mat-mdc-menu-item-disabled|mdc-list-item--disabled|locked|unavailable)\b/i.test(
+        /\b(disabled|is-disabled|mat-mdc-button-disabled|mdc-button--disabled|mat-mdc-menu-item-disabled|mdc-list-item--disabled|locked|unavailable)\b/i.test(
           cls
         )
       ) {
@@ -2028,11 +2341,34 @@
     return true;
   }
 
+  const ICON_LIGATURE_TOKEN_RE =
+    /\b(?:keyboard_arrow_down|keyboard_arrow_up|expand_more|expand_less|arrow_drop_down|arrow_drop_up|unfold_more|check_circle|radio_button_checked|radio_button_unchecked|auto_awesome|spark|sparkles|bolt|psychology|diamond|lock_outline|chevron_right|chevron_down|chevron_left|more_vert|more_horiz|check|done|lock|close)\b/gi;
+
+  function stripIconGlyphsAndLigatures(raw) {
+    if (typeof raw !== 'string') return '';
+    return raw
+      .replace(/[\u200B-\u200D\uFEFF\uFFFD]/g, '')
+      .replace(/[\uE000-\uF8FF]/g, ' ')
+      .replace(/[\u0000-\u001F\u007F]/g, ' ')
+      .replace(ICON_LIGATURE_TOKEN_RE, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function isGarbledModelText(str) {
+    if (typeof str !== 'string') return true;
+    const trimmed = str.trim();
+    if (!trimmed || trimmed.length > 64) return true;
+    // Reject strings containing no ASCII alphanumeric or CJK/Kana characters (pure icon/symbol noise)
+    if (!/[a-z0-9\u3040-\u30ff\u3400-\u9fff]/i.test(trimmed)) return true;
+    // Reject obvious CSS / code / HTML fragments
+    if (/[{}<>]|::|function\s*\(|var\s*\(--/i.test(trimmed)) return true;
+    return false;
+  }
+
   function cleanModelTriggerText(raw) {
     if (typeof raw !== 'string') return '';
-    let s = raw
-      .replace(/[\u200B-\u200D\uFEFF]/g, '')
-      .replace(/\s+/g, ' ')
+    let s = stripIconGlyphsAndLigatures(raw)
       .replace(/[▾▼⌄›>]+$/g, '')
       .trim();
     if (!s) return '';
@@ -2062,6 +2398,7 @@
       .replace(/\s*(?:selected|已选|已選|選択中)$/i, '')
       .trim();
 
+    if (isGarbledModelText(s)) return '';
     return s;
   }
 
@@ -2105,11 +2442,20 @@
       if (el.querySelector(MODEL_DROPDOWN_ICON_SELECTOR)) return true;
       const icons = el.querySelectorAll('mat-icon, .material-symbols-outlined, .material-symbols-rounded, .google-symbols');
       for (let i = 0; i < icons.length; i++) {
-        const txt = D.normalizeText(icons[i].textContent || '');
-        if (txt === 'keyboard_arrow_down' || txt === 'expand_more' || txt === 'arrow_drop_down' || txt === 'unfold_more') {
+        const fi = (icons[i].getAttribute && (icons[i].getAttribute('fonticon') || icons[i].getAttribute('data-mat-icon-name'))) || '';
+        const txt = D.normalizeText(fi || icons[i].textContent || '');
+        if (
+          txt === 'keyboard_arrow_down' ||
+          txt === 'expand_more' ||
+          txt === 'arrow_drop_down' ||
+          txt === 'unfold_more' ||
+          txt === 'stat_minus_1' ||
+          txt === 'chevron_down'
+        ) {
           return true;
         }
       }
+      if (el.querySelector('svg')) return true;
     } catch (_) {}
     return false;
   }
@@ -2230,13 +2576,15 @@
             btn.getAttribute('aria-haspopup') === 'true')
       );
       const hasChevron = hasDropdownArrowIcon(btn);
-      if (!hasPopup && !hasChevron) continue;
-
       const info = extractModelLabelFromTrigger(btn);
       if (!info.label || info.label.length > 40) continue;
 
       const matchesTarget = Boolean(preferredModel && D.isModelNameMatch(info.label, preferredModel));
       const matchesHint = Boolean(D.containsKeyword(info.label, KNOWN_MODEL_NAME_HINTS));
+      const matchesPresetExact = Boolean(
+        Array.isArray(D.MODEL_PRESETS) && D.MODEL_PRESETS.some((p) => D.isModelNameMatch(info.label, p))
+      );
+      if (!hasPopup && !hasChevron && !matchesPresetExact) continue;
       if (!matchesTarget && !matchesHint) continue;
 
       const score = (matchesTarget ? 20 : 10) + (hasPopup ? 5 : 0) + (hasChevron ? 3 : 0);
@@ -2325,23 +2673,24 @@
       }
 
       if (!title) {
-        const rawText = String(el.innerText || el.textContent || '');
+        const rawText = String(el.innerText || '');
         const firstLine = rawText
           .split(/[\r\n]+/)
-          .map((line) => line.replace(/[\u200B-\u200D\uFEFF]/g, '').trim())
-          .find((line) => line.length > 0);
+          .map((line) => stripIconGlyphsAndLigatures(line))
+          .find((line) => line.length > 0 && !isGarbledModelText(line));
         if (firstLine && firstLine.length <= 64 && firstLine.length < fullText.length) {
           title = firstLine;
         }
       }
       if (!title) {
-        title = fullText.slice(0, 64);
+        title = stripIconGlyphsAndLigatures(fullText).slice(0, 64);
       }
     }
 
+    const cleanFull = stripIconGlyphsAndLigatures(fullText);
     return {
       title: cleanModelTriggerText(title || ''),
-      fullText: fullText.replace(/\s+/g, ' ').trim()
+      fullText: cleanFull
     };
   }
 
@@ -2584,6 +2933,153 @@
     return best;
   }
 
+  const EXPLICIT_MODEL_MENU_CONTAINER_RE = /\b(?:bard-mode|model-menu|mode-list|model-list)\b/i;
+
+  function isModelMenuContainerNode(node) {
+    if (!node || node.nodeType !== 1) return false;
+    if (node.id === 'gmah-hud') return false;
+    if (node.getAttribute && node.getAttribute('data-gmah-ignore') === 'true') return false;
+    try {
+      const tag = (node.tagName || '').toUpperCase();
+      if (tag === 'BARD-MODE-SWITCHER-MENU' || tag === 'MAT-BOTTOM-SHEET-CONTAINER') return true;
+      const role = (node.getAttribute && node.getAttribute('role') || '').toLowerCase();
+      if (role === 'menu' || role === 'listbox') return true;
+      const testId = (node.getAttribute && node.getAttribute('data-test-id') || '').toLowerCase();
+      if (testId.includes('bard-mode-menu') || testId.includes('model-menu')) return true;
+      const cls =
+        typeof node.className === 'string'
+          ? node.className
+          : (node.getAttribute && node.getAttribute('class')) || '';
+      if (/\b(?:bard-mode-list|mat-mdc-menu-panel|mat-bottom-sheet-container|cdk-overlay-pane)\b/i.test(cls)) {
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function isExplicitModelMenuContainer(node) {
+    if (!node || node.nodeType !== 1) return false;
+    try {
+      const tag = (node.tagName || '').toUpperCase();
+      if (tag === 'BARD-MODE-SWITCHER-MENU') return true;
+      const testId = (node.getAttribute && node.getAttribute('data-test-id') || '').toLowerCase();
+      if (testId.includes('bard-mode-menu') || testId.includes('model-menu')) return true;
+      const cls =
+        typeof node.className === 'string'
+          ? node.className
+          : (node.getAttribute && node.getAttribute('class')) || '';
+      if (EXPLICIT_MODEL_MENU_CONTAINER_RE.test(cls)) return true;
+    } catch (_) {}
+    return false;
+  }
+
+  function extractUserSelectedModelFromEvent(ev, doc, win) {
+    if (!ev || !ev.isTrusted) return null;
+    const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
+    const chain = [];
+    const seen = new Set();
+    for (let i = 0; i < path.length; i++) {
+      const n = path[i];
+      if (n && n.nodeType === 1 && !seen.has(n)) {
+        seen.add(n);
+        chain.push(n);
+      }
+    }
+    let cur = ev.target;
+    let guard = 0;
+    while (cur && cur.nodeType === 1 && guard++ < 48) {
+      if (!seen.has(cur)) {
+        seen.add(cur);
+        chain.push(cur);
+      }
+      try {
+        cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+      } catch (_) {
+        cur = null;
+      }
+    }
+    if (chain.length === 0) return null;
+
+    let optionEl = null;
+    let menuContainer = null;
+    for (let i = 0; i < chain.length; i++) {
+      const node = chain[i];
+      if (node.id === 'gmah-hud' || (node.getAttribute && node.getAttribute('data-gmah-ignore') === 'true')) {
+        return null;
+      }
+      if (!optionEl) {
+        const tag = (node.tagName || '').toUpperCase();
+        const role = (node.getAttribute && node.getAttribute('role') || '').toLowerCase();
+        const cls =
+          typeof node.className === 'string'
+            ? node.className
+            : (node.getAttribute && node.getAttribute('class')) || '';
+        if (
+          role === 'menuitemradio' ||
+          role === 'menuitem' ||
+          role === 'option' ||
+          tag === 'BUTTON' ||
+          role === 'button' ||
+          /\b(?:mat-mdc-menu-item|bard-mode-list-button|mode-option|model-option)\b/i.test(cls)
+        ) {
+          optionEl = node;
+        }
+      }
+      if (optionEl && !menuContainer && isModelMenuContainerNode(node)) {
+        menuContainer = node;
+        break;
+      }
+    }
+
+    if (!optionEl || !menuContainer) return null;
+    if (isIgnoredForModelSwitcher(optionEl) || isIgnoredForModelSwitcher(menuContainer)) return null;
+    if ((optionEl.tagName || '').toUpperCase() === 'A' && optionEl.getAttribute && optionEl.getAttribute('href')) {
+      return null;
+    }
+
+    const { title, fullText } = extractOptionTitleAndText(optionEl);
+    const candidate = cleanModelTriggerText(title || '');
+    if (!candidate || candidate.length > 48 || isGarbledModelText(candidate)) return null;
+
+    const normCand = D.normalizeModelName(candidate);
+    if (!normCand || GENERIC_MODEL_TRIGGER_LABELS.has(normCand)) return null;
+    if (D.containsKeyword(candidate, NON_MODEL_TRIGGER_KEYWORDS)) return null;
+    if (getOptionUnavailableReason(optionEl, fullText, candidate, win, doc)) return null;
+
+    if (D.containsKeyword(candidate, MODEL_UPSELL_OPTION_KEYWORDS)) {
+      const isPureClose = /^(?:close|dismiss|关闭|關閉|閉じる)$/i.test(normCand);
+      const hasUpgrade = D.containsKeyword(fullText || candidate, [
+        'upgrade',
+        'subscribe',
+        'get gemini',
+        'google ai plan',
+        '升级',
+        '升級',
+        '开通',
+        '訂閱',
+        '订阅',
+        'アップグレード',
+        'learn more',
+        '了解更多'
+      ]);
+      if (isPureClose || hasUpgrade) return null;
+    }
+
+    const explicitMenu = isExplicitModelMenuContainer(menuContainer);
+    const matchesKnown = Boolean(
+      D.containsKeyword(candidate, KNOWN_MODEL_NAME_HINTS) ||
+        (Array.isArray(D.MODEL_PRESETS) && D.MODEL_PRESETS.some((p) => D.isModelNameMatch(candidate, p)))
+    );
+    if (!explicitMenu && !matchesKnown) {
+      const siblingOptions = collectModelOptionsInContainer(menuContainer, win, doc);
+      if (!isLikelyModelPickerOptions(siblingOptions, candidate)) {
+        return null;
+      }
+    }
+
+    return candidate;
+  }
+
   function dismissModelMenu(doc, win, triggerEl, menuContainer, clickFn) {
     const w = win || (typeof window !== 'undefined' ? window : null);
     const escOpts = {
@@ -2629,6 +3125,367 @@
     } catch (_) {}
   }
 
+  // ---------------------------------------------------------------------------
+  // Transient UI / Server / MCP Error Detection, Auto-Retry & >10 Auto-Branch
+  // ---------------------------------------------------------------------------
+
+  const TRANSIENT_ERROR_CONTAINER_SELECTORS = [
+    '[role="alert"]',
+    'mat-snack-bar-container',
+    '.error-message',
+    '.error-container',
+    '.error-card',
+    '.error-banner',
+    '.response-error',
+    '.tool-call-error',
+    '.mcp-error',
+    '.tool-error',
+    '[data-test-id*="error"]',
+    '[class*="error-state"]',
+    '[class*="error-pill"]',
+    '[class*="error-chip"]',
+    '[class*="error-toast"]'
+  ];
+  const TRANSIENT_ERROR_CONTAINER_COMBINED = TRANSIENT_ERROR_CONTAINER_SELECTORS.join(',');
+
+  const RETRY_ICON_SELECTOR =
+    'mat-icon[fonticon="refresh"],mat-icon[fonticon="replay"],mat-icon[fonticon="autorenew"],mat-icon[fonticon="sync"],mat-icon[fonticon="restart_alt"],mat-icon[data-mat-icon-name="refresh"],mat-icon[data-mat-icon-name="replay"],mat-icon[data-mat-icon-name="autorenew"],mat-icon[data-mat-icon-name="sync"]';
+
+  const RETRY_BUTTON_KEYWORDS = [
+    'retry',
+    'try again',
+    'reload',
+    'regenerate',
+    'redo',
+    'refresh',
+    '重试',
+    '重試',
+    '再试',
+    '再試',
+    '再试一次',
+    '再試一次',
+    '重新加载',
+    '重新載入',
+    '重新生成',
+    '重新尝试',
+    '重新嘗試',
+    '刷新',
+    '再試行',
+    'やり直す',
+    '再生成',
+    '再読み込み'
+  ];
+
+  const DISMISS_ERROR_BUTTON_KEYWORDS = [
+    'dismiss',
+    'close',
+    'ok',
+    'got it',
+    '关闭',
+    '關閉',
+    '知道了',
+    '忽略',
+    '閉じる'
+  ];
+
+  const SHORT_ERROR_SIGNALS = [
+    'error',
+    '错误',
+    '錯誤',
+    '报错',
+    '報錯',
+    '出错',
+    '出錯',
+    '失败',
+    '失敗',
+    'エラー'
+  ];
+
+  const NATIVE_BRANCH_BUTTON_SELECTORS = [
+    'button[aria-label*="branch" i]',
+    'button[aria-label*="fork" i]',
+    'button[aria-label*="分支"]',
+    '[data-test-id*="branch"]',
+    '[role="menuitem"][aria-label*="branch" i]',
+    '[role="menuitem"][aria-label*="分支"]'
+  ];
+  const NATIVE_BRANCH_BUTTON_COMBINED = NATIVE_BRANCH_BUTTON_SELECTORS.join(',');
+
+  const USER_QUERY_SELECTORS = [
+    'user-query',
+    '.user-query',
+    '[data-message-author-role="user"]',
+    '.query-content'
+  ];
+
+  const USER_EDIT_ICON_SELECTOR =
+    'mat-icon[fonticon="edit"],mat-icon[fonticon="edit_note"],mat-icon[data-mat-icon-name="edit"],mat-icon[data-mat-icon-name="edit_note"]';
+
+  const USER_EDIT_BUTTON_KEYWORDS = [
+    'edit',
+    'edit text',
+    'edit prompt',
+    '编辑',
+    '編輯',
+    '修改',
+    '編集'
+  ];
+
+  const USER_EDIT_SUBMIT_KEYWORDS = [
+    'update',
+    'save',
+    'submit',
+    'send',
+    '更新',
+    '保存',
+    '儲存',
+    '发送',
+    '傳送',
+    '送信',
+    '保存して送信'
+  ];
+
+  function isRetryButtonElement(btn, doc, win) {
+    if (!btn || btn.nodeType !== 1) return false;
+    if (isIgnoredAncestor(btn) || isStopButtonElement(btn)) return false;
+    if (!isElementVisible(btn, win, doc, { relaxHiddenLayout: true })) return false;
+    try {
+      if (typeof btn.querySelector === 'function' && btn.querySelector(RETRY_ICON_SELECTOR)) {
+        return true;
+      }
+      if (typeof btn.querySelectorAll === 'function') {
+        const icons = btn.querySelectorAll('mat-icon, .material-symbols-outlined, .material-symbols-rounded, .google-symbols');
+        for (let i = 0; i < icons.length; i++) {
+          const txt = D.normalizeText(icons[i].textContent || '');
+          if (txt === 'refresh' || txt === 'replay' || txt === 'autorenew' || txt === 'sync' || txt === 'restart_alt') {
+            return true;
+          }
+        }
+      }
+    } catch (_) {}
+    const lbl = getElementLabel(btn);
+    const aria = (btn.getAttribute && (btn.getAttribute('aria-label') || btn.getAttribute('title'))) || '';
+    const combined = `${lbl} ${aria}`.trim();
+    if (!combined || combined.length > 64) return false;
+    return Boolean(
+      D.matchButtonLabel(lbl, RETRY_BUTTON_KEYWORDS, { maxLen: 40, mode: 'exact_or_contains' }) ||
+        D.matchButtonLabel(aria, RETRY_BUTTON_KEYWORDS, { maxLen: 64, mode: 'exact_or_contains' })
+    );
+  }
+
+  function findRetryButtonNear(node, doc, win) {
+    if (!node) return null;
+    const scanContainer = (container) => {
+      if (!container || typeof container.querySelectorAll !== 'function') return null;
+      const roots = collectSearchRoots(container, []);
+      const btns = queryAllFromRoots(roots, 'button, [role="button"]', []);
+      for (const btn of btns) {
+        if (isRetryButtonElement(btn, doc, win)) return btn;
+      }
+      return null;
+    };
+
+    const direct = scanContainer(node);
+    if (direct) return direct;
+
+    let parent = null;
+    try {
+      parent = node.parentElement || (node.getRootNode && node.getRootNode().host) || null;
+    } catch (_) {}
+    for (let depth = 0; depth < 2 && parent; depth++) {
+      const tag = (parent.tagName || '').toUpperCase();
+      if (tag === 'BODY' || tag === 'HTML' || tag === 'MAIN') break;
+      const hit = scanContainer(parent);
+      if (hit) return hit;
+      try {
+        parent = parent.parentElement || (parent.getRootNode && parent.getRootNode().host) || null;
+      } catch (_) {
+        parent = null;
+      }
+    }
+    return null;
+  }
+
+  function findDismissButtonInside(container, doc, win) {
+    if (!container || typeof container.querySelectorAll !== 'function') return null;
+    const roots = collectSearchRoots(container, []);
+    const btns = queryAllFromRoots(roots, 'button, [role="button"]', []);
+    for (const btn of btns) {
+      if (isIgnoredAncestor(btn) || isStopButtonElement(btn) || isRetryButtonElement(btn, doc, win)) continue;
+      if (!isElementVisible(btn, win, doc, { relaxHiddenLayout: true })) continue;
+      const lbl = getElementLabel(btn);
+      const aria = (btn.getAttribute && (btn.getAttribute('aria-label') || btn.getAttribute('title'))) || '';
+      if (
+        D.matchButtonLabel(lbl, DISMISS_ERROR_BUTTON_KEYWORDS, { maxLen: 32, mode: 'exact_or_contains' }) ||
+        D.matchButtonLabel(aria, DISMISS_ERROR_BUTTON_KEYWORDS, { maxLen: 48, mode: 'exact_or_contains' })
+      ) {
+        return btn;
+      }
+    }
+    return null;
+  }
+
+  const NON_ERROR_RESOLUTION_RE = /修复|修復|已解决|已解決|解决|解決|完成|成功|正常|fixed|solved|resolved|success|completed/i;
+
+  function hasExplicitErrorContainerHint(node) {
+    if (!node || node.nodeType !== 1) return false;
+    try {
+      const role = (node.getAttribute && node.getAttribute('role') || '').toLowerCase();
+      if (role === 'alert') return true;
+      const tag = (node.tagName || '').toUpperCase();
+      if (tag === 'MAT-SNACK-BAR-CONTAINER') return true;
+      const cls =
+        typeof node.className === 'string'
+          ? node.className
+          : (node.getAttribute && node.getAttribute('class')) || '';
+      const testId = (node.getAttribute && node.getAttribute('data-test-id') || '').toLowerCase();
+      return /\berror\b|error-|snack-bar|toast/i.test(cls) || testId.includes('error');
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function findStandaloneErrorWithReload(doc, win, searchRoots, turns, settings) {
+    if (!doc) return null;
+    const roots = Array.isArray(searchRoots) ? searchRoots : collectSearchRoots(doc.body || doc, []);
+    const btns = queryAllFromRoots(roots, 'button, [role="button"]', []);
+    const transientKws = (settings && settings.transientErrorKeywords) || D.DEFAULT_SETTINGS.transientErrorKeywords || [];
+    const quotaKws = (settings && settings.quotaErrorKeywords) || D.DEFAULT_SETTINGS.quotaErrorKeywords || [];
+
+    for (let i = btns.length - 1; i >= 0; i--) {
+      const btn = btns[i];
+      if (!isRetryButtonElement(btn, doc, win)) continue;
+      if (Array.isArray(turns) && turns.length > 0 && isInsideOlderTurn(btn, turns)) continue;
+
+      // Inspect surrounding wrapper (depth <= 2) for right-side / inline error badge + reload icon
+      let cur = null;
+      try {
+        cur = btn.parentElement || (btn.getRootNode && btn.getRootNode().host) || null;
+      } catch (_) {}
+      for (let depth = 0; depth < 2 && cur; depth++) {
+        const tag = (cur.tagName || '').toUpperCase();
+        if (tag === 'BODY' || tag === 'HTML' || tag === 'MAIN') break;
+        const explicitErr = hasExplicitErrorContainerHint(cur);
+        if (!explicitErr && (tag === 'MODEL-RESPONSE' || tag === 'MESSAGE-CONTENT')) break;
+        if (!explicitErr) {
+          const curCls =
+            typeof cur.className === 'string'
+              ? cur.className
+              : (cur.getAttribute && cur.getAttribute('class')) || '';
+          if (/\b(model-response|response-container|markdown)\b/i.test(curCls)) break;
+        }
+        const rawTxt = stripIconGlyphsAndLigatures(cur.innerText || cur.textContent || '');
+        if (rawTxt && rawTxt.length <= 240) {
+          if (D.containsKeyword(rawTxt, quotaKws)) return null;
+          let kwHit = D.containsKeyword(rawTxt, transientKws);
+          if (!kwHit && rawTxt.length <= 28 && !NON_ERROR_RESOLUTION_RE.test(rawTxt)) {
+            let hasProseBlock = false;
+            try {
+              hasProseBlock = Boolean(
+                !explicitErr &&
+                  typeof cur.querySelector === 'function' &&
+                  cur.querySelector('p, pre, code, ul, ol')
+              );
+            } catch (_) {}
+            if (!hasProseBlock) {
+              kwHit = D.containsKeyword(rawTxt, SHORT_ERROR_SIGNALS);
+            }
+          }
+          if (kwHit) {
+            return {
+              kind: 'right_error_reload',
+              detail: kwHit,
+              container: cur,
+              retryBtn: btn,
+              dismissBtn: findDismissButtonInside(cur, doc, win)
+            };
+          }
+        }
+        try {
+          cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+        } catch (_) {
+          cur = null;
+        }
+      }
+    }
+    return null;
+  }
+
+  function findNativeBranchButton(doc, win, searchRoots, turns) {
+    if (!doc) return null;
+    const roots = Array.isArray(searchRoots) ? searchRoots : collectSearchRoots(doc.body || doc, []);
+    const nodes = queryAllFromRoots(roots, NATIVE_BRANCH_BUTTON_COMBINED, []);
+    for (let i = nodes.length - 1; i >= 0; i--) {
+      const n = nodes[i];
+      if (!n || isIgnoredAncestor(n)) continue;
+      if (Array.isArray(turns) && turns.length > 0 && isInsideOlderTurn(n, turns)) continue;
+      if (!isElementVisible(n, win, doc, { relaxHiddenLayout: true })) continue;
+      return n;
+    }
+    return null;
+  }
+
+  function findLatestUserQueryEditButton(doc, win, searchRoots) {
+    if (!doc) return null;
+    const roots = Array.isArray(searchRoots) ? searchRoots : collectSearchRoots(doc.body || doc, []);
+    let queries = [];
+    for (const sel of USER_QUERY_SELECTORS) {
+      const found = queryAllFromRoots(roots, sel, []).filter((n) => n && !isIgnoredAncestor(n));
+      if (found.length > 0) {
+        queries = found;
+        break;
+      }
+    }
+    if (queries.length === 0) return null;
+    const latestQuery = queries[queries.length - 1];
+    const qRoots = collectSearchRoots(latestQuery, []);
+    const btns = queryAllFromRoots(qRoots, 'button, [role="button"]', []);
+    for (const btn of btns) {
+      if (!btn || isIgnoredAncestor(btn)) continue;
+      if (!isElementVisible(btn, win, doc, { relaxHiddenLayout: true })) continue;
+      try {
+        if (typeof btn.querySelector === 'function' && btn.querySelector(USER_EDIT_ICON_SELECTOR)) {
+          return { userQueryEl: latestQuery, editBtn: btn };
+        }
+      } catch (_) {}
+      const lbl = getElementLabel(btn);
+      const aria = (btn.getAttribute && (btn.getAttribute('aria-label') || btn.getAttribute('title'))) || '';
+      if (
+        D.matchButtonLabel(lbl, USER_EDIT_BUTTON_KEYWORDS, { maxLen: 32, mode: 'exact_or_contains' }) ||
+        D.matchButtonLabel(aria, USER_EDIT_BUTTON_KEYWORDS, { maxLen: 48, mode: 'exact_or_contains' })
+      ) {
+        return { userQueryEl: latestQuery, editBtn: btn };
+      }
+    }
+    return null;
+  }
+
+  function findEditSubmitButton(doc, win, searchRoots, userQueryEl) {
+    const scopedToQuery = Boolean(userQueryEl && userQueryEl.isConnected !== false);
+    const scope = scopedToQuery ? userQueryEl : (doc && (doc.body || doc));
+    if (!scope) return null;
+    const roots = collectSearchRoots(scope, []);
+    const btns = queryAllFromRoots(roots, 'button, [role="button"]', []);
+    for (let i = btns.length - 1; i >= 0; i--) {
+      const btn = btns[i];
+      if (!btn || isIgnoredAncestor(btn) || isStopButtonElement(btn)) continue;
+      if (!scopedToQuery) {
+        const cls = typeof btn.className === 'string' ? btn.className : '';
+        if (/\bsend-button\b/i.test(cls) || isInsideRichTextareaOrInputArea(btn)) continue;
+      }
+      if (!isElementVisible(btn, win, doc, { relaxHiddenLayout: true })) continue;
+      const lbl = getElementLabel(btn);
+      const aria = (btn.getAttribute && (btn.getAttribute('aria-label') || btn.getAttribute('title'))) || '';
+      if (
+        D.matchButtonLabel(lbl, USER_EDIT_SUBMIT_KEYWORDS, { maxLen: 32, mode: 'exact_or_contains' }) ||
+        D.matchButtonLabel(aria, USER_EDIT_SUBMIT_KEYWORDS, { maxLen: 48, mode: 'exact_or_contains' })
+      ) {
+        return btn;
+      }
+    }
+    return null;
+  }
+
   class GmahEngine {
     constructor(options) {
       const opts = options || {};
@@ -2643,6 +3500,7 @@
       this.onSettingsSave = typeof opts.onSettingsSave === 'function' ? opts.onSettingsSave : null;
       this.onChatOverridesSave = typeof opts.onChatOverridesSave === 'function' ? opts.onChatOverridesSave : null;
       this.onMainWorldClick = typeof opts.onMainWorldClick === 'function' ? opts.onMainWorldClick : null;
+      this.onMainWorldFillPrompt = typeof opts.onMainWorldFillPrompt === 'function' ? opts.onMainWorldFillPrompt : null;
       this.onStallAlert = typeof opts.onStallAlert === 'function' ? opts.onStallAlert : null;
       this.onStallResolved = typeof opts.onStallResolved === 'function' ? opts.onStallResolved : null;
       this.onBreakerTrip = typeof opts.onBreakerTrip === 'function' ? opts.onBreakerTrip : null;
@@ -2662,9 +3520,21 @@
           : D.mergeSettings(opts.settings);
       this.stats = D.normalizeStats(opts.stats, D.getTodayKey(new Date(this.safeNow())));
       this.mainWorldClickSeq = 0;
+      this.mainWorldFillSeq = 0;
 
       this.clickedElements = new Set();
       this.clickAttempts = new Map(); // el -> { kind, count, lastAttemptAt, label, tier }
+      this.initialStaleTurnFp = null;
+      this.handledFallbackTurnFps = new Set();
+      this.missingChipContinue = null;
+
+      // Transient UI / server / MCP error auto-recovery & optional >10 auto-branch state
+      this.consecutiveErrorCount = 0;
+      this.errorBranchCount = 0;
+      this.lastErrorRecoverAt = 0;
+      this.lastErrorTurnFp = null;
+      this.errorContinueFlow = null;
+      this.errorBranchFlow = null;
       this.taskContinueCount = 0;
       this.stagnantCount = 0;
       this.bgNoStopSinceAt = 0;
@@ -2778,6 +3648,12 @@
         if (!Number.isFinite(this.stallRecovery.phaseAt) || this.stallRecovery.phaseAt > now) {
           this.stallRecovery.phaseAt = now;
         }
+        if (
+          typeof this.stallRecovery.lastConfirmAt === 'number' &&
+          (!Number.isFinite(this.stallRecovery.lastConfirmAt) || this.stallRecovery.lastConfirmAt > now)
+        ) {
+          this.stallRecovery.lastConfirmAt = now;
+        }
       }
       if (!Number.isFinite(this.lastModelSwitchAt) || this.lastModelSwitchAt > now) {
         this.lastModelSwitchAt = 0;
@@ -2801,6 +3677,30 @@
         }
         if (!Number.isFinite(this.modelGuard.phaseAt) || this.modelGuard.phaseAt > now) {
           this.modelGuard.phaseAt = now;
+        }
+      }
+      if (this.missingChipContinue) {
+        if (!Number.isFinite(this.missingChipContinue.firstSeenAt) || this.missingChipContinue.firstSeenAt > now) {
+          this.missingChipContinue.firstSeenAt = now;
+        }
+        if (!Number.isFinite(this.missingChipContinue.phaseAt) || this.missingChipContinue.phaseAt > now) {
+          this.missingChipContinue.phaseAt = now;
+        }
+      }
+      if (!Number.isFinite(this.lastErrorRecoverAt) || this.lastErrorRecoverAt > now) {
+        this.lastErrorRecoverAt = 0;
+      }
+      if (this.errorContinueFlow) {
+        if (!Number.isFinite(this.errorContinueFlow.phaseAt) || this.errorContinueFlow.phaseAt > now) {
+          this.errorContinueFlow.phaseAt = now;
+        }
+      }
+      if (this.errorBranchFlow) {
+        if (!Number.isFinite(this.errorBranchFlow.startedAt) || this.errorBranchFlow.startedAt > now) {
+          this.errorBranchFlow.startedAt = now;
+        }
+        if (!Number.isFinite(this.errorBranchFlow.phaseAt) || this.errorBranchFlow.phaseAt > now) {
+          this.errorBranchFlow.phaseAt = now;
         }
       }
       if (this.clickAttempts && this.clickAttempts.size > 0) {
@@ -2827,6 +3727,14 @@
         let count = 0;
         for (const key of this.clickAttempts.keys()) {
           this.clickAttempts.delete(key);
+          if (++count >= excess) break;
+        }
+      }
+      if (this.handledFallbackTurnFps && this.handledFallbackTurnFps.size > 200) {
+        const excess = this.handledFallbackTurnFps.size - 200;
+        let count = 0;
+        for (const fp of this.handledFallbackTurnFps) {
+          this.handledFallbackTurnFps.delete(fp);
           if (++count >= excess) break;
         }
       }
@@ -2959,6 +3867,9 @@
         modelMismatchActive: Boolean(this.modelMismatchActive),
         modelSwitchingActive: Boolean(this.modelGuard),
         modelSwitchFailures: this.modelSwitchFailures,
+        consecutiveErrorCount: this.consecutiveErrorCount,
+        errorBranchCount: this.errorBranchCount,
+        errorRecoverActive: Boolean(this.errorContinueFlow || this.errorBranchFlow),
         lastStatusText: this.lastStatusText,
         circuitBreaker: Object.assign({}, this.circuitBreaker),
         logs: this.logs.slice()
@@ -3215,6 +4126,29 @@
       }
     }
 
+    triggerMainWorldFillPrompt(el, text, autoSend) {
+      if (!this.onMainWorldFillPrompt || typeof text !== 'string' || !text.trim()) return false;
+      let token = '';
+      if (el && typeof el.setAttribute === 'function') {
+        this.mainWorldFillSeq += 1;
+        token = `gmah_fill_${this.safeNow()}_${this.mainWorldFillSeq}`;
+        try {
+          el.setAttribute('data-gmah-fill-target', token);
+        } catch (_) {
+          token = '';
+        }
+      }
+      try {
+        this.onMainWorldFillPrompt({ token, text, autoSend: Boolean(autoSend) });
+        return true;
+      } catch (_) {
+        if (el && token && typeof el.removeAttribute === 'function') {
+          try { el.removeAttribute('data-gmah-fill-target'); } catch (_) {}
+        }
+        return false;
+      }
+    }
+
     ensureTodayStats() {
       const today = D.getTodayKey(new Date(this.now()));
       if (this.stats.date !== today) {
@@ -3382,6 +4316,12 @@
       }
       this.stallRecoveryCount = 0;
       this.stallRecoveryBaselineFp = null;
+      this.consecutiveErrorCount = 0;
+      this.errorBranchCount = 0;
+      this.lastErrorRecoverAt = 0;
+      this.lastErrorTurnFp = null;
+      this.errorContinueFlow = null;
+      this.errorBranchFlow = null;
       this.resetModelGuardState(true);
       this.modelSwitchFailures = 0;
       this.consecutiveModelReverts = 0;
@@ -3404,6 +4344,14 @@
       this.consecutiveModelReverts = 0;
       this.modelUnavailableCooldownUntil = 0;
       this.suppressInitialContinueUntil = 0;
+      this.initialStaleTurnFp = null;
+      this.missingChipContinue = null;
+      this.consecutiveErrorCount = 0;
+      this.errorBranchCount = 0;
+      this.lastErrorRecoverAt = 0;
+      this.lastErrorTurnFp = null;
+      this.errorContinueFlow = null;
+      this.errorBranchFlow = null;
       this.taskContinueCount = 0;
       this.stagnantCount = 0;
       this.bgNoStopSinceAt = 0;
@@ -3468,6 +4416,15 @@
 
       this.suppressInitialContinueUntil =
         this.ignoreStaleInitialContinue && !isFreshChatCreation ? this.now() + 2000 : 0;
+      this.initialStaleTurnFp = null;
+      this.missingChipContinue = null;
+      this.consecutiveErrorCount = 0;
+      this.errorBranchCount = 0;
+      this.lastErrorRecoverAt = 0;
+      this.lastErrorTurnFp = null;
+      this.errorContinueFlow = null;
+      this.errorBranchFlow = null;
+      this.handledFallbackTurnFps.clear();
       this.taskContinueCount = 0;
       this.stagnantCount = 0;
       this.bgNoStopSinceAt = 0;
@@ -3535,7 +4492,7 @@
       if (isBackgroundOrUnfocused(this.doc, this.win) && typeof now === 'number') {
         const turnFp = computeResponseFingerprint(turns) || '';
         const hasConnecting = Boolean(this.detectConnectingStatus(roots, turns));
-        const hasToolOrThinking = hasActiveToolOrThinking(this.doc, this.win, roots);
+        const hasToolOrThinking = hasActiveToolOrThinking(this.doc, this.win, roots, turns);
         const graceMs = Math.max(2200, this.settings.idleSettleMs);
 
         if (this.bgNoStopSinceAt === 0 || turnFp !== this.bgNoStopTurnFp) {
@@ -3564,6 +4521,7 @@
       const nodes = queryAllFromRoots(roots, CONNECTING_STATUS_COMBINED_SELECTOR, []);
       for (const n of nodes) {
         if (isIgnoredAncestor(n) || !isElementVisible(n, this.win, this.doc)) continue;
+        if (Array.isArray(turns) && turns.length > 0 && isInsideOlderTurn(n, turns)) continue;
         const txt = (n.innerText || n.textContent || '').replace(/\s+/g, ' ').trim();
         if (!txt || txt.length > 140) continue;
         if (D.containsKeyword(txt, CONNECTING_KEYWORDS)) {
@@ -3714,13 +4672,21 @@
         this.stallRecovery = null;
         this.stallRecoveryBlockedFp = failedFp;
         if (logKey) {
+          this.setStatus(logKey, logVars);
           this.addLog(this.tr(logKey, logVars));
+        } else {
+          this.setStatus('hudStatusMonitoring');
         }
         this.emitState();
         return null;
       };
 
       const executeFillPhase = (sr) => {
+        // Never type or send behind an open cancel-generation confirmation dialog
+        if (findCancelGenerationDialog(this.doc, this.win, searchRoots)) {
+          sr.phase = 'stopping';
+          return this.stepStallRecovery(now, turns, searchRoots, stallInfo);
+        }
         if (
           !sr.manual &&
           sr.typedChars === 0 &&
@@ -3780,6 +4746,9 @@
           this.fillInputFn(inputEl, sr.promptText, this.doc, this.win);
           sr.typedChars = sr.promptText.length;
         }
+        if (isBackgroundOrUnfocused(this.doc, this.win) && sr.typedChars >= sr.promptText.length) {
+          this.triggerMainWorldFillPrompt(inputEl, sr.promptText, false);
+        }
 
         const sendSettleMs = this.computeRecoverySendSettleMs(Boolean(sr.manual));
         sr.phase = 'sending';
@@ -3804,6 +4773,101 @@
         const sr = this.stallRecovery;
 
         if (sr.phase === 'stopping') {
+          // Handle Gemini's "Cancel generating response?" confirmation modal (e.g. "要取消生成回答吗？" -> "是，取消")
+          // Gemini may hide the Stop button while this modal is still open, so check it BEFORE findStopButton!
+          const cancelDialog = findCancelGenerationDialog(this.doc, this.win, searchRoots);
+          const computeStopGiveupMs = () => {
+            if (sr.dialogFirstSeenAt && sr.dialogFirstSeenAt - sr.startedAt >= 2000) {
+              return Math.min(STALL_STOP_GIVEUP_MS + 4000, sr.dialogFirstSeenAt - sr.startedAt + STALL_STOP_GIVEUP_MS);
+            }
+            return STALL_STOP_GIVEUP_MS;
+          };
+          if (cancelDialog) {
+            if (!sr.dialogFirstSeenAt) {
+              sr.dialogFirstSeenAt = now;
+            }
+            const stopGiveupMs = computeStopGiveupMs();
+            if (now - sr.startedAt >= stopGiveupMs) {
+              return abortRecovery('logStallRecoverFailed');
+            }
+            const confirmBtn = cancelDialog.confirmBtn;
+            if (!confirmBtn || cancelDialog.confirmDisabled) {
+              this.emitState();
+              return {
+                action: 'wait',
+                reason: 'stall_recover_confirm_wait',
+                retryInMs: 400
+              };
+            }
+            const confirmAttempts = sr.confirmAttempts || 0;
+            const sinceConfirm = sr.lastConfirmAt ? now - sr.lastConfirmAt : Infinity;
+            if (confirmAttempts === 0) {
+              sr.confirmAttempts = 1;
+              sr.lastConfirmAt = now;
+              sr.phaseAt = now;
+              this.clickFn(confirmBtn, this.win, 1, this.randomFn);
+              if (isBackgroundOrUnfocused(this.doc, this.win)) {
+                this.triggerMainWorldClick(
+                  confirmBtn,
+                  1,
+                  'stop_confirm',
+                  cancelDialog.confirmLabel || 'Yes, cancel'
+                );
+              }
+              this.addLog(
+                this.tr('logStallRecoverConfirmCancel', { label: cancelDialog.confirmLabel || 'Yes, cancel' })
+              );
+              this.emitState();
+              return {
+                action: 'stall_recover_confirm_cancel',
+                manual: Boolean(sr.manual),
+                label: cancelDialog.confirmLabel,
+                attempt: 1,
+                element: confirmBtn,
+                retryInMs: 600
+              };
+            }
+            if (sinceConfirm < STALL_CONFIRM_RETRY_MS) {
+              this.emitState();
+              return {
+                action: 'wait',
+                reason: 'stall_recover_confirm_closing',
+                retryInMs: Math.max(250, Math.min(800, STALL_CONFIRM_RETRY_MS - sinceConfirm))
+              };
+            }
+            if (confirmAttempts < 3) {
+              sr.confirmAttempts = confirmAttempts + 1;
+              sr.lastConfirmAt = now;
+              sr.phaseAt = now;
+              this.clickFn(confirmBtn, this.win, sr.confirmAttempts, this.randomFn);
+              // On retry attempts (>= 2), escalate to MAIN world even in foreground so Angular Material dialogs respond reliably
+              if (isBackgroundOrUnfocused(this.doc, this.win) || sr.confirmAttempts >= 2) {
+                this.triggerMainWorldClick(
+                  confirmBtn,
+                  sr.confirmAttempts,
+                  'stop_confirm',
+                  cancelDialog.confirmLabel || 'Yes, cancel'
+                );
+              }
+              this.emitState();
+              return {
+                action: 'stall_recover_confirm_cancel_retry',
+                manual: Boolean(sr.manual),
+                label: cancelDialog.confirmLabel,
+                attempt: sr.confirmAttempts,
+                element: confirmBtn,
+                retryInMs: 800
+              };
+            }
+            this.emitState();
+            return {
+              action: 'wait',
+              reason: 'stall_recover_confirm_closing',
+              retryInMs: Math.max(250, Math.min(800, stopGiveupMs - (now - sr.startedAt)))
+            };
+          }
+
+          const stopGiveupMs = computeStopGiveupMs();
           const stopBtn = findStopButton(this.doc, this.win, searchRoots);
           if (stopBtn) {
             const elapsed = now - sr.phaseAt;
@@ -3830,9 +4894,19 @@
                 retryInMs: 1200
               };
             }
-            if (now - sr.startedAt < STALL_STOP_GIVEUP_MS) {
+            if (now - sr.startedAt < stopGiveupMs) {
               this.emitState();
               return { action: 'wait', reason: 'stall_recover_stopping', retryInMs: 800 };
+            }
+            return abortRecovery('logStallRecoverFailed');
+          }
+
+          // After confirming a cancel dialog, also wait until active streaming/spinner finishes stopping
+          if (sr.confirmAttempts > 0 && this.isGenerating) {
+            if (now - sr.startedAt < stopGiveupMs) {
+              sr.phaseAt = now;
+              this.emitState();
+              return { action: 'wait', reason: 'stall_recover_stopping', retryInMs: 400 };
             }
             return abortRecovery('logStallRecoverFailed');
           }
@@ -3877,6 +4951,10 @@
         }
 
         if (sr.phase === 'sending') {
+          if (findCancelGenerationDialog(this.doc, this.win, searchRoots)) {
+            sr.phase = 'stopping';
+            return this.stepStallRecovery(now, turns, searchRoots, stallInfo);
+          }
           const targetSendSettleMs =
             typeof sr.sendSettleMs === 'number' && sr.sendSettleMs > 0
               ? sr.sendSettleMs
@@ -3925,6 +5003,10 @@
             method = 'button';
             targetEl = sendBtn;
           } else if (sinceFill < fallbackDeadlineMs) {
+            if (isBackgroundOrUnfocused(this.doc, this.win) && inputEl && !sr.bgFillRetried) {
+              sr.bgFillRetried = true;
+              this.triggerMainWorldFillPrompt(inputEl, sr.promptText, false);
+            }
             this.emitState();
             return {
               action: 'wait',
@@ -3933,6 +5015,9 @@
             };
           } else if (inputEl) {
             dispatchEnterKey(inputEl, this.win);
+            if (isBackgroundOrUnfocused(this.doc, this.win)) {
+              this.triggerMainWorldFillPrompt(inputEl, sr.promptText, true);
+            }
             method = 'enter';
             targetEl = inputEl;
           } else {
@@ -4023,9 +5108,10 @@
       }
 
       const stopBtn = findStopButton(this.doc, this.win, searchRoots);
+      const cancelDialog = findCancelGenerationDialog(this.doc, this.win, searchRoots);
       const inputEl = findPromptInput(this.doc, this.win, searchRoots);
-      if (!stopBtn && !inputEl) {
-        // Page lacks both Stop button and prompt input; fall back cleanly to desktop alert if enabled
+      if (!stopBtn && !cancelDialog && !inputEl) {
+        // Page lacks Stop button, cancel confirmation dialog, and prompt input; fall back cleanly to desktop alert if enabled
         return null;
       }
 
@@ -4033,27 +5119,37 @@
       const mins = Math.max(1, Math.floor(stallInfo.elapsedMs / 60000));
       const baselineFp = computeResponseFingerprint(turns);
 
-      if (stopBtn) {
+      if (stopBtn || cancelDialog) {
         const stopSettleMs = this.computeRecoveryStopSettleMs(false);
-        this.clickFn(stopBtn, this.win, 1, this.randomFn);
+        if (stopBtn && !cancelDialog) {
+          this.clickFn(stopBtn, this.win, 1, this.randomFn);
+          if (isBackgroundOrUnfocused(this.doc, this.win)) {
+            this.triggerMainWorldClick(stopBtn, 1, 'stop', 'Stop');
+          }
+        }
         this.stallRecovery = {
           phase: 'stopping',
           startedAt: now,
           phaseAt: now,
           stopSettleMs,
-          stopAttempts: 1,
+          stopAttempts: stopBtn && !cancelDialog ? 1 : 0,
+          confirmAttempts: 0,
+          lastConfirmAt: 0,
           fillAttempts: 0,
           sendAttempts: 0,
           typedChars: 0,
           minutes: mins,
           promptText,
           baselineFp,
-          hadStopButton: true,
+          hadStopButton: Boolean(stopBtn || cancelDialog),
           stallFp: stallInfo.fp,
           inputEl: null
         };
         this.setStatus('hudStatusStallStopping', { mins });
         this.addLog(this.tr('logStallRecoverStop', { mins, prompt: promptText }));
+        if (cancelDialog) {
+          return this.stepStallRecovery(now, turns, searchRoots, stallInfo);
+        }
         this.emitState();
         return {
           action: 'stall_recover_stop',
@@ -4100,6 +5196,7 @@
       const now = this.now();
       const searchRoots = collectSearchRoots(this.doc.body || this.doc, []);
       const turns = getAssistantTurns(this.doc, searchRoots);
+      this.isGenerating = this.detectGenerating(searchRoots, turns, now);
 
       // If a recovery is already mid-flight, promote to manual and advance immediately
       if (this.stallRecovery) {
@@ -4108,8 +5205,9 @@
       }
 
       const stopBtn = findStopButton(this.doc, this.win, searchRoots);
+      const cancelDialog = findCancelGenerationDialog(this.doc, this.win, searchRoots);
       const inputEl = findPromptInput(this.doc, this.win, searchRoots);
-      if (!stopBtn && !inputEl) {
+      if (!stopBtn && !cancelDialog && !inputEl) {
         this.addLog(this.tr('logForceRecoverNoTarget'));
         this.emitState();
         return { action: 'noop', reason: 'force_recover_no_target' };
@@ -4119,28 +5217,38 @@
       const baselineFp = computeResponseFingerprint(turns);
       this.stallRecoveryBlockedFp = null;
 
-      if (stopBtn) {
+      if (stopBtn || cancelDialog) {
         const stopSettleMs = this.computeRecoveryStopSettleMs(true);
-        this.clickFn(stopBtn, this.win, 1, this.randomFn);
+        if (stopBtn && !cancelDialog) {
+          this.clickFn(stopBtn, this.win, 1, this.randomFn);
+          if (isBackgroundOrUnfocused(this.doc, this.win)) {
+            this.triggerMainWorldClick(stopBtn, 1, 'stop', 'Stop');
+          }
+        }
         this.stallRecovery = {
           phase: 'stopping',
           manual: true,
           startedAt: now,
           phaseAt: now,
           stopSettleMs,
-          stopAttempts: 1,
+          stopAttempts: stopBtn && !cancelDialog ? 1 : 0,
+          confirmAttempts: 0,
+          lastConfirmAt: 0,
           fillAttempts: 0,
           sendAttempts: 0,
           typedChars: 0,
           minutes: Math.floor((this.stallElapsedMs || 0) / 60000),
           promptText,
           baselineFp,
-          hadStopButton: true,
+          hadStopButton: Boolean(stopBtn || cancelDialog),
           stallFp: this.stallFingerprint,
           inputEl: null
         };
         this.setStatus('hudStatusForceStopping', { prompt: promptText });
         this.addLog(this.tr('logForceRecoverStop', { prompt: promptText }));
+        if (cancelDialog) {
+          return this.stepStallRecovery(now, turns, searchRoots, { stalled: false, elapsedMs: this.stallElapsedMs, fp: this.stallFingerprint });
+        }
         this.emitState();
         return {
           action: 'stall_recover_stop',
@@ -4178,14 +5286,55 @@
       }
     }
 
+    /**
+     * Automatically records a model manually chosen by the user in Gemini's native UI
+     * so Model Lock remembers it and switches back if Gemini later changes to another model.
+     */
+    recordUserSelectedModel(modelName) {
+      const clean = D.sanitizeModelName(modelName, '');
+      if (!clean || isGarbledModelText(clean)) return false;
+
+      const now = this.safeNow();
+      const prevTarget = D.sanitizeModelName(this.settings.preferredModel, '');
+      this.detectedModel = clean;
+      this.modelGuard = null;
+      this.modelSwitchFailures = 0;
+      this.consecutiveModelReverts = 0;
+      this.recentModelSwitchTimestamps = [];
+      this.modelUnavailableCooldownUntil = 0;
+      this.modelMismatchActive = false;
+      this.lastModelSwitchAt = now;
+      this.lastModelVerifiedAt = now;
+
+      if (this.circuitBreaker.tripped && this.circuitBreaker.reasonCode === 'model_unavailable') {
+        this.clearBreaker();
+      }
+
+      const changedModel = !prevTarget || !D.isModelNameMatch(prevTarget, clean);
+      const patch = { preferredModel: clean };
+      if (!this.globalSettings.modelLockEnabled) {
+        patch.modelLockEnabled = true;
+      }
+      this.updateSettings(patch, true);
+      if (this.getCurrentChatOverride().modelLockEnabled === false) {
+        this.updateChatOverride({ modelLockEnabled: true }, true);
+      }
+
+      if (changedModel || !this.settings.modelLockEnabled) {
+        this.addLog(this.tr('logModelAutoRecorded', { model: clean }));
+      }
+      this.emitState();
+      return true;
+    }
+
     updateAvailableModelsFromOptions(options) {
       if (!Array.isArray(options) || options.length === 0) return;
       const seen = new Set();
       const list = [];
       for (const opt of options) {
         if (!opt || typeof opt.title !== 'string') continue;
-        const clean = D.sanitizeModelName(opt.title, '');
-        if (!clean) continue;
+        const clean = D.sanitizeModelName(cleanModelTriggerText(opt.title), '');
+        if (!clean || isGarbledModelText(clean)) continue;
         const key = clean.toLowerCase();
         if (seen.has(key)) continue;
         seen.add(key);
@@ -4305,13 +5454,20 @@
       }
 
       const maxRetries = Math.max(1, Number(this.settings.maxModelSwitchRetries) || 3);
+      const isBgNow = isBackgroundOrUnfocused(this.doc, this.win);
+      const openTimeoutMs = isBgNow ? 3600 : MODEL_SWITCH_OPEN_TIMEOUT_MS;
+      const verifyTimeoutMs = isBgNow ? 3600 : MODEL_SWITCH_VERIFY_TIMEOUT_MS;
 
       // Reset consecutive revert streak once the conversation makes real new output progress on target model
-      const curTurnFp = computeResponseFingerprint(turns);
-      if (this.lastModelSuccessTurnFp && curTurnFp && curTurnFp !== this.lastModelSuccessTurnFp) {
+      const curTurnFp = computeResponseFingerprint(turns) || '__empty__';
+      if (this.lastModelSuccessTurnFp && curTurnFp !== this.lastModelSuccessTurnFp) {
         this.consecutiveModelReverts = 0;
         this.recentModelSwitchTimestamps = [];
         this.lastModelSuccessTurnFp = null;
+      }
+      // Decay stale revert count once outside the active 90s revert window
+      if (this.lastModelSwitchAt > 0 && now - this.lastModelSwitchAt > MODEL_REVERT_WINDOW_MS) {
+        this.consecutiveModelReverts = 0;
       }
 
       // 1. Continue an in-progress multi-step model switch / inspection state machine
@@ -4343,13 +5499,13 @@
                 retryInMs: MODEL_SWITCH_OPEN_SETTLE_MS
               };
             }
-            if (elapsed < MODEL_SWITCH_OPEN_TIMEOUT_MS) {
+            if (elapsed < openTimeoutMs) {
               this.emitState();
               return {
                 action: 'wait',
                 reason: 'model_switch_awaiting_menu',
                 model: mg.targetModel,
-                retryInMs: Math.max(200, Math.min(400, MODEL_SWITCH_OPEN_TIMEOUT_MS - elapsed))
+                retryInMs: Math.max(200, Math.min(400, openTimeoutMs - elapsed))
               };
             }
             if (mg.inspectOnly) {
@@ -4398,7 +5554,8 @@
             return {
               action: 'model_verified',
               model: selectedOpt.title,
-              targetModel: mg.targetModel
+              targetModel: mg.targetModel,
+              retryInMs: 250
             };
           }
 
@@ -4521,7 +5678,8 @@
             return {
               action: 'model_switched',
               model: resolvedModel,
-              targetModel: mg.targetModel
+              targetModel: mg.targetModel,
+              retryInMs: 250
             };
           }
 
@@ -4547,17 +5705,18 @@
             return {
               action: 'model_switched',
               model: resolvedModel,
-              targetModel: mg.targetModel
+              targetModel: mg.targetModel,
+              retryInMs: 250
             };
           }
 
-          if (elapsed < MODEL_SWITCH_VERIFY_TIMEOUT_MS) {
+          if (elapsed < verifyTimeoutMs) {
             this.emitState();
             return {
               action: 'wait',
               reason: 'model_switch_verifying',
               model: mg.targetModel,
-              retryInMs: Math.max(250, Math.min(450, MODEL_SWITCH_VERIFY_TIMEOUT_MS - elapsed))
+              retryInMs: Math.max(250, Math.min(450, verifyTimeoutMs - elapsed))
             };
           }
 
@@ -4601,6 +5760,15 @@
       }
 
       if (!switcher) {
+        if (this.lastMutationAt > 0 && now - this.lastMutationAt < 2500) {
+          this.emitState();
+          return {
+            action: 'wait',
+            reason: 'model_switcher_settling',
+            model: targetModel,
+            retryInMs: 400
+          };
+        }
         return this.handleModelUnavailableFailure(
           now,
           targetModel,
@@ -4891,6 +6059,9 @@
       for (const n of alertNodes) {
         if (isIgnoredAncestor(n) || !isElementVisible(n, this.win, this.doc)) continue;
         const txt = (n.innerText || n.textContent || '').trim();
+        if (typeof D.isTurnToolLimitContinuePrompt === 'function' && D.isTurnToolLimitContinuePrompt(txt)) {
+          continue;
+        }
         const hit = D.containsKeyword(txt, this.settings.quotaErrorKeywords);
         if (hit) return hit;
       }
@@ -4898,10 +6069,509 @@
       // 2. Check latest assistant response only when short/error-like (avoids false positives in long coding/doc replies)
       const latestText = getLatestResponseText(turns);
       if (latestText && latestText.length <= 320) {
+        if (typeof D.isTurnToolLimitContinuePrompt === 'function' && D.isTurnToolLimitContinuePrompt(latestText)) {
+          return null;
+        }
         const hit = D.containsKeyword(latestText, this.settings.quotaErrorKeywords);
         if (hit) return hit;
       }
       return null;
+    }
+
+    /**
+     * Detects all recoverable transient Gemini errors:
+     * 1) Right-side / inline error badge + reload/retry icon button
+     * 2) Error snackbar / toast / alert banner / MCP tool error card
+     * 3) Short error assistant response (with optional regenerate/retry button)
+     * Hard quota/rate-limit errors are strictly excluded so Layer A trips immediately.
+     */
+    detectTransientError(turns, searchRoots) {
+      if (!this.doc) return null;
+      const roots = Array.isArray(searchRoots)
+        ? searchRoots
+        : collectSearchRoots(this.doc.body || this.doc, []);
+      const transientKws =
+        (this.settings && this.settings.transientErrorKeywords) ||
+        D.DEFAULT_SETTINGS.transientErrorKeywords ||
+        [];
+      const quotaKws =
+        (this.settings && this.settings.quotaErrorKeywords) ||
+        D.DEFAULT_SETTINGS.quotaErrorKeywords ||
+        [];
+
+      // Pass 1: Explicit error containers / alerts / snackbars / MCP tool error cards
+      const errNodes = queryAllFromRoots(roots, TRANSIENT_ERROR_CONTAINER_COMBINED, []);
+      for (let i = errNodes.length - 1; i >= 0; i--) {
+        const n = errNodes[i];
+        if (!n || isIgnoredAncestor(n)) continue;
+        if (Array.isArray(turns) && turns.length > 0 && isInsideOlderTurn(n, turns)) continue;
+        if (!isElementVisible(n, this.win, this.doc, { relaxHiddenLayout: true })) continue;
+        const txt = stripIconGlyphsAndLigatures(n.innerText || n.textContent || '');
+        if (!txt || txt.length > 280) continue;
+        if (D.containsKeyword(txt, quotaKws)) return null;
+        const kwHit = D.containsKeyword(txt, transientKws) || D.containsKeyword(txt, SHORT_ERROR_SIGNALS);
+        if (kwHit) {
+          const retryBtn = findRetryButtonNear(n, this.doc, this.win);
+          const dismissBtn = findDismissButtonInside(n, this.doc, this.win);
+          return {
+            kind: retryBtn ? 'error_banner_with_retry' : 'error_banner',
+            detail: kwHit,
+            container: n,
+            retryBtn,
+            dismissBtn
+          };
+        }
+      }
+
+      // Pass 2: Standalone right-side / inline error badge + reload icon button (even without role="alert")
+      const standalone = findStandaloneErrorWithReload(this.doc, this.win, roots, turns, this.settings);
+      if (standalone) return standalone;
+
+      // Pass 3: Short error assistant turn (e.g. "Something went wrong", "出了点问题", "MCP error")
+      if (Array.isArray(turns) && turns.length > 0) {
+        const latestTurn = turns[turns.length - 1];
+        const latestText = stripIconGlyphsAndLigatures(getLatestResponseText(turns));
+        if (latestText && latestText.length <= 320) {
+          if (typeof D.isTurnToolLimitContinuePrompt === 'function' && D.isTurnToolLimitContinuePrompt(latestText)) {
+            return null;
+          }
+          if (D.containsKeyword(latestText, quotaKws)) return null;
+          const kwHit =
+            D.containsKeyword(latestText, transientKws) ||
+            (latestText.length <= 24 && !NON_ERROR_RESOLUTION_RE.test(latestText)
+              ? D.containsKeyword(latestText, SHORT_ERROR_SIGNALS)
+              : null);
+          if (kwHit) {
+            const retryBtn = findRetryButtonNear(latestTurn, this.doc, this.win);
+            return {
+              kind: retryBtn ? 'turn_error_with_retry' : 'turn_error',
+              detail: kwHit,
+              container: latestTurn,
+              retryBtn,
+              dismissBtn: null
+            };
+          }
+        }
+      }
+
+      return null;
+    }
+
+    /**
+     * Auto-detects transient errors, clicks retry/reload or clears & continues (1..threshold retries),
+     * and if errors exceed threshold (default >10 consecutive retries), automatically creates a new branch
+     * when `autoBranchOnRepeatedError` is explicitly enabled (or safely trips `repeated_error` breaker).
+     */
+    stepErrorRecovery(now, turns, searchRoots) {
+      if (!this.settings.enabled || !this.settings.autoErrorRecoverEnabled) {
+        this.errorContinueFlow = null;
+        this.errorBranchFlow = null;
+        return null;
+      }
+      if (this.circuitBreaker.tripped) {
+        this.errorContinueFlow = null;
+        this.errorBranchFlow = null;
+        return null;
+      }
+
+      const isBgNow = isBackgroundOrUnfocused(this.doc, this.win);
+      const threshold = Math.max(3, Number(this.settings.errorBranchThreshold) || 10);
+      const maxBranches = Math.max(1, Number(this.settings.maxErrorBranchesPerTask) || 2);
+
+      // 1. Advance in-progress native Edit -> Update branch flow
+      if (this.errorBranchFlow) {
+        const bf = this.errorBranchFlow;
+        const submitBtn = findEditSubmitButton(this.doc, this.win, searchRoots, bf.userQueryEl);
+        if (submitBtn) {
+          this.clickFn(submitBtn, this.win, 1, this.randomFn);
+          if (isBgNow) {
+            this.triggerMainWorldClick(submitBtn, 1, 'error_branch_submit', 'Update');
+          }
+          this.errorBranchFlow = null;
+          this.errorBranchCount += 1;
+          this.consecutiveErrorCount = 0;
+          this.lastErrorRecoverAt = now;
+          this.lastMutationAt = now;
+          this.recordAutomatedAction(now);
+          this.setStatus('hudStatusErrorBranched', {
+            branch: this.errorBranchCount,
+            maxBranch: maxBranches
+          });
+          this.addLog(
+            this.tr('logErrorBranchSuccess', {
+              method: 'Edit -> Update',
+              branch: this.errorBranchCount,
+              maxBranch: maxBranches
+            })
+          );
+          this.emitState();
+          return {
+            action: 'error_branch_created',
+            method: 'edit_branch',
+            branchCount: this.errorBranchCount,
+            maxBranches,
+            element: submitBtn,
+            retryInMs: 600
+          };
+        }
+
+        const elapsed = now - bf.startedAt;
+        if (elapsed < 3200) {
+          this.emitState();
+          return {
+            action: 'wait',
+            reason: 'error_branch_awaiting_submit',
+            retryInMs: Math.max(200, Math.min(450, 3200 - elapsed))
+          };
+        }
+
+        // Edit box didn't open or no Update button appeared -> fall back safely
+        this.errorBranchFlow = null;
+        this.addLog(this.tr('logErrorBranchFailed'));
+        this.tripBreaker('repeated_error', null, 'breakerReasonRepeatedError', { max: threshold });
+        return { action: 'tripped', reason: 'repeated_error', max: threshold };
+      }
+
+      // 2. Advance in-progress error-continue send flow (when error had no Retry button)
+      if (this.errorContinueFlow && this.errorContinueFlow.phase === 'sending') {
+        const ef = this.errorContinueFlow;
+        const settleMs = this.settings.humanPacingEnabled ? 450 : 250;
+        const sinceFill = now - ef.phaseAt;
+        if (sinceFill < settleMs) {
+          this.emitState();
+          return {
+            action: 'wait',
+            reason: 'error_recover_send_settle',
+            retryInMs: Math.max(150, settleMs - sinceFill)
+          };
+        }
+
+        const inputEl =
+          ef.inputEl && ef.inputEl.isConnected
+            ? ef.inputEl
+            : findPromptInput(this.doc, this.win, searchRoots);
+        const sendBtn = findSendButton(this.doc, this.win, searchRoots);
+        let method = null;
+        let targetEl = null;
+
+        if (sendBtn) {
+          this.clickFn(sendBtn, this.win, 1, this.randomFn);
+          if (isBgNow && (!inputEl || readPromptInputText(inputEl).length > 0)) {
+            this.triggerMainWorldClick(sendBtn, 2, 'send', 'Send');
+          }
+          method = 'button';
+          targetEl = sendBtn;
+        } else if (sinceFill < settleMs + STALL_SEND_FALLBACK_MS) {
+          if (isBgNow && inputEl && !ef.bgFillRetried) {
+            ef.bgFillRetried = true;
+            this.triggerMainWorldFillPrompt(inputEl, ef.promptText, false);
+          }
+          this.emitState();
+          return {
+            action: 'wait',
+            reason: 'error_recover_awaiting_send',
+            retryInMs: Math.max(200, Math.min(500, settleMs + STALL_SEND_FALLBACK_MS - sinceFill))
+          };
+        } else if (inputEl) {
+          dispatchEnterKey(inputEl, this.win);
+          if (isBgNow) {
+            this.triggerMainWorldFillPrompt(inputEl, ef.promptText, true);
+          }
+          method = 'enter';
+          targetEl = inputEl;
+        } else {
+          this.errorContinueFlow = null;
+          return null;
+        }
+
+        const isBranchFallback = Boolean(ef.isBranchFallback);
+        const promptText = ef.promptText;
+        this.errorContinueFlow = null;
+        this.lastErrorRecoverAt = now;
+        this.lastMutationAt = now;
+        this.recordAutomatedAction(now);
+
+        if (isBranchFallback) {
+          this.errorBranchCount += 1;
+          this.consecutiveErrorCount = 0;
+          this.setStatus('hudStatusErrorBranched', {
+            branch: this.errorBranchCount,
+            maxBranch: maxBranches
+          });
+          this.addLog(
+            this.tr('logErrorBranchSuccess', {
+              method: 'Fresh Continue',
+              branch: this.errorBranchCount,
+              maxBranch: maxBranches
+            })
+          );
+          this.emitState();
+          return {
+            action: 'error_branch_created',
+            method: 'composer_branch',
+            prompt: promptText,
+            branchCount: this.errorBranchCount,
+            maxBranches,
+            element: targetEl,
+            retryInMs: 600
+          };
+        }
+
+        this.emitState();
+        return {
+          action: 'error_recover_sent',
+          prompt: promptText,
+          method,
+          count: this.consecutiveErrorCount,
+          max: threshold,
+          element: targetEl,
+          retryInMs: this.settings.errorRecoverCooldownMs
+        };
+      }
+
+      // 3. Detect any active transient error on page
+      const errInfo = this.detectTransientError(turns, searchRoots);
+      const curFp = computeResponseFingerprint(turns) || '';
+
+      if (!errInfo) {
+        // Genuine recovery: no error visible & output progressed to a new turn -> reset counter cleanly
+        if (
+          this.consecutiveErrorCount > 0 &&
+          !this.isGenerating &&
+          curFp &&
+          this.lastErrorTurnFp &&
+          curFp !== this.lastErrorTurnFp
+        ) {
+          this.consecutiveErrorCount = 0;
+          this.lastErrorTurnFp = null;
+          this.addLog(this.tr('logErrorRecovered'));
+          if (this.statusKey === 'hudStatusErrorRetrying') {
+            this.setStatus('hudStatusMonitoring');
+          }
+          this.emitState();
+        }
+        return null;
+      }
+
+      // Cooldown between error recovery attempts
+      const cooldownMs = Math.max(1000, Number(this.settings.errorRecoverCooldownMs) || 3500);
+      if (this.lastErrorRecoverAt > 0 && now - this.lastErrorRecoverAt < cooldownMs) {
+        const rem = Math.max(200, cooldownMs - (now - this.lastErrorRecoverAt));
+        this.emitState();
+        return {
+          action: 'wait',
+          reason: 'error_recover_cooldown',
+          detail: errInfo.detail,
+          retryInMs: rem
+        };
+      }
+
+      this.consecutiveErrorCount += 1;
+      this.lastErrorRecoverAt = now;
+      this.lastErrorTurnFp = curFp || '__error__';
+
+      // 4. Exceeded threshold (default strictly > 10 consecutive error retries!)
+      if (this.consecutiveErrorCount > threshold) {
+        if (this.settings.autoBranchOnRepeatedError && this.errorBranchCount < maxBranches) {
+          this.setStatus('hudStatusErrorBranching', { max: threshold });
+          this.addLog(this.tr('logErrorBranchStart', { max: threshold }));
+
+          // Strategy A: Native Gemini "Branch / Fork" button if present
+          const nativeBranchBtn = findNativeBranchButton(this.doc, this.win, searchRoots, turns);
+          if (nativeBranchBtn) {
+            this.clickFn(nativeBranchBtn, this.win, 1, this.randomFn);
+            if (isBgNow) {
+              this.triggerMainWorldClick(nativeBranchBtn, 1, 'error_branch_native', 'Branch');
+            }
+            this.errorBranchCount += 1;
+            this.consecutiveErrorCount = 0;
+            this.lastMutationAt = now;
+            this.recordAutomatedAction(now);
+            this.setStatus('hudStatusErrorBranched', {
+              branch: this.errorBranchCount,
+              maxBranch: maxBranches
+            });
+            this.addLog(
+              this.tr('logErrorBranchSuccess', {
+                method: 'Branch',
+                branch: this.errorBranchCount,
+                maxBranch: maxBranches
+              })
+            );
+            this.emitState();
+            return {
+              action: 'error_branch_created',
+              method: 'native_branch',
+              branchCount: this.errorBranchCount,
+              maxBranches,
+              element: nativeBranchBtn,
+              retryInMs: 600
+            };
+          }
+
+          // Strategy B: Native Gemini Edit on latest <user-query> -> Update to fork a clean new branch (2/2)
+          const editTarget = findLatestUserQueryEditButton(this.doc, this.win, searchRoots);
+          if (editTarget && editTarget.editBtn) {
+            this.clickFn(editTarget.editBtn, this.win, 1, this.randomFn);
+            if (isBgNow) {
+              this.triggerMainWorldClick(editTarget.editBtn, 1, 'error_branch_edit', 'Edit');
+            }
+            this.errorBranchFlow = {
+              phase: 'editing',
+              userQueryEl: editTarget.userQueryEl,
+              startedAt: now,
+              phaseAt: now,
+              attempts: 1
+            };
+            this.emitState();
+            return {
+              action: 'error_branch_edit_open',
+              element: editTarget.editBtn,
+              retryInMs: 450
+            };
+          }
+
+          // Strategy C: Fallback clean branch continuation prompt in composer (if unlocked & draft-free)
+          const inputEl = findPromptInput(this.doc, this.win, searchRoots);
+          if (inputEl) {
+            const branchPrompt = '继续，刚才该分支连续报错，请从当前进度重新继续';
+            const existing = D.normalizeText(readPromptInputText(inputEl));
+            if (!existing || existing === D.normalizeText(branchPrompt)) {
+              if (errInfo.dismissBtn) {
+                this.clickFn(errInfo.dismissBtn, this.win, 1, this.randomFn);
+                if (isBgNow) this.triggerMainWorldClick(errInfo.dismissBtn, 1, 'error_dismiss', 'Dismiss');
+              }
+              this.fillInputFn(inputEl, branchPrompt, this.doc, this.win);
+              if (isBgNow) this.triggerMainWorldFillPrompt(inputEl, branchPrompt, false);
+              this.errorContinueFlow = {
+                phase: 'sending',
+                promptText: branchPrompt,
+                inputEl,
+                phaseAt: now,
+                isBranchFallback: true,
+                bgFillRetried: false
+              };
+              this.emitState();
+              return {
+                action: 'error_branch_fill',
+                prompt: branchPrompt,
+                element: inputEl,
+                retryInMs: 450
+              };
+            }
+          }
+
+          this.addLog(this.tr('logErrorBranchFailed'));
+        }
+
+        this.tripBreaker('repeated_error', null, 'breakerReasonRepeatedError', { max: threshold });
+        return {
+          action: 'tripped',
+          reason: 'repeated_error',
+          count: this.consecutiveErrorCount,
+          max: threshold
+        };
+      }
+
+      // 5. Within 1..threshold retries: Priority 1 -> click Retry/Reload icon button directly
+      if (errInfo.retryBtn) {
+        this.clickFn(errInfo.retryBtn, this.win, 1, this.randomFn);
+        if (isBgNow) {
+          this.triggerMainWorldClick(errInfo.retryBtn, 1, 'error_retry', 'Retry');
+        }
+        this.recordAutomatedAction(now);
+        this.lastMutationAt = now;
+        this.setStatus('hudStatusErrorRetrying', {
+          count: this.consecutiveErrorCount,
+          max: threshold
+        });
+        this.addLog(
+          this.tr('logErrorDetectedRetry', {
+            detail: errInfo.detail,
+            count: this.consecutiveErrorCount,
+            max: threshold
+          })
+        );
+        this.emitState();
+        return {
+          action: 'error_recover_retry',
+          kind: errInfo.kind,
+          detail: errInfo.detail,
+          count: this.consecutiveErrorCount,
+          max: threshold,
+          element: errInfo.retryBtn,
+          retryInMs: cooldownMs
+        };
+      }
+
+      // 6. Priority 2 -> Dismiss error banner (if present) and send "继续" via composer
+      if (errInfo.dismissBtn) {
+        this.clickFn(errInfo.dismissBtn, this.win, 1, this.randomFn);
+        if (isBgNow) {
+          this.triggerMainWorldClick(errInfo.dismissBtn, 1, 'error_dismiss', 'Dismiss');
+        }
+      }
+
+      const inputEl = findPromptInput(this.doc, this.win, searchRoots);
+      if (!inputEl) {
+        this.emitState();
+        return {
+          action: 'wait',
+          reason: 'error_recover_no_target',
+          detail: errInfo.detail,
+          retryInMs: cooldownMs
+        };
+      }
+
+      const promptText =
+        this.settings.missingChipContinuePrompt || D.DEFAULT_SETTINGS.missingChipContinuePrompt || '继续';
+      const normExisting = D.normalizeText(readPromptInputText(inputEl));
+      const normPrompt = D.normalizeText(promptText);
+      if (normExisting && normExisting !== normPrompt && !normPrompt.startsWith(normExisting)) {
+        // User has an unsent draft: never count this skipped tick toward the >10 repeated-error threshold
+        this.consecutiveErrorCount = Math.max(0, this.consecutiveErrorCount - 1);
+        this.addLog(this.tr('logMissingChipDraftSkip', { prompt: promptText }));
+        this.emitState();
+        return { action: 'skipped', reason: 'error_recover_draft_present' };
+      }
+
+      if (normExisting !== normPrompt) {
+        this.fillInputFn(inputEl, promptText, this.doc, this.win);
+        if (isBgNow) {
+          this.triggerMainWorldFillPrompt(inputEl, promptText, false);
+        }
+      }
+
+      this.errorContinueFlow = {
+        phase: 'sending',
+        promptText,
+        inputEl,
+        phaseAt: now,
+        isBranchFallback: false,
+        bgFillRetried: false
+      };
+      this.setStatus('hudStatusErrorRetrying', {
+        count: this.consecutiveErrorCount,
+        max: threshold
+      });
+      this.addLog(
+        this.tr('logErrorDetectedContinue', {
+          detail: errInfo.detail,
+          count: this.consecutiveErrorCount,
+          max: threshold
+        })
+      );
+      this.emitState();
+      return {
+        action: 'error_recover_fill',
+        kind: errInfo.kind,
+        detail: errInfo.detail,
+        prompt: promptText,
+        count: this.consecutiveErrorCount,
+        max: threshold,
+        element: inputEl,
+        retryInMs: this.settings.humanPacingEnabled ? 500 : 300
+      };
     }
 
     findAllowCandidate(clickables) {
@@ -5128,6 +6798,10 @@
       const turns = getAssistantTurns(this.doc, searchRoots);
       const now = typeof this.now === 'function' ? this.now() : Date.now();
       if (this.detectGenerating(searchRoots, turns, now)) return 0;
+      const initialFp = computeResponseFingerprint(turns);
+      if (initialFp) {
+        this.initialStaleTurnFp = initialFp;
+      }
       const clickables = collectClickableElements(this.doc, this.win, searchRoots);
       let count = 0;
       let guard = 0;
@@ -5139,6 +6813,296 @@
         count += 1;
       }
       return count;
+    }
+
+    /**
+     * Fallback auto-continue when Gemini finishes a multi-step response asking to proceed
+     * or hits an output truncation cue, but forgets to render the bottom-right recommended chip.
+     */
+    stepMissingChipContinue(now, turns, searchRoots) {
+      if (!this.settings.enabled || !this.settings.autoContinue || !this.settings.autoTypeContinueWhenNoChip) {
+        this.missingChipContinue = null;
+        return null;
+      }
+      if (!Array.isArray(turns) || turns.length === 0) {
+        this.missingChipContinue = null;
+        return null;
+      }
+
+      const fp = computeResponseFingerprint(turns);
+      const contentFp = computeContentFingerprint(turns);
+      if (!fp) {
+        this.missingChipContinue = null;
+        return null;
+      }
+
+      // 1. Advance an in-progress missing-chip send phase
+      if (this.missingChipContinue && this.missingChipContinue.phase === 'sending') {
+        const mc = this.missingChipContinue;
+        if (mc.fp !== fp) {
+          this.missingChipContinue = null;
+          return null;
+        }
+        const settleMs = this.settings.humanPacingEnabled ? 450 : 250;
+        const sinceFill = now - mc.phaseAt;
+        if (sinceFill < settleMs) {
+          this.emitState();
+          return {
+            action: 'wait',
+            reason: 'missing_chip_send_settle',
+            retryInMs: Math.max(150, settleMs - sinceFill)
+          };
+        }
+
+        const inputEl =
+          mc.inputEl && mc.inputEl.isConnected
+            ? mc.inputEl
+            : findPromptInput(this.doc, this.win, searchRoots);
+        const sendBtn = findSendButton(this.doc, this.win, searchRoots);
+        const isBgNow = isBackgroundOrUnfocused(this.doc, this.win);
+        let method = null;
+        let targetEl = null;
+
+        if (sendBtn) {
+          this.clickFn(sendBtn, this.win, 1, this.randomFn);
+          if (isBgNow && (!inputEl || readPromptInputText(inputEl).length > 0)) {
+            this.triggerMainWorldClick(sendBtn, 2, 'send', 'Send');
+          }
+          method = 'button';
+          targetEl = sendBtn;
+        } else if (sinceFill < settleMs + STALL_SEND_FALLBACK_MS) {
+          if (isBgNow && inputEl && !mc.bgFillRetried) {
+            mc.bgFillRetried = true;
+            this.triggerMainWorldFillPrompt(inputEl, mc.promptText, false);
+          }
+          this.emitState();
+          return {
+            action: 'wait',
+            reason: 'missing_chip_awaiting_send',
+            retryInMs: Math.max(200, Math.min(500, settleMs + STALL_SEND_FALLBACK_MS - sinceFill))
+          };
+        } else if (inputEl) {
+          dispatchEnterKey(inputEl, this.win);
+          if (isBgNow) {
+            this.triggerMainWorldFillPrompt(inputEl, mc.promptText, true);
+          }
+          method = 'enter';
+          targetEl = inputEl;
+        } else {
+          this.missingChipContinue = null;
+          return null;
+        }
+
+        const promptText = mc.promptText;
+        this.missingChipContinue = null;
+        this.handledFallbackTurnFps.add(fp);
+        this.lastContinueClickAt = now;
+        this.recordAutomatedAction(now);
+        this.nextContinueCooldownMs = this.computeEffectiveContinueCooldownMs(now);
+        this.lastContinueFingerprint = fp;
+        this.lastContinueContentFingerprint = contentFp;
+        this.taskContinueCount += 1;
+        this.stats.continueCount += 1;
+        this.resetStallMonitor(true);
+        this.lastMutationAt = now;
+        if (this.onStatsSave) this.onStatsSave(this.stats, { continue: 1 });
+
+        this.setStatus('hudStatusMissingChipSent', {
+          prompt: promptText,
+          task: this.taskContinueCount,
+          max: this.settings.maxContinuesPerTask
+        });
+        this.addLog(
+          this.tr('logMissingChipSent', {
+            prompt: promptText,
+            task: this.taskContinueCount,
+            max: this.settings.maxContinuesPerTask
+          })
+        );
+        this.emitState();
+        return {
+          action: 'missing_chip_sent',
+          prompt: promptText,
+          method,
+          element: targetEl,
+          taskContinueCount: this.taskContinueCount,
+          dailyContinueCount: this.stats.continueCount
+        };
+      }
+
+      // 2. Do not auto-type into initial historical chats or turns already handled
+      if (this.initialStaleTurnFp === fp || this.handledFallbackTurnFps.has(fp)) {
+        this.missingChipContinue = null;
+        return null;
+      }
+      if (this.suppressInitialContinueUntil > 0 && now < this.suppressInitialContinueUntil) {
+        this.initialStaleTurnFp = fp;
+        this.missingChipContinue = null;
+        return null;
+      }
+
+      const latestText = getLatestResponseText(turns);
+      if (!latestText) {
+        this.missingChipContinue = null;
+        return null;
+      }
+      const tail = latestText.slice(-600);
+      const turnToolLimitCue =
+        typeof D.isTurnToolLimitContinuePrompt === 'function'
+          ? D.isTurnToolLimitContinuePrompt(tail)
+          : null;
+      const truncCue = D.containsKeyword(tail, this.settings.truncationCueKeywords) || turnToolLimitCue;
+      const politeClosing = !truncCue && Boolean(D.containsKeyword(tail, POLITE_CLOSING_EXCLUSION_CUES));
+      if (politeClosing) {
+        this.missingChipContinue = null;
+        return null;
+      }
+      const promptCue = D.containsKeyword(tail, MISSING_CHIP_CONTINUE_CUES);
+      if (!truncCue && !promptCue) {
+        this.missingChipContinue = null;
+        return null;
+      }
+
+      // Layer F: Completion cue guard
+      if (this.settings.stopOnCompletionCues) {
+        const doneCue = D.containsKeyword(tail, this.settings.completionCueKeywords);
+        const hasStrongOverride = Boolean(
+          truncCue ||
+            D.containsKeyword(tail, [
+              '是否继续',
+              '要我继续',
+              '继续下一步',
+              '是否繼續',
+              '要我繼續',
+              '繼續下一步',
+              'would you like me to continue',
+              'shall i proceed',
+              'should i continue',
+              'ready for the next step'
+            ])
+        );
+        if (doneCue && !hasStrongOverride) {
+          this.handledFallbackTurnFps.add(fp);
+          this.missingChipContinue = null;
+          this.setStatus('hudStatusSkippedCompletion', { cue: doneCue });
+          this.addLog(`🛡️ 检测到完工信号「${doneCue}」，跳过自动补发继续`);
+          this.emitState();
+          return { action: 'skipped', reason: 'completion_cue', keyword: doneCue };
+        }
+      }
+
+      const promptText = this.settings.missingChipContinuePrompt || D.DEFAULT_SETTINGS.missingChipContinuePrompt || '继续';
+      const delayMs = Math.max(1000, Number(this.settings.missingChipContinueDelayMs) || 4000);
+
+      if (!this.missingChipContinue || this.missingChipContinue.fp !== fp) {
+        this.missingChipContinue = {
+          phase: 'waiting',
+          fp,
+          contentFp,
+          firstSeenAt: now,
+          phaseAt: now,
+          cue: truncCue || promptCue,
+          promptText,
+          inputEl: null
+        };
+      }
+
+      const waitedMs = now - this.missingChipContinue.firstSeenAt;
+      if (waitedMs < delayMs) {
+        const remMs = Math.max(200, delayMs - waitedMs);
+        const remSec = Math.max(1, Math.ceil(remMs / 1000));
+        this.setStatus('hudStatusMissingChipWaiting', { sec: remSec, prompt: promptText });
+        this.emitState();
+        return {
+          action: 'wait',
+          reason: 'missing_chip_grace',
+          cue: this.missingChipContinue.cue,
+          retryInMs: Math.min(1500, remMs)
+        };
+      }
+
+      // Layer C: Per-task cap
+      if (this.taskContinueCount >= this.settings.maxContinuesPerTask) {
+        this.missingChipContinue = null;
+        this.tripBreaker('task_limit', null, 'breakerReasonTaskLimit', {
+          task: this.taskContinueCount,
+          max: this.settings.maxContinuesPerTask
+        });
+        return { action: 'tripped', reason: 'task_limit' };
+      }
+
+      // Layer D: Daily cap
+      if (this.settings.dailyContinueLimit > 0 && this.stats.continueCount >= this.settings.dailyContinueLimit) {
+        this.missingChipContinue = null;
+        this.tripBreaker('daily_limit', null, 'breakerReasonDailyLimit', {
+          daily: this.stats.continueCount,
+          cap: this.settings.dailyContinueLimit
+        });
+        return { action: 'tripped', reason: 'daily_limit' };
+      }
+
+      // Layer E: Cooldown
+      const effectiveContinueCooldown =
+        this.lastContinueClickAt > 0
+          ? Math.max(this.settings.continueCooldownMs, this.nextContinueCooldownMs || this.settings.continueCooldownMs)
+          : 0;
+      if (this.lastContinueClickAt > 0 && now - this.lastContinueClickAt < effectiveContinueCooldown) {
+        this.emitState();
+        const rawCooldown = effectiveContinueCooldown - (now - this.lastContinueClickAt);
+        const safeRetry = Number.isFinite(rawCooldown) ? Math.max(150, Math.min(60000, Math.round(rawCooldown))) : 1000;
+        return {
+          action: 'wait',
+          reason: 'cooldown',
+          retryInMs: safeRetry
+        };
+      }
+
+      // Layer G: Stagnant / repeated output guard
+      const isDomUnchanged = Boolean(this.lastContinueFingerprint && fp === this.lastContinueFingerprint);
+      const isRepeatedReply = Boolean(
+        this.lastContinueContentFingerprint && contentFp === this.lastContinueContentFingerprint
+      );
+      if (this.settings.stopOnStagnantOutput && (isDomUnchanged || isRepeatedReply)) {
+        this.missingChipContinue = null;
+        this.stagnantCount += 1;
+        this.tripBreaker('stagnant_output', null, 'breakerReasonStagnant');
+        return { action: 'tripped', reason: 'stagnant_output' };
+      }
+
+      const inputEl = findPromptInput(this.doc, this.win, searchRoots);
+      if (!inputEl) {
+        return null;
+      }
+
+      // Protect any unsent draft text the user is currently typing
+      const existingText = readPromptInputText(inputEl);
+      const normPrompt = D.normalizeText(promptText);
+      const normExisting = D.normalizeText(existingText);
+      if (normExisting && normExisting !== normPrompt && !normPrompt.startsWith(normExisting)) {
+        this.handledFallbackTurnFps.add(fp);
+        this.missingChipContinue = null;
+        this.addLog(this.tr('logMissingChipDraftSkip', { prompt: promptText }));
+        this.emitState();
+        return { action: 'skipped', reason: 'missing_chip_draft_present' };
+      }
+
+      if (normExisting !== normPrompt) {
+        this.fillInputFn(inputEl, promptText, this.doc, this.win);
+        if (isBackgroundOrUnfocused(this.doc, this.win)) {
+          this.triggerMainWorldFillPrompt(inputEl, promptText, false);
+        }
+      }
+
+      this.missingChipContinue.phase = 'sending';
+      this.missingChipContinue.phaseAt = now;
+      this.missingChipContinue.inputEl = inputEl;
+      this.emitState();
+      return {
+        action: 'missing_chip_fill',
+        prompt: promptText,
+        element: inputEl,
+        retryInMs: this.settings.humanPacingEnabled ? 500 : 300
+      };
     }
 
     /**
@@ -5172,6 +7136,8 @@
       this.isGenerating = this.detectGenerating(searchRoots, turns, now);
       if (this.isGenerating) {
         this.suppressInitialContinueUntil = 0;
+        this.initialStaleTurnFp = null;
+        this.missingChipContinue = null;
       }
 
       // Emergency stop & hard model-unavailable error block EVERYTHING (Allow, Continue & Recovery)
@@ -5344,6 +7310,44 @@
       }
       this.maybeTriggerStallAlert(now, stallInfo);
 
+      // If a cancel-generation confirmation modal is still open (e.g. after recovery timed out or user clicked Stop),
+      // pause idle automation so we never type/send or switch models behind the modal overlay.
+      if (findCancelGenerationDialog(this.doc, this.win, searchRoots)) {
+        this.emitState();
+        return { action: 'wait', reason: 'cancel_dialog_open', retryInMs: 800 };
+      }
+
+      // If a model switch verification is actively in progress, advance it first so
+      // model-switch snackbar errors (e.g. "reached your limit for Pro") are attributed to model_unavailable.
+      if (!isWaiting && this.modelGuard) {
+        const activeModelResult = this.stepModelGuard(now, turns, searchRoots);
+        if (activeModelResult) {
+          return activeModelResult;
+        }
+      }
+
+      // Layer A: Hard Quota / Rate-limit Detection (always trips immediately before any error retry)
+      if (!this.circuitBreaker.tripped) {
+        const earlyQuotaHit = this.detectQuotaOrError(turns, searchRoots);
+        if (earlyQuotaHit) {
+          this.tripBreaker('quota_error', null, 'breakerReasonQuotaError', { kw: earlyQuotaHit });
+          return { action: 'tripped', reason: 'quota_error', keyword: earlyQuotaHit };
+        }
+      }
+
+      // 1.4 Smart Transient Error Auto-Recovery & Optional >10 Auto-Branch
+      if (
+        !isWaiting ||
+        this.errorBranchFlow ||
+        this.errorContinueFlow ||
+        !findStopButton(this.doc, this.win, searchRoots, true)
+      ) {
+        const errorRecoverResult = this.stepErrorRecovery(now, turns, searchRoots);
+        if (errorRecoverResult) {
+          return errorRecoverResult;
+        }
+      }
+
       // 1.5 Default Model Lock & Auto-Switch Guard (runs when idle, BEFORE Auto-Continue)
       if (!isWaiting) {
         const modelResult = this.stepModelGuard(now, turns, searchRoots);
@@ -5455,6 +7459,10 @@
       // Find candidate first so we don't prematurely trip limits when there is no continue button!
       const contHit = this.findContinueCandidate(clickables, turns);
       if (!contHit) {
+        const missingChipRes = this.stepMissingChipContinue(now, turns, searchRoots);
+        if (missingChipRes) {
+          return missingChipRes;
+        }
         this.emitState();
         return {
           action: 'noop',
@@ -5462,9 +7470,12 @@
           pendingRetryInMs: this.getNextBgRetryDelayMs(visibleSet, now)
         };
       }
+      this.missingChipContinue = null;
 
       if (this.suppressInitialContinueUntil > 0 && now < this.suppressInitialContinueUntil) {
         this.trackClicked(contHit.item.el);
+        const staleFp = computeResponseFingerprint(turns);
+        if (staleFp) this.initialStaleTurnFp = staleFp;
         this.emitState();
         return { action: 'noop', reason: 'initial_stale_continue_ignored' };
       }
@@ -5606,6 +7617,7 @@
     defaultClickElement,
     hasActiveToolOrThinking,
     findStopButton,
+    findCancelGenerationDialog,
     findPromptInput,
     findSendButton,
     readPromptInputText,
@@ -5613,11 +7625,17 @@
     isIgnoredForModelSwitcher,
     isNodeDisabled,
     isNodeDisplayed,
+    stripIconGlyphsAndLigatures,
+    isGarbledModelText,
     cleanModelTriggerText,
     extractModelLabelFromTrigger,
     findModelSwitcherButton,
     findOpenModelMenu,
-    dismissModelMenu
+    extractUserSelectedModelFromEvent,
+    dismissModelMenu,
+    findStandaloneErrorWithReload,
+    findLatestUserQueryEditButton,
+    findNativeBranchButton
   };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = root.GMAH_ENGINE;
@@ -5840,6 +7858,9 @@
       onMainWorldClick: (payload) => {
         sendToBackground(Object.assign({ type: 'GMAH_MAIN_WORLD_CLICK' }, payload || {}));
       },
+      onMainWorldFillPrompt: (payload) => {
+        sendToBackground(Object.assign({ type: 'GMAH_MAIN_WORLD_FILL_PROMPT' }, payload || {}));
+      },
       onStallAlert: (payload) => {
         sendToBackground(Object.assign({ type: 'GMAH_STALL_ALERT' }, payload || {}));
       },
@@ -5904,6 +7925,10 @@
         engine.addLog(engine.tr(nextVal ? 'logStallRecoverOn' : 'logStallRecoverOff'));
       } else if (key === 'modelLockEnabled') {
         engine.addLog(engine.tr(nextVal ? 'logModelLockOn' : 'logModelLockOff'));
+      } else if (key === 'autoBranchOnRepeatedError') {
+        engine.addLog(
+          `🌿 ${engine.tr('hudRowErrorBranch')}: ${engine.tr(nextVal ? 'stateOn' : 'stateOff')}`
+        );
       }
       engine.emitState();
     }
@@ -5940,11 +7965,36 @@
         onToggleBackground: (scope) => toggleScopedSetting('backgroundMode', scope, 'hudRowBackground'),
         onToggleNotification: (scope) => toggleScopedSetting('stallAlertEnabled', scope, 'hudRowNotif'),
         onToggleStallRecover: (scope) => toggleScopedSetting('stallAutoRecoverEnabled', scope, 'hudRowStallRecover'),
-        onToggleModelLock: (scope) => toggleScopedSetting('modelLockEnabled', scope, 'hudRowModelLock'),
+        onToggleModelLock: (scope) => {
+          if (!isContextAlive()) return;
+          if (!engine.globalSettings.preferredModel) {
+            const defaultPreset = (D && Array.isArray(D.MODEL_PRESETS) && D.MODEL_PRESETS[0]) || 'Pro';
+            engine.updateSettings({ preferredModel: defaultPreset }, true);
+          }
+          toggleScopedSetting('modelLockEnabled', scope, 'hudRowModelLock');
+        },
+        onToggleErrorBranch: (scope) => toggleScopedSetting('autoBranchOnRepeatedError', scope, 'hudRowErrorBranch'),
+        onOpenDetailedSettings: () => {
+          if (!isContextAlive()) return;
+          if (typeof chrome !== 'undefined' && chrome.runtime && typeof chrome.runtime.sendMessage === 'function') {
+            try {
+              const res = chrome.runtime.sendMessage({ type: 'GMAH_OPEN_POPUP' }, () => {
+                void (chrome.runtime && chrome.runtime.lastError);
+              });
+              if (res && typeof res.catch === 'function') res.catch(() => {});
+              return;
+            } catch (_) {}
+          }
+          sendToBackground({ type: 'GMAH_OPEN_POPUP' });
+        },
         onSetPreferredModel: (modelName) => {
           if (!isContextAlive()) return;
           const clean = D.sanitizeModelName(modelName, '');
-          engine.updateSettings({ preferredModel: clean }, true);
+          const patch = { preferredModel: clean };
+          if (clean && !engine.settings.modelLockEnabled) {
+            patch.modelLockEnabled = true;
+          }
+          engine.updateSettings(patch, true);
           if (clean) {
             engine.addLog(engine.tr('logPreferredModelSet', { model: clean }));
           }
@@ -5952,22 +8002,6 @@
           if (clean && engine.settings.modelLockEnabled && canRunScanInCurrentVisibility()) {
             scheduleScan(200);
           }
-        },
-        onUseCurrentModel: () => {
-          if (!isContextAlive()) return '';
-          const info = engine.detectCurrentModelInfo();
-          const detected = D.sanitizeModelName(info && info.detectedModel, '');
-          if (detected) {
-            engine.updateSettings({ preferredModel: detected }, true);
-            engine.addLog(engine.tr('logPreferredModelSet', { model: detected }));
-            engine.emitState();
-          }
-          return detected;
-        },
-        onDetectModels: () => {
-          if (!isContextAlive()) return;
-          const res = engine.forceModelCheckOrSwitch({ inspectOnly: true });
-          scheduleFollowupForResult(res);
         },
         onForceModelSwitch: () => {
           if (!isContextAlive()) return;
@@ -6056,6 +8090,9 @@
           engine.markExistingContinueCandidatesSeen();
           engine.addLog(engine.tr('logReady'));
           engine.emitState();
+          if (canRunScanInCurrentVisibility()) {
+            runScanAndSchedule();
+          }
         });
 
         chrome.storage.onChanged.addListener((changes, area) => {
@@ -6100,9 +8137,16 @@
       engine.emitState();
     }
 
-    // Listen to manual user send to reset per-task continue cap
+    // Listen to manual user send & manual model selection in Gemini's native UI
     function handleKeydown(ev) {
       if (!isContextAlive() || !ev.isTrusted) return;
+      if ((ev.key === 'Enter' || ev.key === ' ') && !ev.isComposing) {
+        const pickedModel = extractUserSelectedModelFromEvent(ev, document, window);
+        if (pickedModel) {
+          engine.recordUserSelectedModel(pickedModel);
+          return;
+        }
+      }
       if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
         const path = typeof ev.composedPath === 'function' ? ev.composedPath() : null;
         const t = (path && path.length > 0 ? path[0] : null) || ev.target;
@@ -6120,6 +8164,11 @@
 
     function handleClick(ev) {
       if (!isContextAlive() || !ev.isTrusted) return;
+      const pickedModel = extractUserSelectedModelFromEvent(ev, document, window);
+      if (pickedModel) {
+        engine.recordUserSelectedModel(pickedModel);
+        return;
+      }
       let btn = null;
       if (typeof ev.composedPath === 'function') {
         const path = ev.composedPath();
@@ -6189,9 +8238,17 @@
       } else {
         const isMultiStep =
           (typeof res.action === 'string' &&
-            (res.action.startsWith('stall_recover_') || res.action.startsWith('model_switch_'))) ||
+            (res.action.startsWith('stall_recover_') ||
+              res.action.startsWith('model_switch_') ||
+              res.action.startsWith('missing_chip_') ||
+              res.action.startsWith('error_recover_') ||
+              res.action.startsWith('error_branch_'))) ||
           (typeof res.reason === 'string' &&
-            (res.reason.startsWith('stall_recover_') || res.reason.startsWith('model_switch_')));
+            (res.reason.startsWith('stall_recover_') ||
+              res.reason.startsWith('model_switch_') ||
+              res.reason.startsWith('missing_chip_') ||
+              res.reason.startsWith('error_recover_') ||
+              res.reason.startsWith('error_branch_')));
         if (isMultiStep) {
           scheduleScan(nextDelay);
         }
@@ -6544,11 +8601,11 @@
             return;
           }
           const reconnectNow = Date.now();
-          if (reconnectNow - lastQuickReconnectWindowAt >= 15000) {
+          if (reconnectNow - lastQuickReconnectWindowAt >= 30000) {
             quickReconnectCount = 0;
             lastQuickReconnectWindowAt = reconnectNow;
           }
-          if (isBackgroundOrUnfocused(document, window) && engine.settings.backgroundMode && quickReconnectCount < 3) {
+          if (isBackgroundOrUnfocused(document, window) && engine.settings.backgroundMode && quickReconnectCount < 10) {
             quickReconnectCount += 1;
             // Wake Service Worker via sendMessage before reconnecting Port so restarts don't burn retries
             if (typeof chrome.runtime.sendMessage === 'function') {

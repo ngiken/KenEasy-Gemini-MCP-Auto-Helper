@@ -1264,7 +1264,7 @@ function runTests(test) {
     tabHeartbeatFn();
     assert.strictEqual(stopBtn2.clickCount, 0);
 
-    const forceBtn = hudEl.querySelector('.gmah-pill-action');
+    const forceBtn = hudEl.querySelector('.gmah-wait-recover');
     assert.ok(forceBtn && forceBtn.textContent === '立即续接');
     forceBtn.click();
     assert.strictEqual(stopBtn2.clickCount, 1, 'Clicking HUD "立即续接" must click Stop immediately');

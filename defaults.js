@@ -4,7 +4,7 @@
   const STORAGE_KEY = 'gmah_settings_v1';
   const STATS_KEY = 'gmah_stats_v1';
   const CHAT_OVERRIDES_KEY = 'gmah_chat_overrides_v1';
-  const SETTINGS_VERSION = 5;
+  const SETTINGS_VERSION = 8;
   const MAX_CHAT_OVERRIDES = 100;
 
   const CHAT_OVERRIDE_KEYS = [
@@ -14,21 +14,23 @@
     'backgroundMode',
     'stallAlertEnabled',
     'stallAutoRecoverEnabled',
-    'modelLockEnabled'
+    'modelLockEnabled',
+    'autoBranchOnRepeatedError'
   ];
 
   const MODEL_PRESETS = [
     'Pro',
     'Thinking',
     'Fast',
+    '3 Pro',
     '2.5 Pro',
     '2.5 Flash'
   ];
 
   const MODEL_ALIAS_GROUPS = [
-    ['fast', '快速', '高速'],
-    ['thinking', '思考', '思考模式', '思考モード', '深度思考'],
-    ['pro']
+    ['fast', '快速', '高速', '极速', '極速'],
+    ['thinking', '思考', '思考模式', '思考モード', '深度思考', '推理'],
+    ['pro', '专业版', '專業版']
   ];
 
   const SUPPORTED_LANGUAGES = ['zh-CN', 'zh-TW', 'en', 'ja'];
@@ -68,11 +70,23 @@
     stallAutoRecoverPrompt: '继续，刚才mcp连接断开了',
     maxStallRecoveriesPerTask: 3,
 
+    // Auto-type fallback when Gemini forgets to render the bottom-right recommended reply chip
+    autoTypeContinueWhenNoChip: true,
+    missingChipContinueDelayMs: 4000,
+    missingChipContinuePrompt: '继续',
+
+    // Transient UI / server / MCP error auto-recovery & optional >10 auto-branch
+    autoErrorRecoverEnabled: true,
+    autoBranchOnRepeatedError: false, // Opt-in: must be explicitly enabled by user
+    errorBranchThreshold: 10, // Only branch after strictly > 10 consecutive failed error retries
+    maxErrorBranchesPerTask: 2,
+    errorRecoverCooldownMs: 3500,
+
     // Human-like pacing / anti-throttling protection (randomized delays + natural typing + burst governor)
     humanPacingEnabled: true,
 
-    // Default model lock & auto-switch guard
-    modelLockEnabled: false,
+    // Default model lock & auto-switch guard (enabled by default; records user's chosen model automatically)
+    modelLockEnabled: true,
     preferredModel: '',
     maxModelSwitchRetries: 3,
     stopOnModelUnavailable: true,
@@ -400,6 +414,12 @@
       '點擊繼續',
       '输入继续',
       '已达单次',
+      '本轮工具调用次数已达上限',
+      '本輪工具調用次數已達上限',
+      '工具调用次数已达上限',
+      '工具調用次數已達上限',
+      'tool call limit reached for this turn',
+      'ツール呼び出し回数の上限に達しました',
       '输出上限',
       '輸出上限',
       '未完待续',
@@ -414,7 +434,7 @@
       '生成を続ける'
     ],
 
-    // Quota / rate-limit / error cues: immediately trip circuit breaker
+    // Hard quota / rate-limit cues: immediately trip circuit breaker (never spam-retry quota limits)
     quotaErrorKeywords: [
       'reached your limit',
       'usage limit',
@@ -424,7 +444,6 @@
       'quota exceeded',
       'too many requests',
       'try again later',
-      'something went wrong',
       '额度已用完',
       '額度已用完',
       '已达上限',
@@ -440,14 +459,83 @@
       '請求過於頻繁',
       '稍后再试',
       '稍後再試',
-      '出了点问题',
-      '出了點問題',
       '上限に達しました',
       '利用制限',
       'リクエストが多すぎます',
-      'しばらくしてから',
+      'しばらくしてから'
+    ],
+
+    // Recoverable transient UI / network / MCP / server error cues: auto-retry & optionally auto-branch after >10 failures
+    transientErrorKeywords: [
+      'something went wrong',
+      'an error occurred',
+      'error occurred',
+      'encountered an error',
+      'couldn\'t load',
+      'could not load',
+      'failed to load',
+      'failed to generate',
+      'failed to fetch',
+      'failed to connect',
+      'unable to process',
+      'unable to complete',
+      'network error',
+      'connection lost',
+      'connection error',
+      'connection failed',
+      'disconnected',
+      'stream interrupted',
+      'response interrupted',
+      'request timed out',
+      'timed out',
+      'internal error',
+      'server error',
+      'service unavailable',
+      'temporarily unavailable',
+      'mcp error',
+      'tool error',
+      'tool execution failed',
+      'error calling tool',
+      'error running tool',
+      '出了点问题',
+      '出了點問題',
+      '发生错误',
+      '發生錯誤',
+      '出现错误',
+      '出現錯誤',
+      '加载失败',
+      '載入失敗',
+      '生成失败',
+      '生成失敗',
+      '生成回复时出错',
+      '生成回覆時出錯',
+      '请求失败',
+      '請求失敗',
+      '请求出错',
+      '請求出錯',
+      '网络错误',
+      '網路錯誤',
+      '网络连接中断',
+      '網路連線中斷',
+      '连接断开',
+      '連接斷開',
+      '连接失败',
+      '連接失敗',
+      '请求超时',
+      '請求逾時',
+      '服务器错误',
+      '伺服器錯誤',
+      '工具调用失败',
+      '工具調用失敗',
+      '工具执行失败',
+      '工具執行失敗',
       '問題が発生しました',
-      'エラーが発生しました'
+      'エラーが発生しました',
+      '読み込みに失敗',
+      '接続が切断されました',
+      'ネットワークエラー',
+      'サーバーエラー',
+      'タイムアウトしました'
     ]
   };
 
@@ -455,9 +543,9 @@
     'zh-CN': {
       langLabel: '简体',
       hudTitle: 'MCP 助手',
-      betaBadge: '2.2.1',
-      betaBadgeTitle: '正式发布版 (2.2.1)',
-      hudTitleTip: '按住左键拖拽 · 点击标题折叠展开 · 2.2.1',
+      betaBadge: '3.0.0',
+      betaBadgeTitle: '正式发布版 (3.0.0)',
+      hudTitleTip: '按住左键拖拽 · 点击标题折叠展开 · 3.0.0',
       minBtnTitle: '最小化 / 展开',
       themeToggleToLight: '切换浅色模式',
       themeToggleToDark: '切换深色模式',
@@ -495,6 +583,8 @@
       btnEmergency: '紧急停止',
       btnResetBreaker: '解除熔断',
       btnInspect: '探测按钮',
+      btnDetailedSettings: '详细设置',
+      btnDetailedSettingsTip: '打开右上角完整设置面板',
       btnLogs: '日志',
       hudInit: '初始化中...',
       hudCounts: '允许 {allow} · 本次继续 {task}/{max} · 今日 {daily}/{cap}',
@@ -528,7 +618,7 @@
       inspectAddedAllow: '已加允许 ✓',
       inspectAddCont: '+继续词',
       inspectAddedCont: '已加继续 ✓',
-      logReady: '🚀 Gemini MCP Auto Helper 2.2.1 已就绪',
+      logReady: '🚀 Gemini MCP Auto Helper 3.0.0 已就绪',
       logClickedAllow: '✅ 自动点击[{tag}]：「{label}」',
       logRetriedAllow: '🔁 后台重试点击允许：「{label}」 ({attempt}/{max})',
       logClickedContinue: '▶️ 自动点击继续：「{label}」 ({task}/{max})',
@@ -546,6 +636,7 @@
       logStallRecovered: '✅ 连接/生成已恢复正常，已清除超时提醒',
       logStallProgress: '✅ 检测到新输出进展，已清除连接超时提醒',
       logStallRecoverStop: '🔄 连接/等待已超时 {mins} 分钟，自动终止当前对话并准备发送「{prompt}」',
+      logStallRecoverConfirmCancel: '🛑 检测到取消生成确认弹窗，自动点击「{label}」',
       logStallRecoverDirect: '🔄 连接/等待已超时 {mins} 分钟，未检测到停止按钮，直接自动发送「{prompt}」',
       logStallRecoverSent: '🔄 超时自动恢复完成：已发送「{prompt}」 ({count}/{max})',
       logStallRecoverDraftSkip: '⚠️ 输入框已有未发送内容，已跳过超时自动发送「{prompt}」',
@@ -558,8 +649,8 @@
       tagAlwaysAllow: '始终允许',
       tagSingleAllow: '允许',
       popupTitle: 'Gemini MCP 助手',
-      popupSubtitle: '自动允许 · 多语言黑白模式 · 防误触熔断',
-      popupBetaNotice: '✅ 正式发布版 (2.2.1)',
+      popupSubtitle: '后台自动允许 · 无推荐自动续接 · 预设模型锁定',
+      popupBetaNotice: '✅ 正式发布版 (3.0.0)',
       popupMasterTitle: '总开关',
       popupThemeLight: '☀️ 浅色模式',
       popupThemeDark: '🌙 深色模式',
@@ -709,6 +800,7 @@
       logModelLockOn: '🔒 默认模型锁定已开启',
       logModelLockOff: '🔓 默认模型锁定已关闭',
       logPreferredModelSet: '🎯 已设置默认模型为：「{model}」',
+      logModelAutoRecorded: '🎯 检测到你选择了「{model}」，已自动记为默认模型（偏离将自动切回）',
       secModelLock: '默认模型锁定与自动切换',
       lblModelLockEnable: '启用默认模型锁定（偏离自动切回，不可用时报错停止）',
       lblPreferredModel: '默认工作模型（可点选预设或输入任意模型名）',
@@ -726,14 +818,43 @@
       toastModelNoTarget: '请先设置默认模型名称',
       bgNotifModelErrorTitle: 'Gemini 默认模型不可用，已报错停止',
       bgNotifModelErrorMsg: '{reason}。点击此处切回对应 Gemini 标签页处理。',
-      liveModelError: '模型异常停止'
+      liveModelError: '模型异常停止',
+      secAdvanced: '高级与安全设置',
+      lblAutoTypeContinueNoChip: 'AI 忘记弹出右下角推荐对话时自动输入「继续」',
+      lblMissingChipDelay: '无推荐对话等待 (秒)',
+      lblMissingChipPrompt: '无推荐对话时自动发送文字',
+      phMissingChipPrompt: '默认：继续',
+      hudStatusMissingChipWaiting: '⏳ 未见右下角推荐按钮，{sec}秒后自动发送「{prompt}」...',
+      hudStatusMissingChipSent: '✍️ 无推荐按钮，已自动发送「{prompt}」({task}/{max})',
+      logMissingChipSent: '✍️ 右下角未弹出推荐对话，已自动发送「{prompt}」 ({task}/{max})',
+      logMissingChipDraftSkip: '⚠️ 输入框已有未发送内容，已跳过自动补发「{prompt}」',
+      modelPresetHint: '直接点选预设模型（无需自动抓取，彻底避免乱码）',
+      toastOpenPopupFallback: '已打开详细设置窗口',
+      hudRowErrorBranch: '报错新分支',
+      errorBranchPillEnableTip: '开启后：连续报错重试超过设定次数（默认10次）自动从此展开新分支继续',
+      errorBranchPillDisableTip: '关闭超次自动展开新分支（超次后将熔断停止）',
+      lblAutoErrorRecover: '自动检测异常报错并点击重试/加载键继续',
+      lblAutoBranchOnError: '连续报错重试超过阈值时自动从此展开新分支继续',
+      lblErrorBranchThreshold: '触发新分支连续报错阈值 (次)',
+      lblMaxErrorBranches: '单次任务最多自动分支次数',
+      lblChatErrorBranch: '超次报错新分支',
+      hudStatusErrorRetrying: '🛠️ 检测到异常报错，正在自动重试 ({count}/{max})...',
+      hudStatusErrorBranching: '🌿 连续报错超过 {max} 次，正在自动展开新分支继续...',
+      hudStatusErrorBranched: '🌿 已展开新分支继续 ({branch}/{maxBranch})',
+      logErrorDetectedRetry: '🛠️ 检测到异常报错（「{detail}」），自动点击重试/加载键 ({count}/{max})',
+      logErrorDetectedContinue: '🛠️ 检测到异常报错（「{detail}」），自动解除并补发继续 ({count}/{max})',
+      logErrorRecovered: '✅ 异常报错已恢复正常，报错重试计数已归零',
+      logErrorBranchStart: '🌿 连续报错重试已超过 {max} 次，开始自动展开新分支继续...',
+      logErrorBranchSuccess: '🌿 已通过「{method}」成功展开新分支继续 ({branch}/{maxBranch})',
+      logErrorBranchFailed: '⚠️ 未能自动展开新分支，已安全停止并提醒',
+      breakerReasonRepeatedError: '连续报错重试超过 {max} 次仍失败，已安全熔断停止'
     },
     'zh-TW': {
       langLabel: '繁體',
       hudTitle: 'MCP 助手',
-      betaBadge: '2.2.1',
-      betaBadgeTitle: '正式發布版 (2.2.1)',
-      hudTitleTip: '按住左鍵拖曳 · 點擊標題折疊展開 · 2.2.1',
+      betaBadge: '3.0.0',
+      betaBadgeTitle: '正式發布版 (3.0.0)',
+      hudTitleTip: '按住左鍵拖曳 · 點擊標題折疊展開 · 3.0.0',
       minBtnTitle: '最小化 / 展開',
       themeToggleToLight: '切換淺色模式',
       themeToggleToDark: '切換深色模式',
@@ -771,6 +892,8 @@
       btnEmergency: '緊急停止',
       btnResetBreaker: '解除熔斷',
       btnInspect: '探測按鈕',
+      btnDetailedSettings: '詳細設定',
+      btnDetailedSettingsTip: '開啟右上角完整設定面板',
       btnLogs: '日誌',
       hudInit: '初始化中...',
       hudCounts: '允許 {allow} · 本次繼續 {task}/{max} · 今日 {daily}/{cap}',
@@ -804,7 +927,7 @@
       inspectAddedAllow: '已加允許 ✓',
       inspectAddCont: '+繼續詞',
       inspectAddedCont: '已加繼續 ✓',
-      logReady: '🚀 Gemini MCP Auto Helper 2.2.1 已就緒',
+      logReady: '🚀 Gemini MCP Auto Helper 3.0.0 已就緒',
       logClickedAllow: '✅ 自動點擊[{tag}]：「{label}」',
       logRetriedAllow: '🔁 背景重試點擊允許：「{label}」 ({attempt}/{max})',
       logClickedContinue: '▶️ 自動點擊繼續：「{label}」 ({task}/{max})',
@@ -822,6 +945,7 @@
       logStallRecovered: '✅ 連線/生成已恢復正常，已清除逾時提醒',
       logStallProgress: '✅ 偵測到新輸出進展，已清除連線逾時提醒',
       logStallRecoverStop: '🔄 連線/等待已逾時 {mins} 分鐘，自動終止目前對話並準備發送「{prompt}」',
+      logStallRecoverConfirmCancel: '🛑 偵測到取消產生確認彈窗，自動點擊「{label}」',
       logStallRecoverDirect: '🔄 連線/等待已逾時 {mins} 分鐘，未偵測到停止按鈕，直接自動發送「{prompt}」',
       logStallRecoverSent: '🔄 逾時自動恢復完成：已發送「{prompt}」 ({count}/{max})',
       logStallRecoverDraftSkip: '⚠️ 輸入框已有未發送內容，已跳過逾時自動發送「{prompt}」',
@@ -834,8 +958,8 @@
       tagAlwaysAllow: '始終允許',
       tagSingleAllow: '允許',
       popupTitle: 'Gemini MCP 助手',
-      popupSubtitle: '自動允許 · 多語言黑白模式 · 防誤觸熔斷',
-      popupBetaNotice: '✅ 正式發布版 (2.2.1)',
+      popupSubtitle: '背景自動允許 · 無推薦自動續接 · 預設模型鎖定',
+      popupBetaNotice: '✅ 正式發布版 (3.0.0)',
       popupMasterTitle: '總開關',
       popupThemeLight: '☀️ 淺色模式',
       popupThemeDark: '🌙 深色模式',
@@ -985,6 +1109,7 @@
       logModelLockOn: '🔒 預設模型鎖定已開啟',
       logModelLockOff: '🔓 預設模型鎖定已關閉',
       logPreferredModelSet: '🎯 已設定預設模型為：「{model}」',
+      logModelAutoRecorded: '🎯 偵測到你選擇了「{model}」，已自動記為預設模型（偏離將自動切回）',
       secModelLock: '預設模型鎖定與自動切換',
       lblModelLockEnable: '啟用預設模型鎖定（偏離自動切回，不可用時報錯停止）',
       lblPreferredModel: '預設工作模型（可點選預設或輸入任意模型名）',
@@ -1002,14 +1127,43 @@
       toastModelNoTarget: '請先設定預設模型名稱',
       bgNotifModelErrorTitle: 'Gemini 預設模型不可用，已報錯停止',
       bgNotifModelErrorMsg: '{reason}。點擊此處切回對應 Gemini 分頁處理。',
-      liveModelError: '模型異常停止'
+      liveModelError: '模型異常停止',
+      secAdvanced: '進階與安全設定',
+      lblAutoTypeContinueNoChip: 'AI 忘記彈出右下角推薦對話時自動輸入「繼續」',
+      lblMissingChipDelay: '無推薦對話等待 (秒)',
+      lblMissingChipPrompt: '無推薦對話時自動發送文字',
+      phMissingChipPrompt: '預設：继续',
+      hudStatusMissingChipWaiting: '⏳ 未見右下角推薦按鈕，{sec}秒後自動發送「{prompt}」...',
+      hudStatusMissingChipSent: '✍️ 無推薦按鈕，已自動發送「{prompt}」({task}/{max})',
+      logMissingChipSent: '✍️ 右下角未彈出推薦對話，已自動發送「{prompt}」 ({task}/{max})',
+      logMissingChipDraftSkip: '⚠️ 輸入框已有未發送內容，已跳過自動補發「{prompt}」',
+      modelPresetHint: '直接點選預設模型（無需自動抓取，徹底避免亂碼）',
+      toastOpenPopupFallback: '已開啟詳細設定視窗',
+      hudRowErrorBranch: '報錯新分支',
+      errorBranchPillEnableTip: '開啟後：連續報錯重試超過設定次數（預設10次）自動從此展開新分支繼續',
+      errorBranchPillDisableTip: '關閉超次自動展開新分支（超次後將熔斷停止）',
+      lblAutoErrorRecover: '自動偵測異常報錯並點擊重試/載入鍵繼續',
+      lblAutoBranchOnError: '連續報錯重試超過閾值時自動從此展開新分支繼續',
+      lblErrorBranchThreshold: '觸發新分支連續報錯閾值 (次)',
+      lblMaxErrorBranches: '單次任務最多自動分支次數',
+      lblChatErrorBranch: '超次報錯新分支',
+      hudStatusErrorRetrying: '🛠️ 偵測到異常報錯，正在自動重試 ({count}/{max})...',
+      hudStatusErrorBranching: '🌿 連續報錯超過 {max} 次，正在自動展開新分支繼續...',
+      hudStatusErrorBranched: '🌿 已展開新分支繼續 ({branch}/{maxBranch})',
+      logErrorDetectedRetry: '🛠️ 偵測到異常報錯（「{detail}」），自動點擊重試/載入鍵 ({count}/{max})',
+      logErrorDetectedContinue: '🛠️ 偵測到異常報錯（「{detail}」），自動解除並補發繼續 ({count}/{max})',
+      logErrorRecovered: '✅ 異常報錯已恢復正常，報錯重試計數已歸零',
+      logErrorBranchStart: '🌿 連續報錯重試已超過 {max} 次，開始自動展開新分支繼續...',
+      logErrorBranchSuccess: '🌿 已透過「{method}」成功展開新分支繼續 ({branch}/{maxBranch})',
+      logErrorBranchFailed: '⚠️ 未能自動展開新分支，已安全停止並提醒',
+      breakerReasonRepeatedError: '連續報錯重試超過 {max} 次仍失敗，已安全熔斷停止'
     },
     en: {
       langLabel: 'EN',
       hudTitle: 'MCP Helper',
-      betaBadge: '2.2.1',
-      betaBadgeTitle: 'Stable Release (2.2.1)',
-      hudTitleTip: 'Hold & drag to move · Click title to collapse · 2.2.1',
+      betaBadge: '3.0.0',
+      betaBadgeTitle: 'Stable Release (3.0.0)',
+      hudTitleTip: 'Hold & drag to move · Click title to collapse · 3.0.0',
       minBtnTitle: 'Minimize / Expand',
       themeToggleToLight: 'Switch to Light Mode',
       themeToggleToDark: 'Switch to Dark Mode',
@@ -1047,6 +1201,8 @@
       btnEmergency: 'E-Stop',
       btnResetBreaker: 'Reset Trip',
       btnInspect: 'Inspect',
+      btnDetailedSettings: 'Settings',
+      btnDetailedSettingsTip: 'Open full settings popup in top-right toolbar',
       btnLogs: 'Logs',
       hudInit: 'Initializing...',
       hudCounts: 'Allow {allow} · Task {task}/{max} · Today {daily}/{cap}',
@@ -1080,7 +1236,7 @@
       inspectAddedAllow: 'Added ✓',
       inspectAddCont: '+Continue',
       inspectAddedCont: 'Added ✓',
-      logReady: '🚀 Gemini MCP Auto Helper 2.2.1 ready',
+      logReady: '🚀 Gemini MCP Auto Helper 3.0.0 ready',
       logClickedAllow: '✅ Auto-clicked [{tag}]: "{label}"',
       logRetriedAllow: '🔁 Background retry Allow: "{label}" ({attempt}/{max})',
       logClickedContinue: '▶️ Auto-clicked Continue: "{label}" ({task}/{max})',
@@ -1098,6 +1254,7 @@
       logStallRecovered: '✅ Connection/generation recovered, stall alert cleared',
       logStallProgress: '✅ New output progress detected, stall alert cleared',
       logStallRecoverStop: '🔄 Stalled for {mins}+ min, auto-stopping turn to send "{prompt}"',
+      logStallRecoverConfirmCancel: '🛑 Detected cancel-generation dialog, auto-clicking "{label}"',
       logStallRecoverDirect: '🔄 Stalled for {mins}+ min (no stop button), sending "{prompt}" directly',
       logStallRecoverSent: '🔄 Stall auto-recovery sent "{prompt}" ({count}/{max})',
       logStallRecoverDraftSkip: '⚠️ Unsent draft in input box, skipped auto-sending "{prompt}"',
@@ -1110,8 +1267,8 @@
       tagAlwaysAllow: 'Always Allow',
       tagSingleAllow: 'Allow',
       popupTitle: 'Gemini MCP Helper',
-      popupSubtitle: 'Auto-Allow · Multi-Lang & Theme · Safe Guard',
-      popupBetaNotice: '✅ Stable Release (2.2.1)',
+      popupSubtitle: 'True BG Run · Missing-Chip Auto-Send · Preset Model Lock',
+      popupBetaNotice: '✅ Stable Release (3.0.0)',
       popupMasterTitle: 'Master Switch',
       popupThemeLight: '☀️ Light',
       popupThemeDark: '🌙 Dark',
@@ -1261,6 +1418,7 @@
       logModelLockOn: '🔒 Default model lock enabled',
       logModelLockOff: '🔓 Default model lock disabled',
       logPreferredModelSet: '🎯 Default model set to: "{model}"',
+      logModelAutoRecorded: '🎯 Recorded "{model}" as default model (will auto-switch back if changed)',
       secModelLock: 'Default Model Lock & Auto-Switch',
       lblModelLockEnable: 'Lock default model (auto-switch back, stop on error if unavailable)',
       lblPreferredModel: 'Default working model (pick a preset or enter any model name)',
@@ -1278,14 +1436,43 @@
       toastModelNoTarget: 'Please set a default model name first',
       bgNotifModelErrorTitle: 'Gemini Default Model Unavailable (Stopped)',
       bgNotifModelErrorMsg: '{reason}. Click here to open the Gemini tab.',
-      liveModelError: 'Model Error'
+      liveModelError: 'Model Error',
+      secAdvanced: 'Advanced & Safety Settings',
+      lblAutoTypeContinueNoChip: 'Auto-type "Continue" if AI forgets bottom-right reply chip',
+      lblMissingChipDelay: 'Missing-chip wait (s)',
+      lblMissingChipPrompt: 'Prompt to send when chip is missing',
+      phMissingChipPrompt: 'Default: 继续',
+      hudStatusMissingChipWaiting: '⏳ No reply chip yet; sending "{prompt}" in {sec}s...',
+      hudStatusMissingChipSent: '✍️ No chip shown; auto-sent "{prompt}" ({task}/{max})',
+      logMissingChipSent: '✍️ Bottom-right reply chip missing; auto-sent "{prompt}" ({task}/{max})',
+      logMissingChipDraftSkip: '⚠️ Unsent draft in composer; skipped auto-sending "{prompt}"',
+      modelPresetHint: 'Pick a preset model directly (no fragile DOM scraping)',
+      toastOpenPopupFallback: 'Opened detailed settings window',
+      hudRowErrorBranch: 'Auto-Branch',
+      errorBranchPillEnableTip: 'Enable: auto-start a new branch after >10 consecutive error retries',
+      errorBranchPillDisableTip: 'Disable auto-branching on repeated errors (trips breaker instead)',
+      lblAutoErrorRecover: 'Auto-detect errors & click retry/reload to continue',
+      lblAutoBranchOnError: 'Auto-start a new branch if errors exceed threshold (>10 retries)',
+      lblErrorBranchThreshold: 'Consecutive error retries before branch',
+      lblMaxErrorBranches: 'Max auto-branches per task',
+      lblChatErrorBranch: 'Auto-branch (>10 err)',
+      hudStatusErrorRetrying: '🛠️ Error detected, auto-retrying ({count}/{max})...',
+      hudStatusErrorBranching: '🌿 Errors exceeded {max} retries; creating new branch...',
+      hudStatusErrorBranched: '🌿 Started new branch ({branch}/{maxBranch})',
+      logErrorDetectedRetry: '🛠️ Error detected ("{detail}"), clicking retry/reload ({count}/{max})',
+      logErrorDetectedContinue: '🛠️ Error detected ("{detail}"), auto-clearing & continuing ({count}/{max})',
+      logErrorRecovered: '✅ Error cleared and output resumed; error retry counter reset',
+      logErrorBranchStart: '🌿 Consecutive errors exceeded {max} retries; starting a new branch...',
+      logErrorBranchSuccess: '🌿 Created new branch via "{method}" ({branch}/{maxBranch})',
+      logErrorBranchFailed: '⚠️ Failed to create new branch automatically; stopped safely',
+      breakerReasonRepeatedError: 'Repeated errors exceeded {max} retries; stopped safely'
     },
     ja: {
       langLabel: '日本語',
       hudTitle: 'MCP ヘルパー',
-      betaBadge: '2.2.1',
-      betaBadgeTitle: '正式リリース版 (2.2.1)',
-      hudTitleTip: '左押下ドラッグで移動 · クリックで開閉 · 2.2.1',
+      betaBadge: '3.0.0',
+      betaBadgeTitle: '正式リリース版 (3.0.0)',
+      hudTitleTip: '左押下ドラッグで移動 · クリックで開閉 · 3.0.0',
       minBtnTitle: '最小化 / 展開',
       themeToggleToLight: 'ライトモードへ切替',
       themeToggleToDark: 'ダークモードへ切替',
@@ -1323,6 +1510,8 @@
       btnEmergency: '緊急停止',
       btnResetBreaker: '解除',
       btnInspect: '検出',
+      btnDetailedSettings: '詳細設定',
+      btnDetailedSettingsTip: '右上の完全設定パネルを開く',
       btnLogs: 'ログ',
       hudInit: '初期化中...',
       hudCounts: '許可 {allow} · 今回 {task}/{max} · 本日 {daily}/{cap}',
@@ -1356,7 +1545,7 @@
       inspectAddedAllow: '追加済 ✓',
       inspectAddCont: '+続行語',
       inspectAddedCont: '追加済 ✓',
-      logReady: '🚀 Gemini MCP Auto Helper 2.2.1 準備完了',
+      logReady: '🚀 Gemini MCP Auto Helper 3.0.0 準備完了',
       logClickedAllow: '✅ 自動クリック[{tag}]: 「{label}」',
       logRetriedAllow: '🔁 バックグラウンド再試行(許可): 「{label}」 ({attempt}/{max})',
       logClickedContinue: '▶️ 自動続行クリック: 「{label}」 ({task}/{max})',
@@ -1374,6 +1563,7 @@
       logStallRecovered: '✅ 接続・生成が回復、停滞アラートを解除',
       logStallProgress: '✅ 新しい出力を検出、停滞アラートを解除',
       logStallRecoverStop: '🔄 {mins}分以上停滞のため応答を自動停止し「{prompt}」を送信準備中',
+      logStallRecoverConfirmCancel: '🛑 生成キャンセル確認ダイアログを検出、「{label}」を自動クリック',
       logStallRecoverDirect: '🔄 {mins}分以上停滞（停止ボタンなし）、「{prompt}」を直接送信',
       logStallRecoverSent: '🔄 停滞自動再開完了：「{prompt}」を送信しました ({count}/{max})',
       logStallRecoverDraftSkip: '⚠️ 入力欄に未送信テキストがあるため「{prompt}」の自動送信をスキップ',
@@ -1386,8 +1576,8 @@
       tagAlwaysAllow: '常に許可',
       tagSingleAllow: '許可',
       popupTitle: 'Gemini MCP ヘルパー',
-      popupSubtitle: '自動許可 · 多言語 & 白黒テーマ · 誤爆防止',
-      popupBetaNotice: '✅ 正式リリース版 (2.2.1)',
+      popupSubtitle: 'バックグラウンド対応 · 候補欠落時の自動送信 · プリセット固定',
+      popupBetaNotice: '✅ 正式リリース版 (3.0.0)',
       popupMasterTitle: 'マスタースイッチ',
       popupThemeLight: '☀️ ライト',
       popupThemeDark: '🌙 ダーク',
@@ -1537,6 +1727,7 @@
       logModelLockOn: '🔒 既定モデル固定を有効にしました',
       logModelLockOff: '🔓 既定モデル固定を無効にしました',
       logPreferredModelSet: '🎯 既定モデルを設定しました：「{model}」',
+      logModelAutoRecorded: '🎯 「{model}」の選択を検出し既定モデルとして自動記録しました（切替時は自動復帰）',
       secModelLock: '既定モデル固定と自動切替',
       lblModelLockEnable: '既定モデル固定を有効化（変化時に自動復帰、不可時はエラー停止）',
       lblPreferredModel: '既定の作業モデル（プリセット選択または自由入力）',
@@ -1554,7 +1745,36 @@
       toastModelNoTarget: '先に既定モデル名を設定してください',
       bgNotifModelErrorTitle: 'Gemini 既定モデル利用不可のため停止',
       bgNotifModelErrorMsg: '{reason}。クリックして該当のGeminiタブを確認します。',
-      liveModelError: 'モデル異常停止'
+      liveModelError: 'モデル異常停止',
+      secAdvanced: '詳細・安全設定',
+      lblAutoTypeContinueNoChip: '右下の候補ボタンが出ない時に自動で「続行」を送信',
+      lblMissingChipDelay: '候補待機時間 (秒)',
+      lblMissingChipPrompt: '候補欠落時に送信するテキスト',
+      phMissingChipPrompt: '既定：继续',
+      hudStatusMissingChipWaiting: '⏳ 右下候補なし、{sec}秒後に「{prompt}」を自動送信...',
+      hudStatusMissingChipSent: '✍️ 候補欠落のため「{prompt}」を自動送信 ({task}/{max})',
+      logMissingChipSent: '✍️ 右下の候補ボタン未表示のため「{prompt}」を自動送信 ({task}/{max})',
+      logMissingChipDraftSkip: '⚠️ 入力欄に未送信の下書きがあるため「{prompt}」の自動送信をスキップ',
+      modelPresetHint: 'プリセットから既定モデルを選択（自動取得による文字化けを防止）',
+      toastOpenPopupFallback: '詳細設定ウィンドウを開きました',
+      hudRowErrorBranch: 'エラー新分岐',
+      errorBranchPillEnableTip: 'オン：連続エラー再試行が閾値（既定10回）を超えたら自動で新分岐から続行',
+      errorBranchPillDisableTip: 'エラー超過時の自動分岐をオフにする（超過時は安全停止）',
+      lblAutoErrorRecover: 'エラーを自動検出して再読込/リトライで続行',
+      lblAutoBranchOnError: '連続エラー再試行が閾値（10回超）を超えたら自動で新分岐を作成',
+      lblErrorBranchThreshold: '新分岐を作成する連続エラー閾値 (回)',
+      lblMaxErrorBranches: '1タスクあたりの最大自動分岐回数',
+      lblChatErrorBranch: '超過エラー自動分岐',
+      hudStatusErrorRetrying: '🛠️ エラー検出、自動リトライ中 ({count}/{max})...',
+      hudStatusErrorBranching: '🌿 連続エラーが {max} 回を超過、新しい分岐を作成中...',
+      hudStatusErrorBranched: '🌿 新しい分岐から続行しました ({branch}/{maxBranch})',
+      logErrorDetectedRetry: '🛠️ エラー検出（「{detail}」）、リトライ/再読込をクリック ({count}/{max})',
+      logErrorDetectedContinue: '🛠️ エラー検出（「{detail}」）、解除して続行を送信 ({count}/{max})',
+      logErrorRecovered: '✅ エラーが解消して通常応答に戻りました（カウンターリセット）',
+      logErrorBranchStart: '🌿 連続エラーが {max} 回を超過、新しい分岐を自動作成します...',
+      logErrorBranchSuccess: '🌿 「{method}」で新しい分岐を作成して続行 ({branch}/{maxBranch})',
+      logErrorBranchFailed: '⚠️ 自動で新しい分岐を作成できなかったため安全停止しました',
+      breakerReasonRepeatedError: '連続エラー再試行が {max} 回を超えても回復せず安全停止しました'
     }
   };
 
@@ -1933,6 +2153,46 @@
         1,
         20
       ),
+      autoTypeContinueWhenNoChip:
+        typeof src.autoTypeContinueWhenNoChip === 'boolean'
+          ? src.autoTypeContinueWhenNoChip
+          : DEFAULT_SETTINGS.autoTypeContinueWhenNoChip,
+      missingChipContinueDelayMs: clampNumber(
+        src.missingChipContinueDelayMs,
+        DEFAULT_SETTINGS.missingChipContinueDelayMs,
+        1000,
+        60000
+      ),
+      missingChipContinuePrompt: sanitizePromptText(
+        src.missingChipContinuePrompt,
+        DEFAULT_SETTINGS.missingChipContinuePrompt
+      ),
+      autoErrorRecoverEnabled:
+        typeof src.autoErrorRecoverEnabled === 'boolean'
+          ? src.autoErrorRecoverEnabled
+          : DEFAULT_SETTINGS.autoErrorRecoverEnabled,
+      autoBranchOnRepeatedError:
+        typeof src.autoBranchOnRepeatedError === 'boolean'
+          ? src.autoBranchOnRepeatedError
+          : DEFAULT_SETTINGS.autoBranchOnRepeatedError,
+      errorBranchThreshold: clampNumber(
+        src.errorBranchThreshold,
+        DEFAULT_SETTINGS.errorBranchThreshold,
+        3,
+        50
+      ),
+      maxErrorBranchesPerTask: clampNumber(
+        src.maxErrorBranchesPerTask,
+        DEFAULT_SETTINGS.maxErrorBranchesPerTask,
+        1,
+        5
+      ),
+      errorRecoverCooldownMs: clampNumber(
+        src.errorRecoverCooldownMs,
+        DEFAULT_SETTINGS.errorRecoverCooldownMs,
+        1000,
+        30000
+      ),
       humanPacingEnabled:
         typeof src.humanPacingEnabled === 'boolean'
           ? src.humanPacingEnabled
@@ -1942,7 +2202,10 @@
         typeof src.modelLockEnabled === 'boolean'
           ? src.modelLockEnabled
           : DEFAULT_SETTINGS.modelLockEnabled,
-      preferredModel: sanitizeModelName(src.preferredModel, DEFAULT_SETTINGS.preferredModel),
+      preferredModel:
+        typeof src.preferredModel === 'string'
+          ? sanitizeModelName(src.preferredModel, '')
+          : DEFAULT_SETTINGS.preferredModel,
       maxModelSwitchRetries: clampNumber(
         src.maxModelSwitchRetries,
         DEFAULT_SETTINGS.maxModelSwitchRetries,
@@ -1989,14 +2252,27 @@
       quotaErrorKeywords: mergeKeywordArrays(
         DEFAULT_SETTINGS.quotaErrorKeywords,
         src.quotaErrorKeywords
+      ),
+      transientErrorKeywords: mergeKeywordArrays(
+        DEFAULT_SETTINGS.transientErrorKeywords,
+        src.transientErrorKeywords
       )
     };
   }
+
+  const MOVED_TRANSIENT_QUOTA_KEYWORDS = new Set([
+    'something went wrong',
+    '出了点问题',
+    '出了點問題',
+    '問題が発生しました',
+    'エラーが発生しました'
+  ]);
 
   /**
    * Migrates persisted chrome.storage settings across schema versions once:
    * - v1 -> v3: Updates defaults to 10 continues per task and 0 (unlimited) daily cap
    * - v2 -> v3: Preserves user limits while removing overly broad '开始'/'開始' defaults and adding new i18n keywords
+   * - v5/v6 -> v7: Removes transient error phrases moved out of quotaErrorKeywords so upgrading users get v3.0.0 error auto-recovery
    */
   function migrateStoredSettings(raw) {
     if (!raw || typeof raw !== 'object') {
@@ -2018,10 +2294,57 @@
       if (ver < 5 && (!raw.stallAutoRecoverPrompt || raw.stallAutoRecoverPrompt === '继续')) {
         patch.stallAutoRecoverPrompt = DEFAULT_SETTINGS.stallAutoRecoverPrompt;
       }
+      if (ver < 6 && (!raw.preferredModel || !String(raw.preferredModel).trim())) {
+        patch.preferredModel = DEFAULT_SETTINGS.preferredModel;
+      }
+      if (ver < 7 && Array.isArray(raw.quotaErrorKeywords)) {
+        patch.quotaErrorKeywords = raw.quotaErrorKeywords.filter(
+          (k) => typeof k === 'string' && !MOVED_TRANSIENT_QUOTA_KEYWORDS.has(normalizeText(k))
+        );
+      }
+      if (ver < 8) {
+        if (typeof raw.modelLockEnabled !== 'boolean') {
+          patch.modelLockEnabled = true;
+        }
+        if (raw.modelLockEnabled === false && raw.preferredModel === 'Pro') {
+          patch.preferredModel = '';
+        }
+      }
       const upgraded = mergeSettings(Object.assign({}, raw, patch));
       return { settings: upgraded, migrated: true };
     }
     return { settings: mergeSettings(raw), migrated: false };
+  }
+
+  const TURN_TOOL_LIMIT_CONTINUE_CUES = [
+    '本轮工具调用次数已达上限',
+    '单轮工具调用次数已达上限',
+    '工具调用次数已达上限',
+    '本轮工具调用已达上限',
+    '本輪工具調用次數已達上限',
+    '單輪工具調用次數已達上限',
+    '工具調用次數已達上限',
+    '本輪工具呼叫次數已達上限',
+    'tool call limit reached for this turn',
+    'tool call limit for this turn',
+    'maximum tool calls reached for this turn',
+    'tool invocation limit reached for this turn',
+    'ツール呼び出し回数の上限に達しました',
+    'ツール呼び出し上限に達しました'
+  ];
+
+  const TURN_TOOL_LIMIT_CONTINUE_RE =
+    /(?:(?:本轮|单轮|此轮|当前轮次?|本回合|本輪|單輪|此輪|當前輪次?)?\s*(?:工具调用|工具呼叫|工具調用|函数调用|函數調用|mcp\s*(?:工具)?调用|mcp\s*(?:工具)?調用)\s*(?:次数|次數)?\s*(?:已达|已達到|达到|達到|超出|超过|超過)\s*(?:上限|限制)|(?:tool\s*(?:call|invocation|use|execution)s?|function\s*calls?|mcp\s*tools?)\s*(?:limit|cap|maximum)\s*(?:reached|exceeded)?\s*(?:for\s+(?:this|the\s+current)\s+(?:turn|round|step|message))?|(?:このターン|本ターン|現在のターン)?の?\s*(?:ツール呼び出し|ツール実行|関数呼び出し)\s*(?:回数)?の?\s*上限に達しました)/i;
+
+  function isTurnToolLimitContinuePrompt(rawText) {
+    const norm = normalizeText(rawText);
+    if (!norm) return null;
+    const explicitHit = containsKeyword(norm, TURN_TOOL_LIMIT_CONTINUE_CUES);
+    if (explicitHit) return explicitHit;
+    if (TURN_TOOL_LIMIT_CONTINUE_RE.test(norm)) {
+      return 'turn_tool_limit_continue';
+    }
+    return null;
   }
 
   function normalizeText(str) {
@@ -2303,6 +2626,8 @@
     normalizeText,
     stripEdgePunctuation,
     containsKeyword,
+    TURN_TOOL_LIMIT_CONTINUE_CUES,
+    isTurnToolLimitContinuePrompt,
     matchButtonLabel,
     createEmptyStats,
     normalizeStats,

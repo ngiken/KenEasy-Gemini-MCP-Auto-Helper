@@ -16,7 +16,7 @@
   </p>
 
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-v2.2.1-16a34a?logo=googlechrome&logoColor=white">
+    <img alt="Version" src="https://img.shields.io/badge/version-v3.0.0-16a34a?logo=googlechrome&logoColor=white">
     <img alt="Chrome Web Store" src="https://img.shields.io/badge/Chrome_Web_Store-Pending_Review-4285F4?logo=googlechrome&logoColor=white">
     <img alt="Manifest" src="https://img.shields.io/badge/manifest-v3-00aeec">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-27c499">
@@ -24,10 +24,10 @@
 </div>
 
 > [!NOTE]
-> ### ✅ v2.2.1 正式发布版
-> **KenEasy Gemini MCP Auto Helper v2.2.1** 现已正式发布！
-> 进一步加固 MV3 后台稳定性：新增 **`chrome.storage.session` 延迟唤醒队列持久化与冷启动自动恢复**，以及后台卡死连接/思考指示器 **45 秒安全上限**，叠加默认模型锁定与全尺寸自动切换守护、Notion 极简双主题 UI、单对话独立开关与隔离急停、后台 / 最小化 / 熄屏 MAIN 世界点击升级、超时自动续接、拟人防降速节流与 6 层防刷熔断器，全部 **131/131** 项自动化与端到端测试全通过。
-> - 可在悬浮窗或设置弹窗中一键设置/探测默认模型、自定义续接话术或关键词，欢迎前往 [GitHub Issues](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/issues) 反馈。
+> ### ✅ v3.0.0 正式发布版
+> **KenEasy Gemini MCP Auto Helper v3.0.0** 现已正式发布！
+> 全面解决真实后台挂机痛点：新增 **`MAIN` 世界后台输入与发送** 及**已完成思考/工具折叠块防误锁**，让后台切屏真正稳定跑通；新增**超时续接取消生成确认弹窗自动确认（Fixes #1）**（自动识别「要取消生成回答吗？」→ 精确点击「是，取消」，绝不误点「不要」）；新增**全类型异常报错自动自愈**（自动识别右侧 error+加载键、Snackbar 弹窗报错、MCP 工具报错及短错误回复并自动点击重试/继续，硬性配额限流仍立即熔断；支持手动开启**超 10 次连续报错自动展开新分支继续**）；新增**右下角推荐对话未弹出 & 单轮工具上限提示自动补发「继续」**（包括多语言「本轮工具调用次数已达上限，请直接回复 『继续』」，无需右下角按钮自动续接）；**默认开启模型锁定 + 自动记忆手动选择的模型**（直接点选 `Pro / Thinking / Fast / 3 Pro / 2.5 Pro / 2.5 Flash`，且在页面切换任意模型后自动记为默认模型，偏离即主动切回）；**极简悬浮窗 + 一键「⚙ 详细设置」直达右上角完整设置面板**，弹窗高级项折叠收纳，全部 **155/155** 项自动化与端到端测试全通过。
+> - 可在悬浮窗或设置弹窗中一键点选预设默认模型、自定义续接话术或关键词，欢迎前往 [GitHub Issues](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/issues) 反馈。
 > - 欢迎各位开发者 Star 🌟 与提交 PR，共同完善 Gemini 网页端自动化生态！
 
 ---
@@ -44,8 +44,8 @@
 
 直接点击下方任意一个下载链接即可**一键自动下载 `.zip` 安装包**：
 
-- 📦 **[点击直接下载：手动安装完整包 (`KenEasy-Gemini-MCP-Auto-Helper-v2.2.1-manual-install.zip`)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v2.2.1/KenEasy-Gemini-MCP-Auto-Helper-v2.2.1-manual-install.zip)**（推荐，解压后含 `KenEasy-Gemini-MCP-Auto-Helper` 文件夹及说明文档）
-- 🏪 **[点击直接下载：纯净扩展包 (`KenEasy-Gemini-MCP-Auto-Helper-v2.2.1-store.zip`)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v2.2.1/KenEasy-Gemini-MCP-Auto-Helper-v2.2.1-store.zip)**（解压即根目录 `manifest.json`）
+- 📦 **[点击直接下载：手动安装完整包 (`KenEasy-Gemini-MCP-Auto-Helper-v3.0.0-manual-install.zip`)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v3.0.0/KenEasy-Gemini-MCP-Auto-Helper-v3.0.0-manual-install.zip)**（推荐，解压后含 `KenEasy-Gemini-MCP-Auto-Helper` 文件夹及说明文档）
+- 🏪 **[点击直接下载：纯净扩展包 (`KenEasy-Gemini-MCP-Auto-Helper-v3.0.0-store.zip`)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v3.0.0/KenEasy-Gemini-MCP-Auto-Helper-v3.0.0-store.zip)**（解压即根目录 `manifest.json`）
 
 安装步骤：
 1. 点击上方链接下载 `.zip` 压缩包并解压到本地目录（例如 `E:\code\KenEasy-Gemini-MCP-Auto-Helper`）。
@@ -67,7 +67,7 @@
 > - **偏离自动切回**：在新对话 `/app` 落地页、点击「继续」之前以及「超时自动续接」发送文字之前，若检测到当前模型不是你的默认模型，会先暂停操作并自动切回默认模型（流式输出与 MCP 工具执行期间绝不打断）。
 > - **跨语言智能匹配与防误触**：兼容中/英/繁/日模型别名（`Fast` / `快速` / `高速`、`Thinking` / `思考` / `思考モード`、`Gemini 2.5 Pro` ↔ `2.5 Pro`、`3.0 Pro` ↔ `3 Pro`），自动过滤推销项（`Upgrade to Google AI Pro`、`升级`等）并防止跨档位误点（目标 `Pro` 绝不误点 `Thinking with 3 Pro`）。
 > - **不可用自动报错停止**：当目标模型在菜单中置灰/带锁/提示达上限、菜单中未找到、切换后弹出限流报错条，或被 Gemini 反复切回超过设定重试上限（默认 3 次）时，自动关闭菜单并触发 `model_unavailable` 硬熔断——全面停止自动允许、自动继续与自动续接，扩展图标亮起红色 `ERR` 角标并发送桌面报警通知。
-> - **悬浮窗 & 弹窗快捷配置**：支持在 HUD 折叠模型面板与 Popup 中一键「设为当前」「探测列表」「立即切回」，并支持按单对话独立开关模型锁定。
+> - **悬浮窗 & 弹窗快捷配置**：支持在 HUD 折叠模型面板与 Popup 中直接点选内置预设（`Pro / Thinking / Fast / 3 Pro / 2.5 Pro / 2.5 Flash`，彻底避免自动抓取乱码）并一键「立即切回」，支持按单对话独立开关模型锁定。
 
 ### 1. 全新 Notion 风格极简 UI & 单对话独立控制 / 隔离紧急停止
 > 彻底重构悬浮窗（HUD）与设置弹窗（Popup）视觉体系，采用 Notion 标志性的**浅色纸感（`#FFFFFF / #F7F6F3`）与深色炭灰（`#191919 / #202020`）中性色板**、1px 极细边框、微灰悬停反馈与低饱和语义标签，零霓虹光晕、更耐看克制。
@@ -255,7 +255,7 @@ popup.js, popup.html, popup.css
 <details>
 <summary><b>Q7: 启用「默认模型锁定」后，如果我设定的模型达上限或无法使用会怎样？</b></summary>
 
-1. 在悬浮窗「默认模型」面板或 Popup 设置卡片中，点选/输入默认模型（或点「设为当前」），并开启「默认模型锁定」。
+1. 在悬浮窗「默认模型」面板或 Popup 设置卡片中，直接点选内置预设模型（如 `Pro / Thinking / Fast / 3 Pro / 2.5 Pro / 2.5 Flash`）或手动输入目标模型，并开启「默认模型锁定」。
 2. 一旦 Gemini 切换或重置到其他模型，扩展会在下次继续/续接前自动将其切回。
 3. 若目标模型被置灰锁定、菜单中不存在、弹出限流报错，或被 Gemini 反复切回超过重试上限（默认 3 次），扩展会立即触发 `model_unavailable` 硬熔断停止所有自动化，在图标显示红色 **`ERR`** 角标并弹出桌面通知，避免在错误模型上浪费对话轮次。
 </details>
@@ -263,6 +263,14 @@ popup.js, popup.html, popup.css
 ---
 
 ## 📝 更新记录
+
+### [v3.0.0](CHANGELOG.md) - 2026-12-10
+- **真正后台稳定执行 & `MAIN` 世界填充/发送**：新增 `mainWorldFillPromptByToken`（内置确认弹窗防误发与隐藏按钮过滤），修复已完成折叠的思考/工具块导致后台误判生成中的问题，并加固 MV3 Service Worker 保活（~12s）与僵尸端口唤醒（5s）。
+- **无右下角推荐芯片自动补发「继续」**：当 Gemini 询问是否继续或触发截断但忘记弹出右下角推荐对话时，等待 4 秒缓冲后自动输入并发送「继续」（支持自定义，自动排除礼貌结束语与保护用户草稿）。
+- **预设式默认模型锁定与防乱码清洗**：移除易抓取乱码的自动探测按钮，改为直接点选内置预设（`Pro / Thinking / Fast / 3 Pro / 2.5 Pro / 2.5 Flash`），并剥离 PUA 图标字形与 Material 图标连字，彻底消除乱码。
+- **全类型异常报错自动自愈 & 可选超 10 次报错新分支**：将临时可恢复报错（右侧 error+加载键、Snackbar 弹窗、MCP 工具报错、短错误回复）与硬配额限流彻底分层（`SETTINGS_VERSION = 7` 自动清洗老版本持久化旧词），支持自动重试/继续及可选「超 10 次连续报错自动展开新分支」（默认关闭）。
+- **超时续接取消生成确认弹窗自动确认（Fixes #1）**：在超时自动续接及手动「立即续接」的停止阶段优先识别「要取消生成回答吗？」等多语种弹窗，等待按钮可用后精确点击「是，取消」（绝不误点「不要」），支持慢弹窗动态超时保护与后台 `MAIN` 世界重试。
+- **极简悬浮窗 & 一键直达右上角详细设置**：精简 HUD 核心条目并新增醒目「⚙ 详细设置」按钮，一键弹出右上角扩展完整设置面板（降级为右上角定位且随标签页同步的独立设置窗），弹窗内高级选项折叠收纳（**155/155 全通过**）。
 
 ### [v2.2.1](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/tag/v2.2.1) - 2026-12-08
 - **MV3 延迟唤醒队列持久化与冷启动恢复**：将每标签页的后台延迟唤醒任务持久化至 `chrome.storage.session`，在 Service Worker 休眠重启后自动恢复：刚到期的任务立即唤醒、未到期任务重新排期，超 5 分钟的陈旧记录自动清理。

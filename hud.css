@@ -357,6 +357,10 @@
 
 /* Notion Callout Bars */
 #gmah-hud .gmah-wait-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   font-size: 11px;
   font-weight: 500;
   color: #6eaef5;
@@ -367,6 +371,17 @@
   line-height: 1.35;
   word-break: break-word;
   margin-top: 2px;
+}
+
+#gmah-hud .gmah-wait-text {
+  flex: 1;
+  min-width: 0;
+}
+
+#gmah-hud .gmah-wait-recover {
+  flex-shrink: 0;
+  font-size: 10px;
+  padding: 1px 6px;
 }
 
 #gmah-hud .gmah-wait-bar.warn {
@@ -402,7 +417,7 @@
 
 #gmah-hud .gmah-actions button {
   flex: 1;
-  padding: 4px 6px;
+  padding: 4px 5px;
   border-radius: 6px;
   border: 1px solid rgba(255, 255, 255, 0.09);
   background: rgba(255, 255, 255, 0.04);
@@ -410,6 +425,7 @@
   font-family: inherit;
   font-size: 11px;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
@@ -434,6 +450,18 @@
 #gmah-hud .gmah-actions button.gmah-action-stop:hover {
   background: rgba(235, 87, 87, 0.18);
   border-color: rgba(235, 87, 87, 0.36);
+}
+
+#gmah-hud .gmah-actions button.gmah-action-settings {
+  color: #6eaef5;
+  background: rgba(35, 131, 226, 0.13);
+  border-color: rgba(35, 131, 226, 0.28);
+}
+
+#gmah-hud .gmah-actions button.gmah-action-settings:hover {
+  background: rgba(35, 131, 226, 0.22);
+  border-color: rgba(35, 131, 226, 0.42);
+  color: #a9d0fb;
 }
 
 /* Collapsible Logs / Inspect Panel */
@@ -621,6 +649,12 @@
   color: #6eaef5;
 }
 
+#gmah-hud .gmah-model-hint {
+  font-size: 10px;
+  line-height: 1.35;
+  margin-top: 2px;
+}
+
 /* =========================================================
    Notion Light (Paper) Theme Mode
    ========================================================= */
@@ -734,6 +768,11 @@
   color: #37352f;
 }
 
+#gmah-hud.gmah-theme-light .gmah-row.gmah-row-custom .gmah-row-label {
+  color: #1f1e1b;
+  font-weight: 600;
+}
+
 #gmah-hud.gmah-theme-light .gmah-override-dot {
   background: #2383e2;
 }
@@ -828,6 +867,18 @@
 
 #gmah-hud.gmah-theme-light .gmah-actions button.gmah-action-stop:hover {
   background: #fbe4e4;
+}
+
+#gmah-hud.gmah-theme-light .gmah-actions button.gmah-action-settings {
+  color: #2383e2;
+  background: #ebf3fb;
+  border-color: rgba(35, 131, 226, 0.26);
+}
+
+#gmah-hud.gmah-theme-light .gmah-actions button.gmah-action-settings:hover {
+  background: #dcebfa;
+  border-color: rgba(35, 131, 226, 0.38);
+  color: #1a6ec4;
 }
 
 #gmah-hud.gmah-theme-light .gmah-panel {

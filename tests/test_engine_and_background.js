@@ -1773,53 +1773,33 @@ function runTests(test) {
         settings: engineSettings
       });
 
+      let openSettingsCalls = 0;
       const hud = createHud({
-        onToggleNotification: () => {
-          toggleNotifCalls += 1;
-          const nextVal = !engine.settings.stallAlertEnabled;
-          engine.updateSettings({ stallAlertEnabled: nextVal }, false);
-          if (!nextVal) {
-            bg.handleRuntimeMessage({ type: 'GMAH_STALL_CLEAR' }, { tab: { id: 101 } });
-            bg.handleRuntimeMessage({ type: 'GMAH_CLEAR_ALL_STALL_NOTIFICATIONS' });
-          }
-          hud.update(engine.getState());
+        onOpenDetailedSettings: () => {
+          openSettingsCalls += 1;
+          bg.handleRuntimeMessage({ type: 'GMAH_OPEN_POPUP' }, { tab: { id: 101, windowId: 7 } });
         }
       });
 
       const rootEl = hud.mount();
       assert.ok(rootEl && doc.getElementById('gmah-hud'));
 
-      // Check the 5th row (桌面通知), 6th row (超时自动续接), and 7th row (默认模型)
+      // Simplified v3.0.0 HUD has 6 core rows (including opt-in Auto-Branch) + prominent "详细设置" button opening top-right popup
       const rows = rootEl.querySelectorAll('.gmah-row');
-      assert.strictEqual(rows.length, 7, 'HUD must have 7 control rows including desktop notifications, stall auto-recovery, and default model lock');
-      const notifRow = rows[4];
-      assert.ok(notifRow.textContent.includes('桌面通知'));
-      const notifPill = notifRow.querySelector('.gmah-pill');
-      assert.ok(notifPill);
-      assert.ok(rows[5].textContent.includes('超时自动续接'));
-      assert.ok(rows[6].textContent.includes('默认模型'));
+      assert.strictEqual(rows.length, 6, 'Simplified HUD must have 6 core control rows');
+      assert.ok(rows[4].textContent.includes('默认模型'));
+      assert.ok(rows[5].textContent.includes('报错新分支'));
 
-      hud.update(engine.getState());
-      assert.strictEqual(notifPill.textContent, '已开启');
-      assert.ok(notifPill.className.includes('on'));
+      const settingsBtn = rootEl.querySelector('.gmah-action-settings');
+      assert.ok(settingsBtn && settingsBtn.textContent.includes('详细设置'));
+      settingsBtn.click();
+      assert.strictEqual(openSettingsCalls, 1);
 
-      // Click the pill to toggle off
-      notifPill.click();
-      assert.strictEqual(toggleNotifCalls, 1);
-      assert.strictEqual(engine.settings.stallAlertEnabled, false);
-      assert.strictEqual(notifPill.textContent, '已关闭');
-      assert.ok(!notifPill.className.includes('on'));
-
-      // Background notifications must be cleared immediately
+      // Notification disable via storage/background still clears stall notifications cleanly
+      bg.handleRuntimeMessage({ type: 'GMAH_STALL_CLEAR' }, { tab: { id: 101 } });
+      bg.handleRuntimeMessage({ type: 'GMAH_CLEAR_ALL_STALL_NOTIFICATIONS' });
       assert.ok(clearedNotifs.includes(`${bg.STALL_NOTIF_PREFIX}101`));
       assert.ok(badgeUpdates.some((b) => b.tabId === 101 && b.text === ''));
-
-      // Click again to re-enable
-      notifPill.click();
-      assert.strictEqual(toggleNotifCalls, 2);
-      assert.strictEqual(engine.settings.stallAlertEnabled, true);
-      assert.strictEqual(notifPill.textContent, '已开启');
-      assert.ok(notifPill.className.includes('on'));
 
       hud.unmount();
     } finally {
@@ -1933,7 +1913,7 @@ function runTests(test) {
       // Version badge check
       const betaBadge = rootEl.querySelector('.gmah-badge-beta');
       assert.ok(betaBadge, 'HUD must contain .gmah-badge-beta element');
-      assert.strictEqual(betaBadge.textContent, '2.2.1');
+      assert.strictEqual(betaBadge.textContent, '3.0.0');
 
       // Restored initial position
       assert.strictEqual(rootEl.style.left, '200px');
@@ -2611,7 +2591,7 @@ function runTests(test) {
       assert.strictEqual(engine.stallConnectingLabel, '正在连接 Desktop Commander');
       const waitBar = rootEl.querySelector('.gmah-wait-bar');
       assert.ok(waitBar);
-      assert.strictEqual(waitBar.style.display, 'block');
+      assert.strictEqual(waitBar.style.display, 'flex');
       assert.ok(waitBar.textContent.includes('正在连接 Desktop Commander'));
 
       // t = 2m 15s: wait bar updates with exact elapsed duration
@@ -2716,10 +2696,8 @@ function runTests(test) {
       const rootEl = hud.mount();
       hud.update(engine.getState());
 
-      const rows = rootEl.querySelectorAll('.gmah-row');
-      const recoverRow = rows[5];
-      const forceBtn = recoverRow.querySelector('.gmah-pill-action');
-      assert.ok(forceBtn, 'HUD stall recover row must have immediate "立即续接" button');
+      const forceBtn = rootEl.querySelector('.gmah-wait-recover');
+      assert.ok(forceBtn, 'HUD wait bar must have immediate "立即续接" button');
       assert.strictEqual(forceBtn.textContent, '立即续接');
 
       // Click "立即续接" immediately at t = 0 (no 5 min wait!)

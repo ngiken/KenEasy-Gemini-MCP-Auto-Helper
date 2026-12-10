@@ -16,11 +16,11 @@
   const STORAGE_KEY = 'gmah_settings_v1';
   const CHAT_OVERRIDES_KEY = (D && D.CHAT_OVERRIDES_KEY) || 'gmah_chat_overrides_v1';
   const HEARTBEAT_INTERVAL_MS = 1500;
-  const KEEPALIVE_EVERY_N_TICKS = 13; // ~19.5s: resets Chrome MV3 30s SW idle timer
+  const KEEPALIVE_EVERY_N_TICKS = 8; // ~12s: reliably resets Chrome MV3 30s SW idle timer
   const RESYNC_EVERY_N_TICKS = 6; // ~9s: rediscovers & wakes any unattached background Gemini tabs
   const PORT_ROTATE_MS = 4 * 60 * 1000; // Rotate long-lived MV3 port before Chrome's 5-min hard disconnect
-  const PONG_TIMEOUT_MS = 8 * 1000; // Fast 8s zombie-port watchdog so background tabs never stall
-  const PONG_RECOVERY_COOLDOWN_MS = 5 * 1000;
+  const PONG_TIMEOUT_MS = 5 * 1000; // Fast 5s zombie-port watchdog so background tabs never stall
+  const PONG_RECOVERY_COOLDOWN_MS = 3500;
   const MIN_SCHEDULED_TICK_MS = 150;
   const MAX_SCHEDULED_TICK_MS = 30000;
 
@@ -80,11 +80,17 @@
           return { clicked: false, reason: 'already_expanded' };
         }
         try {
-          if (
-            document.querySelector(
-              'bard-mode-switcher-menu, .mat-mdc-menu-panel, mat-bottom-sheet-container, .cdk-overlay-pane [role="menu"]'
-            )
-          ) {
+          const panels = document.querySelectorAll(
+            'bard-mode-switcher-menu, .mat-mdc-menu-panel, mat-bottom-sheet-container, .cdk-overlay-pane [role="menu"]'
+          );
+          for (let i = 0; i < panels.length; i++) {
+            const p = panels[i];
+            if (!p || p.hidden === true) continue;
+            if (p.getAttribute && p.getAttribute('aria-hidden') === 'true') continue;
+            if (typeof window.getComputedStyle === 'function') {
+              const pst = window.getComputedStyle(p);
+              if (pst && (pst.display === 'none' || pst.visibility === 'hidden')) continue;
+            }
             return { clicked: false, reason: 'menu_already_open' };
           }
         } catch (_) {}
@@ -98,7 +104,7 @@
       }
       if (typeof window.getComputedStyle === 'function') {
         const st = window.getComputedStyle(el);
-        if (st && (st.display === 'none' || st.visibility === 'hidden')) {
+        if (st && (st.display === 'none' || st.visibility === 'hidden' || st.pointerEvents === 'none')) {
           return { clicked: false, reason: 'hidden' };
         }
       }
@@ -116,7 +122,9 @@
             tag === 'MAT-CHIP-OPTION' ||
             tag === 'MAT-ACTION-CHIP' ||
             tag === 'SUGGESTION-CHIP' ||
-            /\b(suggestion-chip|follow-up-chip|mat-mdc-chip|mdc-evolution-chip)\b/i.test(cls)
+            tag === 'ACTION-CHIP' ||
+            tag === 'FOLLOW-UP-CHIP' ||
+            /\b(suggestion-chip|follow-up-chip|action-chip|mat-mdc-chip|mdc-evolution-chip)\b/i.test(cls)
           ) {
             const inner = target.querySelector('button, [role="button"]');
             if (inner && !inner.disabled) {
@@ -192,6 +200,286 @@
       return { clicked: true };
     } catch (err) {
       return { clicked: false, reason: String(err && err.message || 'exception') };
+    }
+  }
+
+  /**
+   * Self-contained MAIN-world prompt filler & optional sender for background / minimized tabs.
+   * Directly updates Gemini's Quill .ql-editor / textarea inside MAIN world so Angular Zone.js
+   * detects the text and enables the Send button even when the tab is hidden or occluded.
+   */
+  function mainWorldFillPromptByToken(token, text, autoSend) {
+    try {
+      const cleanText = typeof text === 'string' ? text.trim() : '';
+      if (!cleanText) return { filled: false, sent: false, reason: 'empty_text' };
+
+      const visited = new Set();
+      const findBySelector = (rootNode, sel, depth) => {
+        if (!rootNode || depth > 32 || visited.has(rootNode)) return null;
+        visited.add(rootNode);
+        if (typeof rootNode.querySelector === 'function') {
+          const direct = rootNode.querySelector(sel);
+          if (direct) return direct;
+        }
+        if (typeof rootNode.querySelectorAll === 'function') {
+          const all = rootNode.querySelectorAll('*');
+          for (let i = 0; i < all.length; i++) {
+            const sr = all[i] && all[i].shadowRoot;
+            if (sr && !visited.has(sr)) {
+              const hit = findBySelector(sr, sel, depth + 1);
+              if (hit) return hit;
+            }
+          }
+        }
+        return null;
+      };
+
+      let el = null;
+      if (typeof token === 'string' && token) {
+        const selector = `[data-gmah-fill-target="${token.replace(/["\\]/g, '')}"]`;
+        el = findBySelector(document, selector, 0);
+      }
+      if (!el) {
+        visited.clear();
+        el = findBySelector(document, '.ql-editor[contenteditable="true"], [contenteditable="true"][role="textbox"], textarea', 0);
+      }
+      if (!el || el.isConnected === false) return { filled: false, sent: false, reason: 'not_found' };
+      try {
+        el.removeAttribute('data-gmah-fill-target');
+      } catch (_) {}
+
+      const readText = (node) => {
+        const tag = (node.tagName || '').toUpperCase();
+        const raw = tag === 'TEXTAREA' || tag === 'INPUT' ? String(node.value || '') : String(node.innerText || node.textContent || '');
+        return raw.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+      };
+
+      const existing = readText(el);
+      const normExisting = existing.toLowerCase();
+      const normTarget = cleanText.toLowerCase();
+      if (normExisting && normExisting !== normTarget && !normTarget.startsWith(normExisting)) {
+        return { filled: false, sent: false, reason: 'draft_present' };
+      }
+
+      if (typeof el.focus === 'function') {
+        try {
+          el.focus({ preventScroll: true });
+        } catch (_) {
+          try { el.focus(); } catch (_) {}
+        }
+      }
+
+      const fireEvent = (node, type, extra) => {
+        try {
+          if ((type === 'input' || type === 'beforeinput') && typeof window.InputEvent === 'function') {
+            node.dispatchEvent(new window.InputEvent(type, Object.assign({ bubbles: true, cancelable: true, composed: true }, extra || {})));
+            return;
+          }
+          if (typeof window.Event === 'function') {
+            node.dispatchEvent(new window.Event(type, { bubbles: true, cancelable: true, composed: true }));
+          }
+        } catch (_) {}
+      };
+
+      const tag = (el.tagName || '').toUpperCase();
+      if (tag === 'TEXTAREA' || tag === 'INPUT') {
+        try {
+          const proto = tag === 'TEXTAREA'
+            ? window.HTMLTextAreaElement && window.HTMLTextAreaElement.prototype
+            : window.HTMLInputElement && window.HTMLInputElement.prototype;
+          const desc = proto ? Object.getOwnPropertyDescriptor(proto, 'value') : null;
+          if (desc && typeof desc.set === 'function') desc.set.call(el, cleanText);
+          else el.value = cleanText;
+        } catch (_) {
+          el.value = cleanText;
+        }
+        fireEvent(el, 'beforeinput', { inputType: 'insertText', data: cleanText });
+        fireEvent(el, 'input', { inputType: 'insertText', data: cleanText });
+        fireEvent(el, 'change');
+      } else {
+        let inserted = false;
+        if (typeof document.execCommand === 'function') {
+          try {
+            if (typeof window.getSelection === 'function' && typeof document.createRange === 'function') {
+              const range = document.createRange();
+              range.selectNodeContents(el);
+              const sel = window.getSelection();
+              if (sel) {
+                sel.removeAllRanges();
+                sel.addRange(range);
+              }
+            }
+            inserted = Boolean(document.execCommand('insertText', false, cleanText));
+          } catch (_) {
+            inserted = false;
+          }
+        }
+        if (!inserted || readText(el) !== cleanText) {
+          if (el.classList && typeof el.classList.remove === 'function') {
+            try { el.classList.remove('ql-blank'); } catch (_) {}
+          }
+          const cls = typeof el.className === 'string' ? el.className : '';
+          if (/\bql-editor\b/i.test(cls) && typeof document.createElement === 'function') {
+            el.textContent = '';
+            const p = document.createElement('p');
+            p.textContent = cleanText;
+            el.appendChild(p);
+          } else {
+            el.textContent = cleanText;
+          }
+          fireEvent(el, 'beforeinput', { inputType: 'insertText', data: cleanText });
+          fireEvent(el, 'input', { inputType: 'insertText', data: cleanText });
+          fireEvent(el, 'compositionend');
+          fireEvent(el, 'change');
+        }
+      }
+
+      const filledOk = readText(el) === cleanText;
+      if (!filledOk || !autoSend) {
+        return { filled: filledOk, sent: false };
+      }
+
+      const isDisplayedEl = (node) => {
+        if (!node || node.isConnected === false || node.hidden === true) return false;
+        if (node.getAttribute && node.getAttribute('aria-hidden') === 'true') return false;
+        if (typeof window.getComputedStyle === 'function') {
+          try {
+            const st = window.getComputedStyle(node);
+            if (st && (st.display === 'none' || st.visibility === 'hidden' || st.pointerEvents === 'none')) {
+              return false;
+            }
+          } catch (_) {}
+        }
+        return true;
+      };
+
+      const isIgnoredOrModalNode = (node) => {
+        let cur = node;
+        let depth = 0;
+        const seen = new Set();
+        while (cur && cur.nodeType === 1 && depth++ < 48) {
+          if (seen.has(cur)) break;
+          seen.add(cur);
+          if (cur.id === 'gmah-hud') return true;
+          if (cur.getAttribute && cur.getAttribute('data-gmah-ignore') === 'true') return true;
+          const tname = (cur.tagName || '').toUpperCase();
+          if (tname === 'DIALOG' || tname === 'MAT-DIALOG-CONTAINER' || tname === 'USER-QUERY') return true;
+          const role = cur.getAttribute ? (cur.getAttribute('role') || '').toLowerCase() : '';
+          if (role === 'dialog' || role === 'alertdialog') return true;
+          try {
+            cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+          } catch (_) {
+            cur = null;
+          }
+        }
+        return false;
+      };
+
+      const collectAllMatches = (rootNode, sel, out, seenNodes, depth) => {
+        if (!rootNode || depth > 32 || seenNodes.has(rootNode)) return;
+        seenNodes.add(rootNode);
+        if (typeof rootNode.querySelectorAll === 'function') {
+          try {
+            const matched = rootNode.querySelectorAll(sel);
+            for (let i = 0; i < matched.length; i++) {
+              if (matched[i]) out.push(matched[i]);
+            }
+          } catch (_) {}
+          try {
+            const all = rootNode.querySelectorAll('*');
+            for (let i = 0; i < all.length; i++) {
+              const sr = all[i] && all[i].shadowRoot;
+              if (sr && !seenNodes.has(sr)) {
+                collectAllMatches(sr, sel, out, seenNodes, depth + 1);
+              }
+            }
+          } catch (_) {}
+        }
+      };
+
+      // Guard: never auto-send behind an open confirmation modal (e.g. "Cancel generating response?")
+      try {
+        const modals = [];
+        collectAllMatches(
+          document,
+          '[role="dialog"], [role="alertdialog"], mat-dialog-container, dialog[open], [aria-modal="true"]',
+          modals,
+          new Set(),
+          0
+        );
+        for (let i = 0; i < modals.length; i++) {
+          const m = modals[i];
+          if (m && m.id !== 'gmah-hud' && !(m.getAttribute && m.getAttribute('data-gmah-ignore') === 'true') && isDisplayedEl(m)) {
+            return { filled: filledOk, sent: false, reason: 'modal_open' };
+          }
+        }
+      } catch (_) {}
+
+      const isStopBtn = (btn) => {
+        if (!btn) return false;
+        const cls = typeof btn.className === 'string' ? btn.className : '';
+        const aria = (btn.getAttribute && btn.getAttribute('aria-label')) || '';
+        return /\bstop(?:-button)?\b/i.test(cls) || /\bstop\b|停止|取消生成|终止|終止|中止/i.test(aria);
+      };
+
+      let sent = false;
+      try {
+        const sendSelectors = [
+          'button.send-button',
+          'button[aria-label*="Send" i]',
+          'button[aria-label*="发送"]',
+          'button[aria-label*="發送"]',
+          'button[aria-label*="傳送"]',
+          'button[aria-label*="送信"]',
+          'button[data-test-id*="send"]'
+        ];
+        let sendBtn = null;
+        for (const s of sendSelectors) {
+          const candidates = [];
+          collectAllMatches(document, s, candidates, new Set(), 0);
+          for (let i = 0; i < candidates.length; i++) {
+            const candidate = candidates[i];
+            if (
+              candidate &&
+              !candidate.disabled &&
+              !(candidate.getAttribute && candidate.getAttribute('aria-disabled') === 'true') &&
+              !isStopBtn(candidate) &&
+              !isIgnoredOrModalNode(candidate) &&
+              isDisplayedEl(candidate)
+            ) {
+              sendBtn = candidate;
+              break;
+            }
+          }
+          if (sendBtn) break;
+        }
+        if (sendBtn) {
+          try {
+            if (typeof sendBtn.focus === 'function') sendBtn.focus({ preventScroll: true });
+            const baseOpts = { bubbles: true, cancelable: true, composed: true, button: 0, view: window };
+            if (typeof window.PointerEvent === 'function') {
+              sendBtn.dispatchEvent(new window.PointerEvent('pointerdown', Object.assign({ pointerId: 1, isPrimary: true, buttons: 1 }, baseOpts)));
+              sendBtn.dispatchEvent(new window.PointerEvent('pointerup', Object.assign({ pointerId: 1, isPrimary: true, buttons: 0 }, baseOpts)));
+            }
+            if (typeof window.MouseEvent === 'function') {
+              sendBtn.dispatchEvent(new window.MouseEvent('mousedown', Object.assign({ buttons: 1 }, baseOpts)));
+              sendBtn.dispatchEvent(new window.MouseEvent('mouseup', Object.assign({ buttons: 0 }, baseOpts)));
+            }
+          } catch (_) {}
+          if (typeof sendBtn.click === 'function') sendBtn.click();
+          sent = true;
+        } else if (typeof window.KeyboardEvent === 'function') {
+          const keyOpts = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, composed: true };
+          for (const kt of ['keydown', 'keypress', 'keyup']) {
+            try { el.dispatchEvent(new window.KeyboardEvent(kt, keyOpts)); } catch (_) {}
+          }
+          sent = true;
+        }
+      } catch (_) {}
+
+      return { filled: filledOk, sent };
+    } catch (err) {
+      return { filled: false, sent: false, reason: String(err && err.message || 'exception') };
     }
   }
 
@@ -398,6 +686,10 @@
             if (tab.discarded) continue;
             const tabBgActive = tab.url ? isTabBackgroundActive(tab.url) : bgActive;
             if (sendTick && tabBgActive) {
+              // If no active port yet (e.g. after SW restart or background throttle), wake renderer first
+              if (!ports.has(tab.id)) {
+                wakeTabRenderer(tab.id);
+              }
               // pingTab already probes via port or sendMessage and falls back to injectIntoTab if missing
               pingTab(tab.id, 'alarm');
             } else if (autoInject && !ports.has(tab.id)) {
@@ -526,6 +818,10 @@
         persistScheduledTicks();
         withLoadedSettings(() => {
           if (isAnyBackgroundActive()) {
+            const meta = portMeta.get(tabId);
+            if (!meta || nowFn() - meta.lastPongAt >= 3000) {
+              wakeTabRenderer(tabId);
+            }
             pingTab(tabId, tickSource);
           }
         });
@@ -632,6 +928,183 @@
       } catch (_) {
         if (typeof sendResponse === 'function') sendResponse({ ok: false, error: 'exception' });
       }
+    }
+
+    function executeMainWorldFillPrompt(tabId, token, text, autoSend, sendResponse) {
+      if (
+        !api ||
+        !api.scripting ||
+        typeof api.scripting.executeScript !== 'function' ||
+        typeof tabId !== 'number' ||
+        typeof text !== 'string' ||
+        !text.trim()
+      ) {
+        if (typeof sendResponse === 'function') sendResponse({ ok: false, reason: 'unavailable' });
+        return;
+      }
+      try {
+        const res = api.scripting.executeScript(
+          {
+            target: { tabId },
+            world: 'MAIN',
+            func: mainWorldFillPromptByToken,
+            args: [typeof token === 'string' ? token : '', text, Boolean(autoSend)]
+          },
+          (results) => {
+            const err = api.runtime && api.runtime.lastError;
+            if (typeof sendResponse === 'function') {
+              if (err) {
+                sendResponse({ ok: false, error: err.message || 'execute_failed' });
+              } else {
+                const payload = Array.isArray(results) && results[0] ? results[0].result : null;
+                sendResponse({ ok: true, result: payload });
+              }
+            }
+          }
+        );
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {
+            if (typeof sendResponse === 'function') sendResponse({ ok: false, error: 'rejected' });
+          });
+        }
+      } catch (_) {
+        if (typeof sendResponse === 'function') sendResponse({ ok: false, error: 'exception' });
+      }
+    }
+
+    let standalonePopupWindowId = null;
+
+    function openStandaloneSettingsWindow(tab, sendResponse) {
+      const tabIdParam = tab && typeof tab.id === 'number' ? `&tabId=${tab.id}` : '';
+      const relUrl = `popup.html?standalone=1${tabIdParam}`;
+      const url =
+        api && api.runtime && typeof api.runtime.getURL === 'function'
+          ? api.runtime.getURL(relUrl)
+          : relUrl;
+      if (!api || !api.windows || typeof api.windows.create !== 'function') {
+        if (typeof sendResponse === 'function') sendResponse({ ok: false, reason: 'windows_unavailable' });
+        return;
+      }
+      const createWin = (pos) => {
+        const createOpts = Object.assign(
+          { url, type: 'popup', width: 416, height: 680, focused: true },
+          pos || {}
+        );
+        try {
+          const res = api.windows.create(
+            createOpts,
+            (win) => {
+              const err = api.runtime && api.runtime.lastError;
+              if (!err && win && typeof win.id === 'number') {
+                standalonePopupWindowId = win.id;
+              }
+              if (typeof sendResponse === 'function') {
+                sendResponse(err ? { ok: false, error: err.message || 'create_failed' } : { ok: true, method: 'window' });
+              }
+            }
+          );
+          if (res && typeof res.catch === 'function') {
+            res.catch(() => {
+              if (typeof sendResponse === 'function') sendResponse({ ok: false, error: 'create_rejected' });
+            });
+          }
+        } catch (_) {
+          if (typeof sendResponse === 'function') sendResponse({ ok: false, error: 'create_exception' });
+        }
+      };
+
+      const createPositionedWin = () => {
+        const winId = tab && typeof tab.windowId === 'number' ? tab.windowId : null;
+        if (winId !== null && typeof api.windows.get === 'function') {
+          try {
+            api.windows.get(winId, (srcWin) => {
+              const err = api.runtime && api.runtime.lastError;
+              if (
+                !err &&
+                srcWin &&
+                typeof srcWin.left === 'number' &&
+                typeof srcWin.top === 'number' &&
+                typeof srcWin.width === 'number'
+              ) {
+                createWin({
+                  left: Math.max(0, Math.round(srcWin.left + srcWin.width - 432)),
+                  top: Math.max(0, Math.round(srcWin.top + 64))
+                });
+              } else {
+                createWin(null);
+              }
+            });
+            return;
+          } catch (_) {}
+        }
+        createWin(null);
+      };
+
+      if (typeof standalonePopupWindowId === 'number' && typeof api.windows.update === 'function') {
+        try {
+          api.windows.update(standalonePopupWindowId, { focused: true }, (win) => {
+            const err = api.runtime && api.runtime.lastError;
+            if (!err && win) {
+              if (
+                api.tabs &&
+                typeof api.tabs.query === 'function' &&
+                typeof api.tabs.update === 'function'
+              ) {
+                try {
+                  api.tabs.query({ windowId: standalonePopupWindowId }, (popupTabs) => {
+                    const qErr = api.runtime && api.runtime.lastError;
+                    if (!qErr && Array.isArray(popupTabs) && popupTabs[0] && popupTabs[0].url !== url) {
+                      try {
+                        api.tabs.update(popupTabs[0].id, { url }, () => {
+                          void (api.runtime && api.runtime.lastError);
+                        });
+                      } catch (_) {}
+                    }
+                  });
+                } catch (_) {}
+              }
+              if (typeof sendResponse === 'function') sendResponse({ ok: true, method: 'window_reused' });
+            } else {
+              standalonePopupWindowId = null;
+              createPositionedWin();
+            }
+          });
+          return;
+        } catch (_) {
+          standalonePopupWindowId = null;
+        }
+      }
+      createPositionedWin();
+    }
+
+    function openDetailedSettingsPopup(tab, sendResponse) {
+      if (!api) {
+        if (typeof sendResponse === 'function') sendResponse({ ok: false, reason: 'unavailable' });
+        return;
+      }
+      const winId = tab && typeof tab.windowId === 'number' ? tab.windowId : undefined;
+      if (api.action && typeof api.action.openPopup === 'function') {
+        try {
+          const opts = typeof winId === 'number' ? { windowId: winId } : undefined;
+          const res = opts ? api.action.openPopup(opts) : api.action.openPopup();
+          if (res && typeof res.then === 'function') {
+            res.then(
+              () => {
+                if (typeof sendResponse === 'function') sendResponse({ ok: true, method: 'action_popup' });
+              },
+              () => {
+                openStandaloneSettingsWindow(tab, sendResponse);
+              }
+            );
+            return;
+          }
+          if (typeof sendResponse === 'function') sendResponse({ ok: true, method: 'action_popup' });
+          return;
+        } catch (_) {
+          // Fall through to standalone settings popup window positioned at top-right
+        }
+      }
+      openStandaloneSettingsWindow(tab, sendResponse);
     }
 
     function tickConnectedPorts() {
@@ -1115,6 +1588,12 @@
       } else if (msg.type === 'GMAH_MAIN_WORLD_CLICK' && typeof tabId === 'number') {
         executeMainWorldClick(tabId, msg.token, msg.attempt, sendResponse, msg.kind);
         return true;
+      } else if (msg.type === 'GMAH_MAIN_WORLD_FILL_PROMPT' && typeof tabId === 'number') {
+        executeMainWorldFillPrompt(tabId, msg.token, msg.text, msg.autoSend, sendResponse);
+        return true;
+      } else if (msg.type === 'GMAH_OPEN_POPUP') {
+        openDetailedSettingsPopup(sender && sender.tab ? sender.tab : null, sendResponse);
+        return true;
       } else if (msg.type === 'GMAH_TAB_KEEPALIVE' && typeof tabId === 'number') {
         withLoadedSettings(() => {
           applyDiscardProtection(tabId, tabUrl);
@@ -1197,6 +1676,10 @@
           });
         } else if (msg.type === 'GMAH_MAIN_WORLD_CLICK') {
           executeMainWorldClick(tabId, msg.token, msg.attempt, null, msg.kind);
+        } else if (msg.type === 'GMAH_MAIN_WORLD_FILL_PROMPT') {
+          executeMainWorldFillPrompt(tabId, msg.token, msg.text, msg.autoSend, null);
+        } else if (msg.type === 'GMAH_OPEN_POPUP') {
+          openDetailedSettingsPopup(port.sender && port.sender.tab ? port.sender.tab : null, null);
         } else if (msg.type === 'GMAH_STALL_ALERT') {
           showStallNotification(tabId, msg);
         } else if (msg.type === 'GMAH_STALL_CLEAR') {
@@ -1388,6 +1871,8 @@
       clearBreakerAlert,
       clearAllBreakerAlerts,
       executeMainWorldClick,
+      executeMainWorldFillPrompt,
+      openDetailedSettingsPopup,
       wakeTabRenderer,
       getConnectedTabIds: () => Array.from(ports.keys()),
       getScheduledTickTabIds: () => Array.from(scheduledTicks.keys()),
@@ -1404,7 +1889,14 @@
     };
   }
 
-  root.GMAH_BG = { createBackgroundController, mainWorldClickByToken, isGeminiUrl, ALARM_NAME, PORT_ROTATE_MS };
+  root.GMAH_BG = {
+    createBackgroundController,
+    mainWorldClickByToken,
+    mainWorldFillPromptByToken,
+    isGeminiUrl,
+    ALARM_NAME,
+    PORT_ROTATE_MS
+  };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = root.GMAH_BG;
   }

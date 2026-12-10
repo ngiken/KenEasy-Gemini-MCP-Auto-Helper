@@ -19,6 +19,13 @@ body {
   transition: background 0.16s ease, color 0.16s ease;
 }
 
+body.standalone-mode {
+  width: 100%;
+  min-width: 340px;
+  max-height: none;
+  min-height: 100vh;
+}
+
 body::-webkit-scrollbar {
   width: 6px;
 }
@@ -351,6 +358,10 @@ body::-webkit-scrollbar-thumb:hover {
   border-color: rgba(35, 131, 226, 0.35);
   background: rgba(35, 131, 226, 0.09);
   color: #f1f1ef;
+}
+
+.chat-toggle-item.span-2 {
+  grid-column: span 2;
 }
 
 .chat-toggle-item input[type="checkbox"] {
@@ -861,4 +872,100 @@ body.theme-light .model-chip.active {
   background: #ebf3fb;
   border-color: rgba(35, 131, 226, 0.34);
   color: #2383e2;
+}
+
+/* Preset Hint & Collapsible Advanced Settings */
+.hint-text {
+  font-size: 10.5px;
+  color: #9b9a97;
+  line-height: 1.35;
+}
+
+.advanced-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.advanced-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 11px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #d4d4d1;
+  user-select: none;
+  transition: background 0.12s ease;
+}
+
+.advanced-summary::-webkit-details-marker {
+  display: none;
+}
+
+.advanced-summary:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.summary-chevron {
+  font-size: 11px;
+  color: #9b9a97;
+  transition: transform 0.15s ease;
+}
+
+.advanced-card[open] .summary-chevron {
+  transform: rotate(180deg);
+}
+
+.advanced-body {
+  padding: 4px 11px 11px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.advanced-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.advanced-group:first-child {
+  padding-top: 4px;
+  border-top: none;
+}
+
+.advanced-group h3 {
+  font-size: 11px;
+  font-weight: 600;
+  color: #9b9a97;
+  margin-bottom: 1px;
+}
+
+body.theme-light .hint-text {
+  color: #787774;
+}
+
+body.theme-light .advanced-summary {
+  color: #37352f;
+}
+
+body.theme-light .advanced-summary:hover {
+  background: rgba(55, 53, 47, 0.045);
+}
+
+body.theme-light .advanced-body {
+  border-top-color: rgba(55, 53, 47, 0.09);
+}
+
+body.theme-light .advanced-group {
+  border-top-color: rgba(55, 53, 47, 0.08);
+}
+
+body.theme-light .advanced-group h3 {
+  color: #787774;
 }

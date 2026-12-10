@@ -547,7 +547,7 @@ function mountGeminiModelSwitcher(doc, config) {
 function runTests(test) {
   test('model lock defaults: mergeSettings clamps retries, sanitizes names, and rejects prototype keys', () => {
     const def = D.mergeSettings(null);
-    assert.strictEqual(def.modelLockEnabled, false);
+    assert.strictEqual(def.modelLockEnabled, true);
     assert.strictEqual(def.preferredModel, '');
     assert.strictEqual(def.maxModelSwitchRetries, 3);
     assert.strictEqual(def.stopOnModelUnavailable, true);
@@ -1112,10 +1112,11 @@ function runTests(test) {
     const pEnv = createEnv();
     const ids = [
       'enabled', 'autoAllow', 'preferAlwaysAllow', 'fallbackSingleAllow', 'autoContinue',
+      'autoTypeContinueWhenNoChip', 'missingChipContinueDelaySec', 'missingChipContinuePrompt',
       'backgroundMode', 'preventTabDiscard', 'showHud', 'stopOnCompletionCues', 'stopOnStagnantOutput',
       'stopOnQuotaOrError', 'humanPacingEnabled', 'stallAlertEnabled', 'stallAutoRecoverEnabled',
       'modelLockEnabled', 'stopOnModelUnavailable', 'preferredModel', 'maxModelSwitchRetries',
-      'detectedModelBadge', 'modelPresetChips', 'btnUseCurrentModel', 'btnDetectModels', 'btnSwitchModelNow',
+      'modelPresetChips', 'btnSwitchModelNow',
       'chatControlCard', 'chatLabel', 'chatOverrideBadge', 'btnResetChatOverride',
       'chatEnabled', 'chatAutoAllow', 'chatAutoContinue', 'chatBackgroundMode',
       'chatStallAlertEnabled', 'chatStallAutoRecoverEnabled', 'chatModelLockEnabled',
@@ -1153,16 +1154,12 @@ function runTests(test) {
     const popup = createPopupController(pEnv.doc, mockPopupChrome);
     popup.init();
     assert.strictEqual(pEnv.doc.getElementById('statLive').textContent, '模型异常停止');
-    assert.strictEqual(pEnv.doc.getElementById('detectedModelBadge').textContent, 'Fast');
-    assert.ok(pEnv.doc.getElementById('modelPresetChips').querySelectorAll('.model-chip').length >= 3);
+    const chips = pEnv.doc.getElementById('modelPresetChips').querySelectorAll('.model-chip');
+    assert.strictEqual(chips.length, D.MODEL_PRESETS.length, 'Popup renders curated preset chips only (no scraped DOM labels)');
 
     pEnv.doc.getElementById('preferredModel').value = 'Pro';
     pEnv.doc.getElementById('btnSwitchModelNow').click();
     assert.ok(sentMsgs.some((m) => m.type === 'GMAH_FORCE_MODEL_SWITCH' && m.model === 'Pro'));
-    pEnv.doc.getElementById('btnUseCurrentModel').click();
-    assert.ok(sentMsgs.some((m) => m.type === 'GMAH_USE_CURRENT_MODEL'));
-    pEnv.doc.getElementById('btnDetectModels').click();
-    assert.ok(sentMsgs.some((m) => m.type === 'GMAH_DETECT_MODELS'));
     void ui;
   });
 

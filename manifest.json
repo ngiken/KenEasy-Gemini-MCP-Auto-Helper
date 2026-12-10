@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "KenEasy Gemini MCP Auto Helper",
-  "version": "2.2.1",
-  "description": "Google Gemini MCP 自动化助手 v2.2.1：默认模型锁定与自动切回（不可用报错停机）、全尺寸响应、后台/最小化稳定继续、单对话独立控制与 6 层防刷熔断。",
+  "version": "3.0.0",
+  "description": "Google Gemini MCP 自动化助手 v3.0.0：真正后台稳定执行（MAIN世界填充与点击）、无右下角推荐按钮自动补发继续、预设模型防乱码自动切回、极简悬浮窗一键打开右上角详细设置。",
   "permissions": [
     "storage",
     "tabs",

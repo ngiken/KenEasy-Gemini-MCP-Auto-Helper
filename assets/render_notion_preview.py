@@ -42,7 +42,7 @@ def build_popup_harness(theme='dark'):
 (function() {{
   const theme = {theme!r};
   const globalSettings = {{
-    settingsVersion: 5,
+    settingsVersion: 6,
     language: 'zh-CN',
     theme: theme,
     enabled: true,
@@ -50,10 +50,19 @@ def build_popup_harness(theme='dark'):
     preferAlwaysAllow: true,
     fallbackSingleAllow: true,
     autoContinue: true,
+    autoTypeContinueWhenNoChip: true,
+    missingChipContinueDelayMs: 4000,
+    missingChipContinuePrompt: '继续',
+    autoErrorRecoverEnabled: true,
+    autoBranchOnRepeatedError: false,
+    errorBranchThreshold: 10,
+    maxErrorBranchesPerTask: 2,
     backgroundMode: true,
     preventTabDiscard: true,
     showHud: true,
     hudMinimized: false,
+    modelLockEnabled: true,
+    preferredModel: 'Pro',
     maxContinuesPerTask: 10,
     dailyContinueLimit: 0,
     continueCooldownMs: 4000,
@@ -124,7 +133,7 @@ def build_hud_harness(theme='dark', with_logs=False):
       margin: 0;
       padding: 0;
       width: 340px;
-      height: {610 if with_logs else 460}px;
+      height: {640 if with_logs else 490}px;
       background: {bg_color};
       background-image: radial-gradient({grid_color} 1px, transparent 1px);
       background-size: 16px 16px;
@@ -231,8 +240,8 @@ def main():
         with open(hud_light_html, 'w', encoding='utf-8') as f:
             f.write(build_hud_harness('light', with_logs=False))
 
-        run_chrome_screenshot(hud_dark_html, hud_dark_png, width=340, height=610, dpr=2)
-        run_chrome_screenshot(hud_light_html, hud_light_png, width=340, height=460, dpr=2)
+        run_chrome_screenshot(hud_dark_html, hud_dark_png, width=340, height=640, dpr=2)
+        run_chrome_screenshot(hud_light_html, hud_light_png, width=340, height=490, dpr=2)
 
         # 3. Compose side-by-side Notion UI Showcase Board
         showcase_html = os.path.join(ROOT, '_tmp_notion_showcase.html')

@@ -348,39 +348,7 @@
       btnBackground.type = 'button';
       rowBackground.appendChild(btnBackground);
 
-      // Row 5: Desktop Notification Toggle
-      const rowNotification = el('div', 'gmah-row');
-      const lblNotificationWrap = el('span', 'gmah-row-label');
-      const lblNotification = el('span', '', tr('hudRowNotif'));
-      const dotNotificationCustom = el('span', 'gmah-override-dot');
-      lblNotificationWrap.appendChild(lblNotification);
-      lblNotificationWrap.appendChild(dotNotificationCustom);
-      rowNotification.appendChild(lblNotificationWrap);
-      const btnNotification = el('button', 'gmah-pill');
-      btnNotification.type = 'button';
-      rowNotification.appendChild(btnNotification);
-
-      // Row 6: Stall Auto-Recovery Toggle + Immediate Force-Recover Action Button
-      const rowStallRecover = el('div', 'gmah-row');
-      const lblStallRecoverWrap = el('span', 'gmah-row-label');
-      const lblStallRecover = el('span', '', tr('hudRowStallRecover'));
-      const dotStallRecoverCustom = el('span', 'gmah-override-dot');
-      lblStallRecoverWrap.appendChild(lblStallRecover);
-      lblStallRecoverWrap.appendChild(dotStallRecoverCustom);
-      rowStallRecover.appendChild(lblStallRecoverWrap);
-      const stallRecoverControls = el('div', 'gmah-row-controls');
-      const btnForceRecover = el('button', 'gmah-pill gmah-pill-action', tr('btnForceRecover'));
-      btnForceRecover.type = 'button';
-      btnForceRecover.title = tr('btnForceRecoverTip', {
-        prompt: (D && D.DEFAULT_SETTINGS && D.DEFAULT_SETTINGS.stallAutoRecoverPrompt) || '继续，刚才mcp连接断开了'
-      });
-      const btnStallRecover = el('button', 'gmah-pill');
-      btnStallRecover.type = 'button';
-      stallRecoverControls.appendChild(btnForceRecover);
-      stallRecoverControls.appendChild(btnStallRecover);
-      rowStallRecover.appendChild(stallRecoverControls);
-
-      // Row 7: Default Model Lock Toggle + Model Picker Trigger
+      // Row 5: Default Model Lock Toggle + Preset Model Picker Trigger
       const rowModelLock = el('div', 'gmah-row');
       const lblModelLockWrap = el('span', 'gmah-row-label');
       const lblModelLock = el('span', '', tr('hudRowModelLock'));
@@ -398,24 +366,45 @@
       modelLockControls.appendChild(btnModelLock);
       rowModelLock.appendChild(modelLockControls);
 
-      // Live connection / wait elapsed timer bar (shown when waiting/connecting)
+      // Row 6: Auto-Branch on >10 Consecutive Errors Toggle (opt-in, default OFF)
+      const rowErrorBranch = el('div', 'gmah-row');
+      const lblErrorBranchWrap = el('span', 'gmah-row-label');
+      const lblErrorBranch = el('span', '', tr('hudRowErrorBranch'));
+      const dotErrorBranchCustom = el('span', 'gmah-override-dot');
+      lblErrorBranchWrap.appendChild(lblErrorBranch);
+      lblErrorBranchWrap.appendChild(dotErrorBranchCustom);
+      rowErrorBranch.appendChild(lblErrorBranchWrap);
+      const btnErrorBranch = el('button', 'gmah-pill');
+      btnErrorBranch.type = 'button';
+      rowErrorBranch.appendChild(btnErrorBranch);
+
+      // Live connection / wait elapsed timer bar (shown when waiting/connecting, with inline Resume Now action)
       const waitBar = el('div', 'gmah-wait-bar');
       waitBar.style.display = 'none';
+      const waitText = el('span', 'gmah-wait-text', '');
+      const btnForceRecover = el('button', 'gmah-pill gmah-pill-action gmah-wait-recover', tr('btnForceRecover'));
+      btnForceRecover.type = 'button';
+      btnForceRecover.title = tr('btnForceRecoverTip', {
+        prompt: (D && D.DEFAULT_SETTINGS && D.DEFAULT_SETTINGS.stallAutoRecoverPrompt) || '继续，刚才mcp连接断开了'
+      });
+      waitBar.appendChild(waitText);
+      waitBar.appendChild(btnForceRecover);
 
       // Status box
       const statusBox = el('div', 'gmah-status', tr('hudInit'));
       statusBox.style.whiteSpace = 'pre-line';
 
-      // Action buttons
+      // Action buttons: Emergency Stop · Detailed Settings (opens top-right popup) · Logs
       const actions = el('div', 'gmah-actions');
       const btnEmergency = el('button', 'gmah-action-stop', tr('btnEmergency'));
       btnEmergency.type = 'button';
-      const btnInspect = el('button', '', tr('btnInspect'));
-      btnInspect.type = 'button';
+      const btnDetailedSettings = el('button', 'gmah-action-settings', `⚙ ${tr('btnDetailedSettings')}`);
+      btnDetailedSettings.type = 'button';
+      btnDetailedSettings.title = tr('btnDetailedSettingsTip');
       const btnLogs = el('button', '', tr('btnLogs'));
       btnLogs.type = 'button';
       actions.appendChild(btnEmergency);
-      actions.appendChild(btnInspect);
+      actions.appendChild(btnDetailedSettings);
       actions.appendChild(btnLogs);
 
       // Collapsible Panel
@@ -426,9 +415,8 @@
       body.appendChild(rowAllow);
       body.appendChild(rowContinue);
       body.appendChild(rowBackground);
-      body.appendChild(rowNotification);
-      body.appendChild(rowStallRecover);
       body.appendChild(rowModelLock);
+      body.appendChild(rowErrorBranch);
       body.appendChild(waitBar);
       body.appendChild(statusBox);
       body.appendChild(actions);
@@ -731,12 +719,6 @@
       btnBackground.addEventListener('click', () => {
         if (cb.onToggleBackground) cb.onToggleBackground(editScope);
       });
-      btnNotification.addEventListener('click', () => {
-        if (cb.onToggleNotification) cb.onToggleNotification(editScope);
-      });
-      btnStallRecover.addEventListener('click', () => {
-        if (cb.onToggleStallRecover) cb.onToggleStallRecover(editScope);
-      });
       btnForceRecover.addEventListener('click', () => {
         if (cb.onForceStallRecover) cb.onForceStallRecover();
       });
@@ -747,6 +729,9 @@
         activePanel = activePanel === 'model' ? null : 'model';
         renderPanel();
       });
+      btnErrorBranch.addEventListener('click', () => {
+        if (cb.onToggleErrorBranch) cb.onToggleErrorBranch(editScope);
+      });
       btnEmergency.addEventListener('click', () => {
         if (currentState && currentState.circuitBreaker && currentState.circuitBreaker.tripped) {
           if (cb.onResetBreaker) cb.onResetBreaker();
@@ -754,12 +739,11 @@
           cb.onEmergencyStop();
         }
       });
+      btnDetailedSettings.addEventListener('click', () => {
+        if (cb.onOpenDetailedSettings) cb.onOpenDetailedSettings();
+      });
       btnLogs.addEventListener('click', () => {
         activePanel = activePanel === 'logs' ? null : 'logs';
-        renderPanel();
-      });
-      btnInspect.addEventListener('click', () => {
-        activePanel = activePanel === 'inspect' ? null : 'inspect';
         renderPanel();
       });
 
@@ -795,24 +779,21 @@
         lblBackground,
         dotBackgroundCustom,
         btnBackground,
-        rowNotification,
-        lblNotification,
-        dotNotificationCustom,
-        btnNotification,
-        rowStallRecover,
-        lblStallRecover,
-        dotStallRecoverCustom,
-        btnStallRecover,
         btnForceRecover,
         rowModelLock,
         lblModelLock,
         dotModelLockCustom,
         btnModelPick,
         btnModelLock,
+        rowErrorBranch,
+        lblErrorBranch,
+        dotErrorBranchCustom,
+        btnErrorBranch,
         waitBar,
+        waitText,
         statusBox,
         btnEmergency,
-        btnInspect,
+        btnDetailedSettings,
         btnLogs,
         panel
       };
@@ -929,102 +910,34 @@
 
       if (activePanel === 'model') {
         const s = (currentState && currentState.settings) || {};
-        const curModel = (currentState && currentState.detectedModel) || '';
         const prefModel = s.preferredModel || '';
-        const detectedList =
-          currentState && Array.isArray(currentState.availableModels) ? currentState.availableModels : [];
-        const presets = (D && Array.isArray(D.MODEL_PRESETS) ? D.MODEL_PRESETS : ['Pro', 'Thinking', 'Fast']);
+        const presets = (D && Array.isArray(D.MODEL_PRESETS) ? D.MODEL_PRESETS : ['Pro', 'Thinking', 'Fast', '3 Pro', '2.5 Pro', '2.5 Flash']);
 
         const toolbar = el('div', 'gmah-panel-toolbar');
-        const curLabel = el(
-          'span',
-          'gmah-panel-meta',
-          tr('modelPanelCurrent', { current: curModel || tr('modelUnknown') })
-        );
-        const detectBtn = el('button', 'gmah-panel-mini-btn', tr('modelPanelDetectBtn'));
-        detectBtn.type = 'button';
-        detectBtn.addEventListener('click', () => {
-          if (cb.onDetectModels) cb.onDetectModels();
-        });
-        toolbar.appendChild(curLabel);
-        toolbar.appendChild(detectBtn);
-        els.panel.appendChild(toolbar);
-
-        if (prefModel && curModel) {
-          const isMatched =
-            D && typeof D.isModelNameMatch === 'function'
-              ? D.isModelNameMatch(curModel, prefModel)
-              : curModel.toLowerCase() === prefModel.toLowerCase();
-          const stateBadge = el(
-            'div',
-            isMatched ? 'gmah-model-state ok' : 'gmah-model-state warn',
-            isMatched ? tr('modelPanelMatched') : tr('modelPanelMismatch')
-          );
-          els.panel.appendChild(stateBadge);
-        }
-
-        const inputRow = el('div', 'gmah-model-input-row');
-        const modelInput = el('input', 'gmah-model-input');
-        modelInput.type = 'text';
-        modelInput.maxLength = 80;
-        modelInput.value = prefModel;
-        modelInput.placeholder = tr('modelPanelPlaceholder');
-        const saveModelBtn = el('button', 'gmah-panel-mini-btn gmah-model-save', tr('modelPanelSaveBtn'));
-        saveModelBtn.type = 'button';
-        const commitModel = () => {
-          if (cb.onSetPreferredModel) cb.onSetPreferredModel(modelInput.value);
-        };
-        saveModelBtn.addEventListener('click', commitModel);
-        modelInput.addEventListener('keydown', (e) => {
-          if (e && e.key === 'Enter') {
-            if (typeof e.preventDefault === 'function') e.preventDefault();
-            commitModel();
-          }
-        });
-        inputRow.appendChild(modelInput);
-        inputRow.appendChild(saveModelBtn);
-        els.panel.appendChild(inputRow);
-
-        const quickBtns = el('div', 'gmah-model-actions');
-        const useCurBtn = el('button', 'gmah-panel-mini-btn', tr('modelPanelUseCurrentBtn'));
-        useCurBtn.type = 'button';
-        useCurBtn.addEventListener('click', () => {
-          if (cb.onUseCurrentModel) {
-            const val = cb.onUseCurrentModel();
-            if (val) modelInput.value = val;
-          }
-        });
-        const switchNowBtn = el('button', 'gmah-panel-mini-btn', tr('modelPanelSwitchNowBtn'));
+        const hintLabel = el('span', 'gmah-panel-meta', tr('modelPanelPresetsLabel'));
+        const switchNowBtn = el('button', 'gmah-panel-mini-btn gmah-model-save', tr('modelPanelSwitchNowBtn'));
         switchNowBtn.type = 'button';
         switchNowBtn.addEventListener('click', () => {
           if (cb.onForceModelSwitch) cb.onForceModelSwitch();
         });
-        quickBtns.appendChild(useCurBtn);
-        quickBtns.appendChild(switchNowBtn);
-        els.panel.appendChild(quickBtns);
+        toolbar.appendChild(hintLabel);
+        toolbar.appendChild(switchNowBtn);
+        els.panel.appendChild(toolbar);
 
-        const appendChipsSection = (headingText, items) => {
-          if (!items || items.length === 0) return;
-          const lbl = el('div', 'gmah-panel-meta gmah-model-chips-label', headingText);
-          els.panel.appendChild(lbl);
-          const chipWrap = el('div', 'gmah-model-chips');
-          for (const name of items) {
-            const isSelected = Boolean(prefModel && name.toLowerCase() === prefModel.toLowerCase());
-            const chip = el('button', isSelected ? 'gmah-model-chip active' : 'gmah-model-chip', name);
-            chip.type = 'button';
-            chip.addEventListener('click', () => {
-              modelInput.value = name;
-              if (cb.onSetPreferredModel) cb.onSetPreferredModel(name);
-            });
-            chipWrap.appendChild(chip);
-          }
-          els.panel.appendChild(chipWrap);
-        };
-
-        if (detectedList.length > 0) {
-          appendChipsSection(tr('modelPanelDetectedLabel'), detectedList);
+        const chipWrap = el('div', 'gmah-model-chips');
+        for (const name of presets) {
+          const isSelected = Boolean(prefModel && name.toLowerCase() === prefModel.toLowerCase());
+          const chip = el('button', isSelected ? 'gmah-model-chip active' : 'gmah-model-chip', name);
+          chip.type = 'button';
+          chip.addEventListener('click', () => {
+            if (cb.onSetPreferredModel) cb.onSetPreferredModel(name);
+          });
+          chipWrap.appendChild(chip);
         }
-        appendChipsSection(tr('modelPanelPresetsLabel'), presets);
+        els.panel.appendChild(chipWrap);
+
+        const note = el('div', 'gmah-panel-meta gmah-model-hint', tr('modelPresetHint'));
+        els.panel.appendChild(note);
         ensureInViewport();
       }
     }
@@ -1058,6 +971,7 @@
         chatOverride.stallAlertEnabled === true ? '1' : chatOverride.stallAlertEnabled === false ? '0' : '-',
         chatOverride.stallAutoRecoverEnabled === true ? '1' : chatOverride.stallAutoRecoverEnabled === false ? '0' : '-',
         chatOverride.modelLockEnabled === true ? '1' : chatOverride.modelLockEnabled === false ? '0' : '-',
+        chatOverride.autoBranchOnRepeatedError === true ? '1' : chatOverride.autoBranchOnRepeatedError === false ? '0' : '-',
         chatOverride.emergencyStopped ? 'E' : '-'
       ].join('');
       const availModelsSig = Array.isArray(state.availableModels) ? state.availableModels.join(',') : '';
@@ -1077,6 +991,7 @@
         s.stallAlertEnabled ? 1 : 0,
         s.stallAutoRecoverEnabled ? 1 : 0,
         s.modelLockEnabled ? 1 : 0,
+        s.autoBranchOnRepeatedError ? 1 : 0,
         s.preferredModel || '',
         g.enabled ? 1 : 0,
         g.autoAllow ? 1 : 0,
@@ -1085,6 +1000,7 @@
         g.stallAlertEnabled ? 1 : 0,
         g.stallAutoRecoverEnabled ? 1 : 0,
         g.modelLockEnabled ? 1 : 0,
+        g.autoBranchOnRepeatedError ? 1 : 0,
         s.stallAutoRecoverMinutes || 5,
         s.stallAutoRecoverPrompt || '',
         s.maxContinuesPerTask,
@@ -1173,14 +1089,16 @@
       els.lblAllow.textContent = tr('hudRowAllow');
       els.lblContinue.textContent = tr('hudRowContinue');
       els.lblBackground.textContent = tr('hudRowBackground');
-      els.lblNotification.textContent = tr('hudRowNotif');
-      if (els.lblStallRecover) {
-        els.lblStallRecover.textContent = tr('hudRowStallRecover');
-      }
       if (els.lblModelLock) {
         els.lblModelLock.textContent = tr('hudRowModelLock');
       }
-      els.btnInspect.textContent = tr('btnInspect');
+      if (els.lblErrorBranch) {
+        els.lblErrorBranch.textContent = tr('hudRowErrorBranch');
+      }
+      if (els.btnDetailedSettings) {
+        els.btnDetailedSettings.textContent = `⚙ ${tr('btnDetailedSettings')}`;
+        els.btnDetailedSettings.title = tr('btnDetailedSettingsTip');
+      }
       els.btnLogs.textContent = tr('btnLogs');
 
       const markOverride = (rowNode, dotNode, key) => {
@@ -1197,9 +1115,8 @@
       markOverride(els.rowAllow, els.dotAllowCustom, 'autoAllow');
       markOverride(els.rowContinue, els.dotContinueCustom, 'autoContinue');
       markOverride(els.rowBackground, els.dotBackgroundCustom, 'backgroundMode');
-      markOverride(els.rowNotification, els.dotNotificationCustom, 'stallAlertEnabled');
-      markOverride(els.rowStallRecover, els.dotStallRecoverCustom, 'stallAutoRecoverEnabled');
       markOverride(els.rowModelLock, els.dotModelLockCustom, 'modelLockEnabled');
+      markOverride(els.rowErrorBranch, els.dotErrorBranchCustom, 'autoBranchOnRepeatedError');
 
       // Minimized state
       const wasMinimized = lastMinimized;
@@ -1295,7 +1212,15 @@
           : 'gmah-pill gmah-pill-action gmah-model-pick';
       }
 
-      // Live connection / wait elapsed duration bar
+      // Auto-branch on repeated errors (>10) pill
+      if (els.btnErrorBranch) {
+        const branchOn = Boolean(view.autoBranchOnRepeatedError);
+        els.btnErrorBranch.textContent = branchOn ? tr('stateOn') : tr('stateOff');
+        els.btnErrorBranch.className = branchOn ? 'gmah-pill on' : 'gmah-pill';
+        els.btnErrorBranch.title = branchOn ? tr('errorBranchPillDisableTip') : tr('errorBranchPillEnableTip');
+      }
+
+      // Live connection / wait elapsed duration bar (with inline Resume Now action button)
       if (els.waitBar) {
         const elapsedMs = Number(state.stallElapsedMs) || 0;
         const showWaitBar = Boolean(
@@ -1311,21 +1236,24 @@
               ? D.formatWaitDuration(elapsedMs, lang)
               : `${Math.floor(elapsedMs / 1000)}s`;
           const limitMins = Math.max(1, Number(s.stallAutoRecoverMinutes) || 5);
-          if (s.stallAutoRecoverEnabled) {
-            els.waitBar.textContent = waitLabel
-              ? tr('hudWaitConnecting', { label: waitLabel, elapsed: elapsedStr, limit: limitMins })
-              : tr('hudWaitElapsed', { elapsed: elapsedStr, limit: limitMins });
+          const msg = s.stallAutoRecoverEnabled
+            ? (waitLabel
+                ? tr('hudWaitConnecting', { label: waitLabel, elapsed: elapsedStr, limit: limitMins })
+                : tr('hudWaitElapsed', { elapsed: elapsedStr, limit: limitMins }))
+            : (waitLabel
+                ? tr('hudWaitConnectingNoLimit', { label: waitLabel, elapsed: elapsedStr })
+                : tr('hudWaitElapsedNoLimit', { elapsed: elapsedStr }));
+          if (els.waitText) {
+            els.waitText.textContent = msg;
           } else {
-            els.waitBar.textContent = waitLabel
-              ? tr('hudWaitConnectingNoLimit', { label: waitLabel, elapsed: elapsedStr })
-              : tr('hudWaitElapsedNoLimit', { elapsed: elapsedStr });
+            els.waitBar.textContent = msg;
           }
           const nearThreshold = s.stallAutoRecoverEnabled && elapsedMs >= limitMins * 60 * 1000 * 0.6;
           els.waitBar.className = nearThreshold || state.stallAlertActive ? 'gmah-wait-bar warn' : 'gmah-wait-bar';
-          els.waitBar.style.display = 'block';
+          els.waitBar.style.display = 'flex';
         } else {
           els.waitBar.style.display = 'none';
-          els.waitBar.textContent = '';
+          if (els.waitText) els.waitText.textContent = '';
         }
       }
 
