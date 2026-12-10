@@ -4,7 +4,7 @@
   const STORAGE_KEY = 'gmah_settings_v1';
   const STATS_KEY = 'gmah_stats_v1';
   const CHAT_OVERRIDES_KEY = 'gmah_chat_overrides_v1';
-  const SETTINGS_VERSION = 8;
+  const SETTINGS_VERSION = 9;
   const MAX_CHAT_OVERRIDES = 100;
 
   const CHAT_OVERRIDE_KEYS = [
@@ -19,18 +19,76 @@
   ];
 
   const MODEL_PRESETS = [
-    'Pro',
-    'Thinking',
-    'Fast',
-    '3 Pro',
-    '2.5 Pro',
-    '2.5 Flash'
+    '4 Hydrogen',
+    '4 Neon',
+    '4 Argon',
+    '4 Carbon',
+    '4 Oxygen',
+    '3.5 Flash-Lite'
+  ];
+
+  const THINKING_LEVEL_PRESETS = [
+    'Low',
+    'Medium',
+    'High',
+    'XHigh'
+  ];
+
+  const THINKING_LEVEL_ALIAS_GROUPS = [
+    ['low', '低', '低思考', '轻度思考', '輕度思考', '低レベル'],
+    ['medium', 'med', '中', '中等', '中思考', '标准思考', '標準思考', '標準'],
+    ['high', '高', '高思考', '深度思考', '高レベル'],
+    ['xhigh', 'x-high', 'extra high', 'max', '最高', '极高', '極高', '超高', '最大']
   ];
 
   const MODEL_ALIAS_GROUPS = [
     ['fast', '快速', '高速', '极速', '極速'],
     ['thinking', '思考', '思考模式', '思考モード', '深度思考', '推理'],
-    ['pro', '专业版', '專業版']
+    ['pro', '专业版', '專業版'],
+    ['4 hydrogen', 'gemini 4 hydrogen', 'hydrogen'],
+    ['4 neon', 'gemini 4 neon', 'neon'],
+    ['4 argon', 'gemini 4 argon', 'argon'],
+    ['4 carbon', 'gemini 4 carbon', 'carbon'],
+    ['4 oxygen', 'gemini 4 oxygen', 'oxygen'],
+    ['3.5 flash-lite', 'gemini 3.5 flash-lite', 'flash-lite']
+  ];
+
+  const KEYWORD_GROUPS = [
+    {
+      id: 'continueKeywords',
+      customKey: 'customContinueKeywords',
+      labelKey: 'kwGroupContinue',
+      descKey: 'kwGroupContinueDesc',
+      placeholderKey: 'phCustomCont'
+    },
+    {
+      id: 'alwaysAllowKeywords',
+      customKey: 'customAlwaysAllowKeywords',
+      labelKey: 'kwGroupAllow',
+      descKey: 'kwGroupAllowDesc',
+      placeholderKey: 'phCustomAllow'
+    },
+    {
+      id: 'completionCueKeywords',
+      customKey: 'customCompletionCueKeywords',
+      labelKey: 'kwGroupCompletion',
+      descKey: 'kwGroupCompletionDesc',
+      placeholderKey: 'phCustomCompletion'
+    },
+    {
+      id: 'truncationCueKeywords',
+      customKey: 'customTruncationCueKeywords',
+      labelKey: 'kwGroupTruncation',
+      descKey: 'kwGroupTruncationDesc',
+      placeholderKey: 'phCustomTruncation'
+    },
+    {
+      id: 'quotaErrorKeywords',
+      customKey: 'customQuotaErrorKeywords',
+      labelKey: 'kwGroupQuota',
+      descKey: 'kwGroupQuotaDesc',
+      placeholderKey: 'phCustomQuota'
+    }
   ];
 
   const SUPPORTED_LANGUAGES = ['zh-CN', 'zh-TW', 'en', 'ja'];
@@ -85,9 +143,12 @@
     // Human-like pacing / anti-throttling protection (randomized delays + natural typing + burst governor)
     humanPacingEnabled: true,
 
-    // Default model lock & auto-switch guard (enabled by default; records user's chosen model automatically)
+    // Default model lock, thinking level & auto-switch guard (enabled by default; records user's chosen model automatically)
     modelLockEnabled: true,
     preferredModel: '',
+    preferredThinkingLevel: '',
+    disabledDefaultKeywords: [],
+    deletedDefaultKeywords: [],
     maxModelSwitchRetries: 3,
     stopOnModelUnavailable: true,
 
@@ -338,6 +399,9 @@
     ],
     customAlwaysAllowKeywords: [],
     customContinueKeywords: [],
+    customCompletionCueKeywords: [],
+    customTruncationCueKeywords: [],
+    customQuotaErrorKeywords: [],
 
     // Safety exclusion keywords (never click elements containing these)
     denyBlacklistKeywords: [
@@ -804,7 +868,46 @@
       secModelLock: '默认模型锁定与自动切换',
       lblModelLockEnable: '启用默认模型锁定（偏离自动切回，不可用时报错停止）',
       lblPreferredModel: '默认工作模型（可点选预设或输入任意模型名）',
-      phPreferredModel: '例如：Pro、Thinking、Fast、2.5 Pro',
+      phPreferredModel: '例如：4 Hydrogen、4 Neon、4 Argon、4 Carbon',
+      lblThinkingLevel: '思考等级（Thinking Level）',
+      phThinkingLevel: '例如：Low、Medium、High、XHigh',
+      thinkingLevelAuto: '不限',
+      toastThinkingLevelSet: '已设置思考等级为：{level}',
+      toastThinkingLevelAuto: '已将思考等级设为不限（跟随默认）',
+      hudRowThinkingLevel: '思考等级',
+      lblDefaultKeywordsTitle: '内置默认关键词管理（可逐个关闭/恢复或删除）',
+      lblDefaultKeywordsHint: '显示当前生效的内置关键词与自定义关键词；点击芯片即可关闭/恢复，点 × 可删除',
+      btnRestoreDefaultKeywords: '恢复全部默认词',
+      secKeywordManager: '检测关键词可视化管理',
+      kwGroupContinue: '继续词',
+      kwGroupContinueDesc: '识别右下角推荐按钮/快捷回复；点词条可关闭/恢复，点 × 可删除默认词',
+      kwGroupAllow: '始终允许',
+      kwGroupAllowDesc: '识别 MCP 工具授权弹窗中的「始终允许」按钮',
+      kwGroupCompletion: '完工停止',
+      kwGroupCompletionDesc: '回复出现以下词且无截断信号时，暂停自动继续',
+      kwGroupTruncation: '截断续接',
+      kwGroupTruncationDesc: '出现工具上限或截断提示时，优先触发自动续接',
+      kwGroupQuota: '限流熔断',
+      kwGroupQuotaDesc: '检测到限流或额度耗尽提示时，立即安全停止',
+      phCustomCompletion: '例如：全部任务已结束、无需继续',
+      phCustomTruncation: '例如：输出被截断、请回复继续',
+      phCustomQuota: '例如：额度已用完、今日上限',
+      kwSearchPlaceholder: '搜索/筛选当前分组关键词...',
+      kwAddPlaceholder: '输入新关键词（回车添加）',
+      kwAddBtn: '+ 添加',
+      kwRestoreGroupBtn: '恢复本组默认词',
+      kwCountSummary: '生效 {active} · 已关 {disabled} · 已删 {deleted} · 自定义 {custom}',
+      kwChipDisableTip: '点击暂时关闭此默认词（保留可见，随时恢复）',
+      kwChipEnableTip: '已关闭：点击重新启用此默认词',
+      kwChipDeleteTip: '删除此关键词（默认词可一键恢复）',
+      kwChipCustomTag: '自定义',
+      kwEmptyList: '当前筛选下无匹配关键词',
+      toastKeywordAdded: '已添加关键词：「{kw}」',
+      toastKeywordDisabled: '已关闭默认词：「{kw}」',
+      toastKeywordEnabled: '已重新启用默认词：「{kw}」',
+      toastKeywordDeleted: '已删除关键词：「{kw}」',
+      toastKeywordsRestored: '已恢复本组全部内置默认关键词',
+      toastKeywordDuplicate: '关键词「{kw}」已存在',
       lblCurrentDetectedModel: '页面当前模型',
       lblModelMaxRetries: '切回失败重试上限',
       lblStopOnModelUnavailable: '目标模型不可用或反复被切回时立即报错停止',
@@ -1112,8 +1215,47 @@
       logModelAutoRecorded: '🎯 偵測到你選擇了「{model}」，已自動記為預設模型（偏離將自動切回）',
       secModelLock: '預設模型鎖定與自動切換',
       lblModelLockEnable: '啟用預設模型鎖定（偏離自動切回，不可用時報錯停止）',
-      lblPreferredModel: '預設工作模型（可點選預設或輸入任意模型名）',
-      phPreferredModel: '例如：Pro、Thinking、Fast、2.5 Pro',
+      lblPreferredModel: '預設工作模型（點選上方預設，或手動輸入）',
+      phPreferredModel: '例如：4 Hydrogen、4 Neon、4 Argon、4 Carbon',
+      lblThinkingLevel: '思考等級（Thinking Level）',
+      phThinkingLevel: '例如：Low、Medium、High、XHigh',
+      thinkingLevelAuto: '不限',
+      toastThinkingLevelSet: '已設定思考等級為：{level}',
+      toastThinkingLevelAuto: '已將思考等級設為不限（跟隨預設）',
+      hudRowThinkingLevel: '思考等級',
+      lblDefaultKeywordsTitle: '內建預設關鍵詞管理（可逐個關閉/恢復或刪除）',
+      lblDefaultKeywordsHint: '清楚列出目前生效的內建與自訂關鍵詞；點擊即可停用/啟用，點 × 可刪除',
+      btnRestoreDefaultKeywords: '還原全部預設詞',
+      secKeywordManager: '偵測關鍵詞視覺化管理',
+      kwGroupContinue: '繼續詞',
+      kwGroupContinueDesc: '辨識右下角推薦按鈕/快捷回覆；點詞條可關閉/啟用，點 × 可刪除預設詞',
+      kwGroupAllow: '始終允許',
+      kwGroupAllowDesc: '辨識 MCP 工具授權視窗中的「始終允許」按鈕',
+      kwGroupCompletion: '完工停止',
+      kwGroupCompletionDesc: '回覆出現以下詞且無截斷訊號時，暫停自動繼續',
+      kwGroupTruncation: '截斷續接',
+      kwGroupTruncationDesc: '出現工具上限或截斷提示時，優先觸發自動續接',
+      kwGroupQuota: '限流熔斷',
+      kwGroupQuotaDesc: '偵測到限流或額度耗盡提示時，立即安全停止',
+      phCustomCompletion: '例如：全部任務已結束、無需繼續',
+      phCustomTruncation: '例如：輸出被截斷、請回覆繼續',
+      phCustomQuota: '例如：額度已用完、今日上限',
+      kwSearchPlaceholder: '搜尋/篩選目前分組關鍵詞...',
+      kwAddPlaceholder: '輸入新關鍵詞（Enter 新增）',
+      kwAddBtn: '+ 新增',
+      kwRestoreGroupBtn: '還原本組預設詞',
+      kwCountSummary: '生效 {active} · 已關 {disabled} · 已刪 {deleted} · 自訂 {custom}',
+      kwChipDisableTip: '點擊暫時關閉此預設詞（保留可見，隨時恢復）',
+      kwChipEnableTip: '已關閉：點擊重新啟用此預設詞',
+      kwChipDeleteTip: '刪除此關鍵詞（預設詞可一鍵還原）',
+      kwChipCustomTag: '自訂',
+      kwEmptyList: '目前篩選下無符合的關鍵詞',
+      toastKeywordAdded: '已新增關鍵詞：「{kw}」',
+      toastKeywordDisabled: '已關閉預設詞：「{kw}」',
+      toastKeywordEnabled: '已重新啟用預設詞：「{kw}」',
+      toastKeywordDeleted: '已刪除關鍵詞：「{kw}」',
+      toastKeywordsRestored: '已還原本組全部內建預設關鍵詞',
+      toastKeywordDuplicate: '關鍵詞「{kw}」已存在',
       lblCurrentDetectedModel: '頁面目前模型',
       lblModelMaxRetries: '切回失敗重試上限',
       lblStopOnModelUnavailable: '目標模型不可用或反覆被切回時立即報錯停止',
@@ -1422,7 +1564,46 @@
       secModelLock: 'Default Model Lock & Auto-Switch',
       lblModelLockEnable: 'Lock default model (auto-switch back, stop on error if unavailable)',
       lblPreferredModel: 'Default working model (pick a preset or enter any model name)',
-      phPreferredModel: 'e.g. Pro, Thinking, Fast, 2.5 Pro',
+      phPreferredModel: 'e.g. 4 Hydrogen, 4 Neon, 4 Argon, 4 Carbon',
+      lblThinkingLevel: 'Thinking Level',
+      phThinkingLevel: 'e.g. Low, Medium, High, XHigh',
+      thinkingLevelAuto: 'Any',
+      toastThinkingLevelSet: 'Thinking level set to: {level}',
+      toastThinkingLevelAuto: 'Thinking level set to Any (default)',
+      hudRowThinkingLevel: 'Thinking',
+      lblDefaultKeywordsTitle: 'Built-in Keyword Manager (Toggle, Delete, or Restore)',
+      lblDefaultKeywordsHint: 'Inspect active built-in & custom keywords; click a chip to disable/enable, or × to delete',
+      btnRestoreDefaultKeywords: 'Restore All Defaults',
+      secKeywordManager: 'Keyword Detection Manager',
+      kwGroupContinue: 'Continue',
+      kwGroupContinueDesc: 'Matches bottom-right Continue chips; click a chip to mute/unmute, or × to delete',
+      kwGroupAllow: 'Always Allow',
+      kwGroupAllowDesc: 'Matches MCP tool approval "Always Allow" buttons',
+      kwGroupCompletion: 'Completion',
+      kwGroupCompletionDesc: 'Pauses auto-continue when reply signals task completion',
+      kwGroupTruncation: 'Truncation',
+      kwGroupTruncationDesc: 'Forces auto-continue on truncation or tool-call limit prompts',
+      kwGroupQuota: 'Quota / Stop',
+      kwGroupQuotaDesc: 'Trips safety circuit breaker on hard rate-limit or quota errors',
+      phCustomCompletion: 'e.g. All done, Nothing left',
+      phCustomTruncation: 'e.g. Output cut off, Reply continue',
+      phCustomQuota: 'e.g. Quota exhausted, Limit exceeded',
+      kwSearchPlaceholder: 'Filter keywords in this group...',
+      kwAddPlaceholder: 'Add keyword (Enter)',
+      kwAddBtn: '+ Add',
+      kwRestoreGroupBtn: 'Restore Defaults',
+      kwCountSummary: 'Active {active} · Off {disabled} · Deleted {deleted} · Custom {custom}',
+      kwChipDisableTip: 'Click to disable this default keyword (stays visible to re-enable)',
+      kwChipEnableTip: 'Disabled: click to re-enable this default keyword',
+      kwChipDeleteTip: 'Delete this keyword (defaults can be restored anytime)',
+      kwChipCustomTag: 'Custom',
+      kwEmptyList: 'No matching keywords',
+      toastKeywordAdded: 'Added keyword: "{kw}"',
+      toastKeywordDisabled: 'Disabled default keyword: "{kw}"',
+      toastKeywordEnabled: 'Re-enabled default keyword: "{kw}"',
+      toastKeywordDeleted: 'Deleted keyword: "{kw}"',
+      toastKeywordsRestored: 'Restored all default keywords for this group',
+      toastKeywordDuplicate: 'Keyword "{kw}" already exists',
       lblCurrentDetectedModel: 'Detected active model',
       lblModelMaxRetries: 'Max switch-back retries',
       lblStopOnModelUnavailable: 'Stop with error if target model is unavailable or keeps reverting',
@@ -1731,7 +1912,46 @@
       secModelLock: '既定モデル固定と自動切替',
       lblModelLockEnable: '既定モデル固定を有効化（変化時に自動復帰、不可時はエラー停止）',
       lblPreferredModel: '既定の作業モデル（プリセット選択または自由入力）',
-      phPreferredModel: '例：Pro、Thinking、Fast、2.5 Pro',
+      phPreferredModel: '例：4 Hydrogen、4 Neon、4 Argon、4 Carbon',
+      lblThinkingLevel: '思考レベル（Thinking Level）',
+      phThinkingLevel: '例：Low、Medium、High、XHigh',
+      thinkingLevelAuto: '指定なし',
+      toastThinkingLevelSet: '思考レベルを設定しました：{level}',
+      toastThinkingLevelAuto: '思考レベルを指定なし（既定）にしました',
+      hudRowThinkingLevel: '思考レベル',
+      lblDefaultKeywordsTitle: '内蔵キーワード管理（個別オフ・削除・復元）',
+      lblDefaultKeywordsHint: '有効な内蔵・カスタム語句を確認；クリックで無効/有効切替、×で削除',
+      btnRestoreDefaultKeywords: '既定語句をすべて復元',
+      secKeywordManager: '検出キーワード可視化管理',
+      kwGroupContinue: '続行語句',
+      kwGroupContinueDesc: '右下の続行候補ボタンを検出；クリックで無効化、×で既定語句を削除',
+      kwGroupAllow: '常に許可',
+      kwGroupAllowDesc: 'MCPツール承認の「常に許可」ボタンを検出',
+      kwGroupCompletion: '完了停止',
+      kwGroupCompletionDesc: '応答に完了語句がある場合は自動続行を一時停止',
+      kwGroupTruncation: '途中再開',
+      kwGroupTruncationDesc: 'ツール上限や出力途切れ検出時に優先して自動続行',
+      kwGroupQuota: '制限遮断',
+      kwGroupQuotaDesc: '利用制限・クォータ超過検出時に即時安全停止',
+      phCustomCompletion: '例：すべて終了、作業完了',
+      phCustomTruncation: '例：出力が途切れました、続けてと返信',
+      phCustomQuota: '例：上限に達しました、クォータ超過',
+      kwSearchPlaceholder: 'このグループのキーワードを検索...',
+      kwAddPlaceholder: '新しいキーワードを入力（Enter）',
+      kwAddBtn: '+ 追加',
+      kwRestoreGroupBtn: '既定語句を復元',
+      kwCountSummary: '有効 {active} · 無効 {disabled} · 削除 {deleted} · 追加 {custom}',
+      kwChipDisableTip: 'クリックして既定語句を一時無効化（いつでも再有効化可能）',
+      kwChipEnableTip: '無効中：クリックして既定語句を再有効化',
+      kwChipDeleteTip: 'このキーワードを削除（既定語句は復元可能）',
+      kwChipCustomTag: '追加',
+      kwEmptyList: '一致するキーワードがありません',
+      toastKeywordAdded: 'キーワードを追加しました：「{kw}」',
+      toastKeywordDisabled: '既定語句を無効化しました：「{kw}」',
+      toastKeywordEnabled: '既定語句を再有効化しました：「{kw}」',
+      toastKeywordDeleted: 'キーワードを削除しました：「{kw}」',
+      toastKeywordsRestored: 'このグループの既定キーワードをすべて復元しました',
+      toastKeywordDuplicate: 'キーワード「{kw}」は既に存在します',
       lblCurrentDetectedModel: 'ページ現在モデル',
       lblModelMaxRetries: '切替失敗の再試行上限',
       lblStopOnModelUnavailable: '対象モデルが利用不可・戻され続ける場合はエラー停止する',
@@ -1940,11 +2160,67 @@
     return haystack.startsWith(needle);
   }
 
+  function getThinkingLevelGroupIndex(norm) {
+    if (!norm) return -1;
+    // Check exact match first
+    for (let i = 0; i < THINKING_LEVEL_ALIAS_GROUPS.length; i++) {
+      if (THINKING_LEVEL_ALIAS_GROUPS[i].indexOf(norm) >= 0) return i;
+    }
+    return -1;
+  }
+
+  function detectThinkingLevelGroupInText(norm) {
+    if (!norm) return -1;
+    // Scan from highest specificity (XHigh -> High -> Medium -> Low) so "Extra High" never resolves to "High"
+    for (let i = THINKING_LEVEL_ALIAS_GROUPS.length - 1; i >= 0; i--) {
+      for (const alias of THINKING_LEVEL_ALIAS_GROUPS[i]) {
+        if (hasWordBoundaryMatch(norm, alias)) return i;
+      }
+    }
+    return -1;
+  }
+
+  function scoreThinkingLevelMatch(candidateTitle, candidateFullText, targetLevel) {
+    const targetNorm = normalizeModelName(targetLevel);
+    const titleNorm = normalizeModelName(candidateTitle);
+    const fullNorm = normalizeModelName(candidateFullText || candidateTitle);
+    if (!targetNorm || (!titleNorm && !fullNorm)) return 0;
+
+    const targetGroup = getThinkingLevelGroupIndex(targetNorm);
+    const titleGroup = getThinkingLevelGroupIndex(titleNorm);
+
+    if (titleNorm && titleNorm === targetNorm) return 100;
+    if (targetGroup >= 0 && titleGroup >= 0) {
+      return targetGroup === titleGroup ? 95 : 0;
+    }
+
+    const detectedTitleGroup = detectThinkingLevelGroupInText(titleNorm);
+    if (targetGroup >= 0 && detectedTitleGroup >= 0) {
+      return detectedTitleGroup === targetGroup ? 85 : 0;
+    }
+    if (titleNorm && hasWordBoundaryMatch(titleNorm, targetNorm)) {
+      return 80;
+    }
+
+    const detectedFullGroup = detectThinkingLevelGroupInText(fullNorm);
+    if (targetGroup >= 0 && detectedFullGroup >= 0) {
+      return detectedFullGroup === targetGroup ? 70 : 0;
+    }
+    if (fullNorm && hasWordBoundaryMatch(fullNorm, targetNorm)) {
+      return 65;
+    }
+    return 0;
+  }
+
+  function isThinkingLevelMatch(currentText, targetLevel) {
+    return scoreThinkingLevelMatch(currentText, currentText, targetLevel) >= 65;
+  }
+
   /**
    * Scores how well a candidate model label matches a user's target model name.
-   * Returns 0 for non-matches or upsell/promo items, and up to 100 for exact matches.
+   * Returns 0 for non-matches or upsell/promo items, and up to 100 (or 110 with thinking-level match) for exact matches.
    */
-  function scoreModelMatch(candidateTitle, candidateFullText, targetModel) {
+  function scoreModelMatch(candidateTitle, candidateFullText, targetModel, targetThinkingLevel) {
     const targetNorm = normalizeModelName(targetModel);
     const titleNorm = normalizeModelName(candidateTitle);
     const fullNorm = normalizeModelName(candidateFullText || candidateTitle);
@@ -1961,51 +2237,75 @@
     const targetBare = stripGeminiBrandPrefix(targetNorm);
     const titleBare = stripGeminiBrandPrefix(titleNorm);
 
+    let baseScore = 0;
+
     // 1. Exact title match
-    if (titleNorm && titleNorm === targetNorm) return 100;
-    if (titleBare && targetBare && titleBare === targetBare) return 95;
-
-    // 2. Canonical cross-language alias exact match (e.g. Fast <-> 快速 <-> 高速, Thinking <-> 思考 <-> 思考モード)
-    const targetGroup = getModelAliasGroupIndex(targetNorm);
-    const titleGroup = getModelAliasGroupIndex(titleNorm);
-    if (targetGroup >= 0 && titleGroup >= 0) {
-      return targetGroup === titleGroup ? 90 : 0;
-    }
-
-    // Prevent cross-tier false match (e.g. target "Pro" must NOT match "Thinking with 3 Pro" or "Fast")
-    const titleLeadingGroup = getLeadingModelAliasGroupIndex(titleNorm);
-    if (targetGroup >= 0 && titleLeadingGroup >= 0 && titleLeadingGroup !== targetGroup) {
-      return 0;
-    }
-
-    // 3. Alias prefix match (e.g. target "Thinking", title "Thinking with 3 Pro" or "思考 (3 Pro)")
-    if (targetGroup >= 0 && titleLeadingGroup === targetGroup) {
-      return 85;
-    }
-
-    // 4. Title starts with target with word boundary (e.g. target "2.5 Pro", title "2.5 Pro (experimental)")
-    if (titleBare && targetBare && startsWithWordBoundary(titleBare, targetBare)) {
-      return 80;
-    }
-
-    // 5. Title contains target with word boundary (e.g. target "2.5 Pro", title "Gemini 2.5 Pro Preview")
-    if (titleBare && targetBare && hasWordBoundaryMatch(titleBare, targetBare)) {
-      return 70;
-    }
-
-    // 6. Fallback against full text ONLY when title is empty (e.g. icon-only button with aria-label)
-    if (!titleNorm && fullNorm) {
-      if (fullNorm === targetNorm) return 95;
-      const fullBare = stripGeminiBrandPrefix(fullNorm);
-      if (targetGroup >= 0) {
-        for (const alias of MODEL_ALIAS_GROUPS[targetGroup]) {
-          if (hasWordBoundaryMatch(fullBare, alias)) return 65;
+    if (titleNorm && titleNorm === targetNorm) {
+      baseScore = 100;
+    } else if (titleBare && targetBare && titleBare === targetBare) {
+      baseScore = 95;
+    } else {
+      // 2. Canonical cross-language alias exact match (e.g. Fast <-> 快速 <-> 高速, Thinking <-> 思考 <-> 思考モード)
+      const targetGroup = getModelAliasGroupIndex(targetNorm);
+      const titleGroup = getModelAliasGroupIndex(titleNorm);
+      if (targetGroup >= 0 && titleGroup >= 0) {
+        baseScore = targetGroup === titleGroup ? 90 : 0;
+      } else {
+        // Prevent cross-tier false match (e.g. target "Pro" must NOT match "Thinking with 3 Pro" or "Fast")
+        const titleLeadingGroup = getLeadingModelAliasGroupIndex(titleNorm);
+        if (targetGroup >= 0 && titleLeadingGroup >= 0 && titleLeadingGroup !== targetGroup) {
+          return 0;
+        }
+        // 3. Alias prefix match (e.g. target "Thinking", title "Thinking with 3 Pro" or "思考 (3 Pro)")
+        if (targetGroup >= 0 && titleLeadingGroup === targetGroup) {
+          baseScore = 85;
+        } else if (titleBare && targetBare && startsWithWordBoundary(titleBare, targetBare)) {
+          // 4. Title starts with target with word boundary (e.g. target "2.5 Pro", title "2.5 Pro (experimental)")
+          baseScore = 80;
+        } else if (titleBare && targetBare && hasWordBoundaryMatch(titleBare, targetBare)) {
+          // 5. Title contains target with word boundary (e.g. target "2.5 Pro", title "Gemini 2.5 Pro Preview")
+          baseScore = 70;
+        } else if (!titleNorm && fullNorm) {
+          // 6. Fallback against full text ONLY when title is empty (e.g. icon-only button with aria-label)
+          if (fullNorm === targetNorm) {
+            baseScore = 95;
+          } else {
+            const fullBare = stripGeminiBrandPrefix(fullNorm);
+            if (targetGroup >= 0) {
+              for (const alias of MODEL_ALIAS_GROUPS[targetGroup]) {
+                if (hasWordBoundaryMatch(fullBare, alias)) {
+                  baseScore = 65;
+                  break;
+                }
+              }
+            }
+            if (!baseScore && targetBare && hasWordBoundaryMatch(fullBare, targetBare)) {
+              baseScore = 60;
+            }
+          }
         }
       }
-      if (targetBare && hasWordBoundaryMatch(fullBare, targetBare)) return 60;
     }
 
-    return 0;
+    if (baseScore < 60) return 0;
+
+    // Optional thinking-level preference boost/penalty when comparing multi-level options in a model picker
+    const targetLevelNorm = normalizeModelName(targetThinkingLevel);
+    if (targetLevelNorm) {
+      const targetLvlGroup = getThinkingLevelGroupIndex(targetLevelNorm);
+      const candLvlGroup = detectThinkingLevelGroupInText(fullNorm || titleNorm);
+      if (targetLvlGroup >= 0 && candLvlGroup >= 0) {
+        if (candLvlGroup === targetLvlGroup) {
+          baseScore += 10;
+        } else {
+          baseScore = Math.max(60, baseScore - 15);
+        }
+      } else if (hasWordBoundaryMatch(fullNorm || titleNorm, targetLevelNorm)) {
+        baseScore += 8;
+      }
+    }
+
+    return baseScore;
   }
 
   function isModelNameMatch(currentModel, targetModel) {
@@ -2039,16 +2339,72 @@
     );
   }
 
-  function mergeKeywordArrays(baseDefaults, stored) {
-    const merged = Array.isArray(baseDefaults) ? baseDefaults.slice() : [];
-    if (Array.isArray(stored)) {
-      for (const item of stored) merged.push(item);
+  function makeScopedKeywordToken(groupId, keyword) {
+    const kw = typeof keyword === 'string' ? keyword.trim() : '';
+    if (!kw) return '';
+    return groupId ? `${groupId}::${kw}` : kw;
+  }
+
+  function buildKeywordExclusionSet(list, groupId) {
+    const set = new Set();
+    if (!Array.isArray(list)) return set;
+    const prefix = groupId ? `${String(groupId).toLowerCase()}::` : '';
+    for (const entry of list) {
+      if (typeof entry !== 'string') continue;
+      const norm = normalizeText(entry);
+      if (!norm) continue;
+      const sepIdx = norm.indexOf('::');
+      if (sepIdx >= 0) {
+        if (prefix && norm.startsWith(prefix)) {
+          const kw = norm.slice(sepIdx + 2).trim();
+          if (kw) set.add(kw);
+        }
+      } else {
+        set.add(norm);
+      }
     }
-    return sanitizeKeywordArray(merged, baseDefaults || []);
+    return set;
+  }
+
+  function isKeywordExcluded(keyword, list, groupId) {
+    const norm = normalizeText(keyword);
+    if (!norm) return false;
+    return buildKeywordExclusionSet(list, groupId).has(norm);
+  }
+
+  function mergeKeywordArrays(baseDefaults, stored, disabledList, deletedList, groupId) {
+    const excludedSet = buildKeywordExclusionSet(disabledList, groupId);
+    const deletedSet = buildKeywordExclusionSet(deletedList, groupId);
+    for (const d of deletedSet) excludedSet.add(d);
+
+    const merged = [];
+    if (Array.isArray(baseDefaults)) {
+      for (const item of baseDefaults) {
+        const norm = normalizeText(item);
+        if (norm && excludedSet.has(norm)) continue;
+        merged.push(item);
+      }
+    }
+    if (Array.isArray(stored)) {
+      for (const item of stored) {
+        const norm = normalizeText(item);
+        if (norm && excludedSet.has(norm)) continue;
+        merged.push(item);
+      }
+    }
+    return sanitizeKeywordArray(merged, []);
   }
 
   function mergeSettings(raw) {
     const src = raw && typeof raw === 'object' ? raw : {};
+    const disabledDefaultKeywords = sanitizeKeywordArray(
+      src.disabledDefaultKeywords,
+      DEFAULT_SETTINGS.disabledDefaultKeywords
+    );
+    const deletedDefaultKeywords = sanitizeKeywordArray(
+      src.deletedDefaultKeywords,
+      DEFAULT_SETTINGS.deletedDefaultKeywords
+    );
     return {
       settingsVersion:
         typeof src.settingsVersion === 'number' && Number.isFinite(src.settingsVersion)
@@ -2206,6 +2562,12 @@
         typeof src.preferredModel === 'string'
           ? sanitizeModelName(src.preferredModel, '')
           : DEFAULT_SETTINGS.preferredModel,
+      preferredThinkingLevel:
+        typeof src.preferredThinkingLevel === 'string'
+          ? sanitizeModelName(src.preferredThinkingLevel, '')
+          : DEFAULT_SETTINGS.preferredThinkingLevel,
+      disabledDefaultKeywords,
+      deletedDefaultKeywords,
       maxModelSwitchRetries: clampNumber(
         src.maxModelSwitchRetries,
         DEFAULT_SETTINGS.maxModelSwitchRetries,
@@ -2219,15 +2581,24 @@
 
       alwaysAllowKeywords: mergeKeywordArrays(
         DEFAULT_SETTINGS.alwaysAllowKeywords,
-        src.alwaysAllowKeywords
+        src.alwaysAllowKeywords,
+        disabledDefaultKeywords,
+        deletedDefaultKeywords,
+        'alwaysAllowKeywords'
       ),
       singleAllowKeywords: mergeKeywordArrays(
         DEFAULT_SETTINGS.singleAllowKeywords,
-        src.singleAllowKeywords
+        src.singleAllowKeywords,
+        disabledDefaultKeywords,
+        deletedDefaultKeywords,
+        'singleAllowKeywords'
       ),
       continueKeywords: mergeKeywordArrays(
         DEFAULT_SETTINGS.continueKeywords,
-        src.continueKeywords
+        src.continueKeywords,
+        disabledDefaultKeywords,
+        deletedDefaultKeywords,
+        'continueKeywords'
       ),
       customAlwaysAllowKeywords: sanitizeKeywordArray(
         src.customAlwaysAllowKeywords,
@@ -2237,25 +2608,52 @@
         src.customContinueKeywords,
         DEFAULT_SETTINGS.customContinueKeywords
       ),
+      customCompletionCueKeywords: sanitizeKeywordArray(
+        src.customCompletionCueKeywords,
+        DEFAULT_SETTINGS.customCompletionCueKeywords
+      ),
+      customTruncationCueKeywords: sanitizeKeywordArray(
+        src.customTruncationCueKeywords,
+        DEFAULT_SETTINGS.customTruncationCueKeywords
+      ),
+      customQuotaErrorKeywords: sanitizeKeywordArray(
+        src.customQuotaErrorKeywords,
+        DEFAULT_SETTINGS.customQuotaErrorKeywords
+      ),
       denyBlacklistKeywords: mergeKeywordArrays(
         DEFAULT_SETTINGS.denyBlacklistKeywords,
-        src.denyBlacklistKeywords
+        src.denyBlacklistKeywords,
+        disabledDefaultKeywords,
+        deletedDefaultKeywords,
+        'denyBlacklistKeywords'
       ),
       completionCueKeywords: mergeKeywordArrays(
         DEFAULT_SETTINGS.completionCueKeywords,
-        src.completionCueKeywords
+        src.completionCueKeywords,
+        disabledDefaultKeywords,
+        deletedDefaultKeywords,
+        'completionCueKeywords'
       ),
       truncationCueKeywords: mergeKeywordArrays(
         DEFAULT_SETTINGS.truncationCueKeywords,
-        src.truncationCueKeywords
+        src.truncationCueKeywords,
+        disabledDefaultKeywords,
+        deletedDefaultKeywords,
+        'truncationCueKeywords'
       ),
       quotaErrorKeywords: mergeKeywordArrays(
         DEFAULT_SETTINGS.quotaErrorKeywords,
-        src.quotaErrorKeywords
+        src.quotaErrorKeywords,
+        disabledDefaultKeywords,
+        deletedDefaultKeywords,
+        'quotaErrorKeywords'
       ),
       transientErrorKeywords: mergeKeywordArrays(
         DEFAULT_SETTINGS.transientErrorKeywords,
-        src.transientErrorKeywords
+        src.transientErrorKeywords,
+        disabledDefaultKeywords,
+        deletedDefaultKeywords,
+        'transientErrorKeywords'
       )
     };
   }
@@ -2605,7 +3003,10 @@
     CHAT_OVERRIDE_KEYS,
     MAX_CHAT_OVERRIDES,
     MODEL_PRESETS,
+    THINKING_LEVEL_PRESETS,
+    THINKING_LEVEL_ALIAS_GROUPS,
     MODEL_ALIAS_GROUPS,
+    KEYWORD_GROUPS,
     SETTINGS_VERSION,
     SUPPORTED_LANGUAGES,
     SUPPORTED_THEMES,
@@ -2619,8 +3020,13 @@
     mergeSettings,
     migrateStoredSettings,
     parseKeywordInput,
+    makeScopedKeywordToken,
+    buildKeywordExclusionSet,
+    isKeywordExcluded,
     sanitizeModelName,
     normalizeModelName,
+    scoreThinkingLevelMatch,
+    isThinkingLevelMatch,
     scoreModelMatch,
     isModelNameMatch,
     normalizeText,

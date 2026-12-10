@@ -62,7 +62,8 @@ def build_popup_harness(theme='dark'):
     showHud: true,
     hudMinimized: false,
     modelLockEnabled: true,
-    preferredModel: 'Pro',
+    preferredModel: '4 Carbon',
+    preferredThinkingLevel: 'High',
     maxContinuesPerTask: 10,
     dailyContinueLimit: 0,
     continueCooldownMs: 4000,
@@ -225,8 +226,8 @@ def main():
         with open(popup_light_html, 'w', encoding='utf-8') as f:
             f.write(build_popup_harness('light'))
 
-        run_chrome_screenshot(popup_dark_html, popup_dark_png, width=382, height=1120, dpr=2)
-        run_chrome_screenshot(popup_light_html, popup_light_png, width=382, height=1120, dpr=2)
+        run_chrome_screenshot(popup_dark_html, popup_dark_png, width=680, height=960, dpr=2)
+        run_chrome_screenshot(popup_light_html, popup_light_png, width=680, height=960, dpr=2)
 
         # 2. Render real HUD (Dark + Light, with logs expanded on Dark)
         hud_dark_html = os.path.join(ROOT, '_tmp_hud_dark.html')
@@ -255,8 +256,8 @@ def main():
 <style>
   * {{ box-sizing: border-box; margin: 0; padding: 0; }}
   body {{
-    width: 1400px;
-    height: 1020px;
+    width: 1680px;
+    height: 1080px;
     background: #f7f6f3;
     color: #37352f;
     font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -284,8 +285,8 @@ def main():
   .grid {{
     flex: 1;
     display: grid;
-    grid-template-columns: 390px 390px 1fr;
-    gap: 24px;
+    grid-template-columns: 640px 640px 1fr;
+    gap: 22px;
     align-items: start;
   }}
   .col {{
@@ -354,11 +355,11 @@ def main():
   </div>
   <div class="grid">
     <div class="col">
-      <div class="col-label"><span>Popup · Light (Paper)</span><span>382px</span></div>
+      <div class="col-label"><span>Popup · Light (Paper · Wide 2-Column)</span><span>680px</span></div>
       <div class="shot-frame popup-crop"><img src="{img_to_b64(popup_light_png)}" alt="Popup Light" /></div>
     </div>
     <div class="col">
-      <div class="col-label"><span>Popup · Dark (Charcoal)</span><span>382px</span></div>
+      <div class="col-label"><span>Popup · Dark (Charcoal · Wide 2-Column)</span><span>680px</span></div>
       <div class="shot-frame dark popup-crop"><img src="{img_to_b64(popup_dark_png)}" alt="Popup Dark" /></div>
     </div>
     <div class="hud-stack">
@@ -377,7 +378,7 @@ def main():
 """
         with open(showcase_html, 'w', encoding='utf-8') as f:
             f.write(board)
-        run_chrome_screenshot(showcase_html, showcase_png, width=1400, height=1020, dpr=2)
+        run_chrome_screenshot(showcase_html, showcase_png, width=1680, height=1080, dpr=2)
     finally:
         for p in tmp_files:
             if os.path.exists(p):

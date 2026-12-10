@@ -1094,9 +1094,9 @@ function runTests(test) {
       hud.setActivePanel('model');
       const chips = rootEl.querySelectorAll('.gmah-model-chip');
       assert.ok(chips.length >= 3, 'Model panel renders preset chips');
-      chips.find((c) => c.textContent === 'Thinking').click();
-      assert.deepStrictEqual(setModelCalls, ['Thinking']);
-      assert.strictEqual(engine.settings.preferredModel, 'Thinking');
+      chips.find((c) => c.textContent === '4 Neon').click();
+      assert.deepStrictEqual(setModelCalls, ['4 Neon']);
+      assert.strictEqual(engine.settings.preferredModel, '4 Neon');
 
       // Verify hud.js source has no innerHTML assignments
       const hudSrc = fs.readFileSync(path.join(ROOT, 'hud.js'), 'utf8');
@@ -1461,6 +1461,138 @@ function runTests(test) {
       global.document = prevDoc;
       global.window = prevWin;
     }
+  });
+
+  // =========================================================================
+  // 14. Gemini 4 series presets, thinking-level lock & visual keyword manager
+  // =========================================================================
+  test('Gemini 4 series presets stay isolated per model, thinking level guides selection, and keyword manager disables/deletes/restores defaults', () => {
+    // 1. Gemini 4 element models must NOT cross-match one another
+    assert.ok(D.MODEL_PRESETS.includes('4 Hydrogen'));
+    assert.ok(D.MODEL_PRESETS.includes('4 Neon'));
+    assert.ok(D.MODEL_PRESETS.includes('4 Argon'));
+    assert.ok(D.MODEL_PRESETS.includes('4 Carbon'));
+    assert.ok(D.MODEL_PRESETS.includes('4 Oxygen'));
+    assert.ok(D.isModelNameMatch('Gemini 4 Carbon', '4 Carbon'));
+    assert.strictEqual(D.isModelNameMatch('Gemini 4 Neon', '4 Carbon'), false, '4 Neon must not match 4 Carbon');
+    assert.strictEqual(D.isModelNameMatch('4 Hydrogen', '4 Oxygen'), false, '4 Hydrogen must not match 4 Oxygen');
+
+    // 2. Thinking level scoring boosts the exact requested level over other levels
+    const scoreHigh = D.scoreModelMatch('4 Carbon (High)', '4 Carbon (High thinking)', '4 Carbon', 'High');
+    const scoreLow = D.scoreModelMatch('4 Carbon (Low)', '4 Carbon (Low thinking)', '4 Carbon', 'High');
+    const scoreXHigh = D.scoreModelMatch('4 Carbon (XHigh)', '4 Carbon (Extra High)', '4 Carbon', 'XHigh');
+    assert.ok(scoreHigh > scoreLow, `Expected High (${scoreHigh}) > Low (${scoreLow}) when targetThinkingLevel=High`);
+    assert.ok(scoreXHigh > scoreHigh || D.isThinkingLevelMatch('Extra High', 'XHigh'), 'XHigh alias matches Extra High');
+    assert.strictEqual(D.isThinkingLevelMatch('High', 'XHigh'), false, 'High must not false-match XHigh');
+
+    // 3. Engine switches Gemini 4 Hydrogen -> Gemini 4 Carbon and selects High thinking level option in menu
+    const { doc, win } = createEnv();
+    const ui = mountGeminiModelSwitcher(doc, {
+      initialModel: '4 Hydrogen',
+      models: [
+        { title: '4 Hydrogen', desc: 'Fast everyday Gemini 4 model', disabled: false },
+        { title: '4 Carbon', desc: 'Deepest Gemini 4 reasoning', disabled: false },
+        { title: 'High', desc: 'High thinking level', disabled: false },
+        { title: 'Low', desc: 'Low thinking level', disabled: false }
+      ]
+    });
+    const turn = doc.createElement('model-response', { text: 'Step 1 done.' });
+    doc.body.appendChild(turn);
+
+    let now = 50000;
+    const engine = new GmahEngine({
+      doc,
+      win,
+      now: () => now,
+      settings: {
+        enabled: true,
+        autoContinue: false,
+        humanPacingEnabled: false,
+        modelLockEnabled: true,
+        preferredModel: '4 Carbon',
+        preferredThinkingLevel: 'High'
+      }
+    });
+
+    assert.strictEqual(engine.scanOnce().action, 'model_switch_open');
+    now += 400;
+    const rSel = engine.scanOnce();
+    assert.strictEqual(rSel.action, 'model_switch_select');
+    assert.strictEqual(rSel.model, '4 Carbon');
+    now += 600;
+    assert.strictEqual(engine.scanOnce().action, 'model_switched');
+    assert.strictEqual(ui.getActiveModel(), '4 Carbon');
+
+    // 4. Visual keyword manager: disable, re-enable, delete default, add custom, and restore defaults
+    const pEnv = createEnv();
+    const kwIds = [
+      'enabled', 'autoAllow', 'autoContinue', 'modelLockEnabled', 'preferredModel',
+      'modelPresetChips', 'thinkingLevelChips', 'keywordGroupTabs', 'keywordGroupDesc',
+      'keywordFilterInput', 'keywordAddInput', 'btnAddKeyword', 'btnRestoreGroupKeywords',
+      'keywordCountSummary', 'keywordChipList', 'customAlwaysAllowKeywords', 'customContinueKeywords',
+      'toast'
+    ];
+    for (const id of kwIds) {
+      const tag = id.startsWith('btn') ? 'button' : (id.includes('Input') || id === 'preferredModel' || id.startsWith('custom') ? 'input' : 'div');
+      pEnv.doc.body.appendChild(pEnv.doc.createElement(tag, { id }));
+    }
+
+    let storedObj = {};
+    const mockChrome = {
+      runtime: { lastError: null },
+      storage: {
+        local: {
+          get: (_k, cb) => cb({ [D.STORAGE_KEY]: storedObj }),
+          set: (patch, cb) => {
+            if (patch && patch[D.STORAGE_KEY]) storedObj = patch[D.STORAGE_KEY];
+            if (cb) cb();
+          }
+        }
+      },
+      tabs: { query: (_q, cb) => cb([]) }
+    };
+
+    const ctrl = createPopupController(pEnv.doc, mockChrome);
+    ctrl.init();
+
+    // Pick thinking level 'XHigh' via chip
+    const lvlChips = pEnv.doc.getElementById('thinkingLevelChips').querySelectorAll('.thinking-chip');
+    assert.strictEqual(lvlChips.length, D.THINKING_LEVEL_PRESETS.length + 1);
+    lvlChips.find((c) => c.textContent === 'XHigh').click();
+    assert.strictEqual(storedObj.preferredThinkingLevel, 'XHigh');
+
+    // Disable default continue keyword '继续' (stays visible with .disabled, removed from effective continueKeywords)
+    const chipList = pEnv.doc.getElementById('keywordChipList');
+    const toggleBtn = chipList.querySelectorAll('.kw-chip-toggle').find((b) => b.textContent === '继续');
+    assert.ok(toggleBtn, 'Default keyword "继续" must be visible in visual keyword manager');
+    toggleBtn.click();
+    assert.strictEqual(storedObj.continueKeywords.includes('继续'), false, 'Disabled default keyword must be excluded from active list');
+    assert.ok(
+      pEnv.doc.getElementById('keywordChipList').querySelectorAll('.kw-chip.disabled').length === 1,
+      'Disabled default keyword remains visible as muted chip'
+    );
+
+    // Delete default continue keyword '继续生成' via × button (removed from visible list & active list)
+    const chipsAfterDisable = pEnv.doc.getElementById('keywordChipList').querySelectorAll('.kw-chip');
+    const targetChip = chipsAfterDisable.find((c) => c.querySelector('.kw-chip-toggle') && c.querySelector('.kw-chip-toggle').textContent === '继续生成');
+    assert.ok(targetChip);
+    targetChip.querySelector('.kw-chip-del').click();
+    assert.strictEqual(storedObj.continueKeywords.includes('继续生成'), false, 'Deleted default keyword must be excluded');
+    assert.strictEqual(
+      pEnv.doc.getElementById('keywordChipList').querySelectorAll('.kw-chip-toggle').some((b) => b.textContent === '继续生成'),
+      false,
+      'Deleted default keyword must disappear from chip list'
+    );
+
+    // Add a custom keyword via input + button
+    pEnv.doc.getElementById('keywordAddInput').value = '马上接着写';
+    pEnv.doc.getElementById('btnAddKeyword').click();
+    assert.ok(storedObj.customContinueKeywords.includes('马上接着写'));
+
+    // Restore group defaults -> both disabled and deleted defaults come back!
+    pEnv.doc.getElementById('btnRestoreGroupKeywords').click();
+    assert.ok(storedObj.continueKeywords.includes('继续'), 'Restored disabled default keyword');
+    assert.ok(storedObj.continueKeywords.includes('继续生成'), 'Restored deleted default keyword');
   });
 }
 

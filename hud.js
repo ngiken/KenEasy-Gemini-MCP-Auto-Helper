@@ -911,7 +911,9 @@
       if (activePanel === 'model') {
         const s = (currentState && currentState.settings) || {};
         const prefModel = s.preferredModel || '';
-        const presets = (D && Array.isArray(D.MODEL_PRESETS) ? D.MODEL_PRESETS : ['Pro', 'Thinking', 'Fast', '3 Pro', '2.5 Pro', '2.5 Flash']);
+        const prefLevel = s.preferredThinkingLevel || '';
+        const presets = (D && Array.isArray(D.MODEL_PRESETS) ? D.MODEL_PRESETS : ['4 Hydrogen', '4 Neon', '4 Argon', '4 Carbon', '4 Oxygen', '3.5 Flash-Lite']);
+        const levelPresets = (D && Array.isArray(D.THINKING_LEVEL_PRESETS) ? D.THINKING_LEVEL_PRESETS : ['Low', 'Medium', 'High', 'XHigh']);
 
         const toolbar = el('div', 'gmah-panel-toolbar');
         const hintLabel = el('span', 'gmah-panel-meta', tr('modelPanelPresetsLabel'));
@@ -935,6 +937,26 @@
           chipWrap.appendChild(chip);
         }
         els.panel.appendChild(chipWrap);
+
+        const levelLabel = el('div', 'gmah-panel-meta gmah-model-chips-label', tr('lblThinkingLevel'));
+        els.panel.appendChild(levelLabel);
+        const levelWrap = el('div', 'gmah-thinking-chips');
+        const anyBtn = el('button', !prefLevel ? 'gmah-thinking-chip active' : 'gmah-thinking-chip', tr('thinkingLevelAuto'));
+        anyBtn.type = 'button';
+        anyBtn.addEventListener('click', () => {
+          if (cb.onSetPreferredThinkingLevel) cb.onSetPreferredThinkingLevel('');
+        });
+        levelWrap.appendChild(anyBtn);
+        for (const lvl of levelPresets) {
+          const isLvlSelected = Boolean(prefLevel && lvl.toLowerCase() === prefLevel.toLowerCase());
+          const lvlChip = el('button', isLvlSelected ? 'gmah-thinking-chip active' : 'gmah-thinking-chip', lvl);
+          lvlChip.type = 'button';
+          lvlChip.addEventListener('click', () => {
+            if (cb.onSetPreferredThinkingLevel) cb.onSetPreferredThinkingLevel(lvl);
+          });
+          levelWrap.appendChild(lvlChip);
+        }
+        els.panel.appendChild(levelWrap);
 
         const note = el('div', 'gmah-panel-meta gmah-model-hint', tr('modelPresetHint'));
         els.panel.appendChild(note);
@@ -993,6 +1015,7 @@
         s.modelLockEnabled ? 1 : 0,
         s.autoBranchOnRepeatedError ? 1 : 0,
         s.preferredModel || '',
+        s.preferredThinkingLevel || '',
         g.enabled ? 1 : 0,
         g.autoAllow ? 1 : 0,
         g.autoContinue ? 1 : 0,

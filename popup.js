@@ -13,6 +13,10 @@
     let currentSettings = D.mergeSettings(D.DEFAULT_SETTINGS);
     let currentTabState = null;
     let currentTabMeta = null;
+    let activeKeywordGroupId =
+      (Array.isArray(D.KEYWORD_GROUPS) && D.KEYWORD_GROUPS[0] && D.KEYWORD_GROUPS[0].id) ||
+      'continueKeywords';
+    let keywordFilterQuery = '';
 
     let preferredTabId = null;
     let isStandaloneWindow = false;
@@ -169,6 +173,8 @@
       setVal('customContinueKeywords', (s.customContinueKeywords || []).join('\n'));
 
       renderModelChips(s, currentTabState);
+      renderThinkingLevelChips(s);
+      renderKeywordManager(s);
 
       const btnToggleNotif = byId('btnToggleNotif');
       if (btnToggleNotif) {
@@ -256,7 +262,7 @@
       // Strictly use curated preset models (no scraped/garbled DOM labels)
       const presets = Array.isArray(D.MODEL_PRESETS)
         ? D.MODEL_PRESETS
-        : ['Pro', 'Thinking', 'Fast', '3 Pro', '2.5 Pro', '2.5 Flash'];
+        : ['4 Hydrogen', '4 Neon', '4 Argon', '4 Carbon', '4 Oxygen', '3.5 Flash-Lite'];
       for (const name of presets) {
         if (typeof name !== 'string' || !name.trim()) continue;
         const clean = name.trim();
@@ -273,6 +279,320 @@
           );
         });
         wrap.appendChild(chip);
+      }
+    }
+
+    function renderThinkingLevelChips(settings) {
+      const wrap = byId('thinkingLevelChips');
+      if (!wrap || !d || typeof d.createElement !== 'function') return;
+      wrap.textContent = '';
+      const s = settings || currentSettings || D.DEFAULT_SETTINGS;
+      const pref = (s.preferredThinkingLevel || '').trim().toLowerCase();
+      const presets = Array.isArray(D.THINKING_LEVEL_PRESETS)
+        ? D.THINKING_LEVEL_PRESETS
+        : ['Low', 'Medium', 'High', 'XHigh'];
+
+      const anyChip = d.createElement('button');
+      anyChip.type = 'button';
+      anyChip.className = !pref ? 'thinking-chip active' : 'thinking-chip';
+      anyChip.textContent = tr('thinkingLevelAuto');
+      anyChip.addEventListener('click', () => {
+        saveSettings(
+          Object.assign({}, readSettingsFromForm(), { preferredThinkingLevel: '' }),
+          tr('toastThinkingLevelAuto')
+        );
+      });
+      wrap.appendChild(anyChip);
+
+      for (const lvl of presets) {
+        if (typeof lvl !== 'string' || !lvl.trim()) continue;
+        const clean = lvl.trim();
+        const chip = d.createElement('button');
+        chip.type = 'button';
+        chip.className = pref && clean.toLowerCase() === pref ? 'thinking-chip active' : 'thinking-chip';
+        chip.textContent = clean;
+        chip.addEventListener('click', () => {
+          saveSettings(
+            Object.assign({}, readSettingsFromForm(), { preferredThinkingLevel: clean }),
+            tr('toastThinkingLevelSet', { level: clean })
+          );
+        });
+        wrap.appendChild(chip);
+      }
+    }
+
+    function getActiveKeywordGroup() {
+      const groups = Array.isArray(D.KEYWORD_GROUPS) ? D.KEYWORD_GROUPS : [];
+      return groups.find((g) => g.id === activeKeywordGroupId) || groups[0] || null;
+    }
+
+    function removeTokenForGroupKeyword(list, groupId, keyword) {
+      const targetNorm = D.normalizeText(keyword);
+      const prefix = `${String(groupId || '').toLowerCase()}::`;
+      return (Array.isArray(list) ? list : []).filter((entry) => {
+        const norm = D.normalizeText(entry);
+        if (!norm) return false;
+        if (norm === targetNorm) return false;
+        if (norm === `${prefix}${targetNorm}`) return false;
+        return true;
+      });
+    }
+
+    function toggleDefaultKeyword(groupId, keyword) {
+      const s = readSettingsFromForm();
+      const disabled = Array.isArray(s.disabledDefaultKeywords) ? s.disabledDefaultKeywords.slice() : [];
+      const wasDisabled =
+        typeof D.isKeywordExcluded === 'function'
+          ? D.isKeywordExcluded(keyword, disabled, groupId)
+          : false;
+      let nextDisabled;
+      if (wasDisabled) {
+        nextDisabled = removeTokenForGroupKeyword(disabled, groupId, keyword);
+      } else {
+        const tok =
+          typeof D.makeScopedKeywordToken === 'function'
+            ? D.makeScopedKeywordToken(groupId, keyword)
+            : `${groupId}::${keyword}`;
+        nextDisabled = disabled.concat([tok]);
+      }
+      saveSettings(
+        Object.assign({}, s, { disabledDefaultKeywords: nextDisabled }),
+        tr(wasDisabled ? 'toastKeywordEnabled' : 'toastKeywordDisabled', { kw: keyword })
+      );
+    }
+
+    function deleteDefaultKeyword(groupId, keyword) {
+      const s = readSettingsFromForm();
+      const nextDisabled = removeTokenForGroupKeyword(s.disabledDefaultKeywords, groupId, keyword);
+      const deleted = Array.isArray(s.deletedDefaultKeywords) ? s.deletedDefaultKeywords.slice() : [];
+      const tok =
+        typeof D.makeScopedKeywordToken === 'function'
+          ? D.makeScopedKeywordToken(groupId, keyword)
+          : `${groupId}::${keyword}`;
+      const nextDeleted = removeTokenForGroupKeyword(deleted, groupId, keyword).concat([tok]);
+      saveSettings(
+        Object.assign({}, s, {
+          disabledDefaultKeywords: nextDisabled,
+          deletedDefaultKeywords: nextDeleted
+        }),
+        tr('toastKeywordDeleted', { kw: keyword })
+      );
+    }
+
+    function deleteCustomKeyword(group, keyword) {
+      if (!group || !group.customKey) return;
+      const s = readSettingsFromForm();
+      const targetNorm = D.normalizeText(keyword);
+      const cur = Array.isArray(s[group.customKey]) ? s[group.customKey] : [];
+      const nextList = cur.filter((k) => D.normalizeText(k) !== targetNorm);
+      saveSettings(
+        Object.assign({}, s, { [group.customKey]: nextList }),
+        tr('toastKeywordDeleted', { kw: keyword })
+      );
+    }
+
+    function addKeywordToActiveGroup(rawVal) {
+      const group = getActiveKeywordGroup();
+      if (!group) return;
+      const parsed = D.parseKeywordInput(String(rawVal || ''));
+      if (parsed.length === 0) return;
+
+      const s = readSettingsFromForm();
+      const baseDefaults = Array.isArray(D.DEFAULT_SETTINGS[group.id]) ? D.DEFAULT_SETTINGS[group.id] : [];
+      const baseNormSet = new Set(baseDefaults.map((k) => D.normalizeText(k)));
+      let nextDisabled = Array.isArray(s.disabledDefaultKeywords) ? s.disabledDefaultKeywords.slice() : [];
+      let nextDeleted = Array.isArray(s.deletedDefaultKeywords) ? s.deletedDefaultKeywords.slice() : [];
+      const curCustom = Array.isArray(s[group.customKey]) ? s[group.customKey].slice() : [];
+      const curCustomNorm = new Set(curCustom.map((k) => D.normalizeText(k)));
+
+      let addedWord = '';
+      let restoredWord = '';
+      for (const kw of parsed) {
+        const norm = D.normalizeText(kw);
+        if (!norm) continue;
+        if (baseNormSet.has(norm)) {
+          const isDis = typeof D.isKeywordExcluded === 'function' && D.isKeywordExcluded(kw, nextDisabled, group.id);
+          const isDel = typeof D.isKeywordExcluded === 'function' && D.isKeywordExcluded(kw, nextDeleted, group.id);
+          if (isDis || isDel) {
+            nextDisabled = removeTokenForGroupKeyword(nextDisabled, group.id, kw);
+            nextDeleted = removeTokenForGroupKeyword(nextDeleted, group.id, kw);
+            restoredWord = kw;
+          }
+          continue;
+        }
+        if (!curCustomNorm.has(norm)) {
+          curCustomNorm.add(norm);
+          curCustom.push(kw);
+          addedWord = kw;
+        }
+      }
+
+      const addInput = byId('keywordAddInput');
+      if (addInput) addInput.value = '';
+
+      if (!addedWord && !restoredWord) {
+        showToast(tr('toastKeywordDuplicate', { kw: parsed[0] }), true);
+        return;
+      }
+
+      saveSettings(
+        Object.assign({}, s, {
+          disabledDefaultKeywords: nextDisabled,
+          deletedDefaultKeywords: nextDeleted,
+          [group.customKey]: curCustom
+        }),
+        addedWord
+          ? tr('toastKeywordAdded', { kw: addedWord })
+          : tr('toastKeywordEnabled', { kw: restoredWord })
+      );
+    }
+
+    function restoreDefaultsForActiveGroup() {
+      const group = getActiveKeywordGroup();
+      if (!group) return;
+      const s = readSettingsFromForm();
+      const baseDefaults = Array.isArray(D.DEFAULT_SETTINGS[group.id]) ? D.DEFAULT_SETTINGS[group.id] : [];
+      let nextDisabled = Array.isArray(s.disabledDefaultKeywords) ? s.disabledDefaultKeywords.slice() : [];
+      let nextDeleted = Array.isArray(s.deletedDefaultKeywords) ? s.deletedDefaultKeywords.slice() : [];
+      for (const kw of baseDefaults) {
+        nextDisabled = removeTokenForGroupKeyword(nextDisabled, group.id, kw);
+        nextDeleted = removeTokenForGroupKeyword(nextDeleted, group.id, kw);
+      }
+      const prefix = `${group.id.toLowerCase()}::`;
+      nextDisabled = nextDisabled.filter((entry) => !D.normalizeText(entry).startsWith(prefix));
+      nextDeleted = nextDeleted.filter((entry) => !D.normalizeText(entry).startsWith(prefix));
+      saveSettings(
+        Object.assign({}, s, {
+          disabledDefaultKeywords: nextDisabled,
+          deletedDefaultKeywords: nextDeleted
+        }),
+        tr('toastKeywordsRestored')
+      );
+    }
+
+    function renderKeywordManager(settings) {
+      const tabsEl = byId('keywordGroupTabs');
+      const listEl = byId('keywordChipList');
+      if (!tabsEl || !listEl || !d || typeof d.createElement !== 'function') return;
+
+      const s = settings || currentSettings || D.DEFAULT_SETTINGS;
+      const groups = Array.isArray(D.KEYWORD_GROUPS) ? D.KEYWORD_GROUPS : [];
+      const activeGroup = getActiveKeywordGroup();
+      if (!activeGroup) return;
+
+      tabsEl.textContent = '';
+      for (const g of groups) {
+        const tab = d.createElement('button');
+        tab.type = 'button';
+        tab.className = g.id === activeGroup.id ? 'kw-tab active' : 'kw-tab';
+        tab.textContent = tr(g.labelKey);
+        tab.addEventListener('click', () => {
+          activeKeywordGroupId = g.id;
+          renderKeywordManager(currentSettings);
+        });
+        tabsEl.appendChild(tab);
+      }
+
+      const descEl = byId('keywordGroupDesc');
+      if (descEl) {
+        descEl.textContent = tr(activeGroup.descKey);
+      }
+
+      const addInput = byId('keywordAddInput');
+      if (addInput && typeof addInput.setAttribute === 'function') {
+        addInput.setAttribute('placeholder', tr(activeGroup.placeholderKey || 'kwAddPlaceholder'));
+      }
+
+      const baseDefaults = Array.isArray(D.DEFAULT_SETTINGS[activeGroup.id])
+        ? D.DEFAULT_SETTINGS[activeGroup.id]
+        : [];
+      const customList = Array.isArray(s[activeGroup.customKey]) ? s[activeGroup.customKey] : [];
+      const disabledSet =
+        typeof D.buildKeywordExclusionSet === 'function'
+          ? D.buildKeywordExclusionSet(s.disabledDefaultKeywords, activeGroup.id)
+          : new Set();
+      const deletedSet =
+        typeof D.buildKeywordExclusionSet === 'function'
+          ? D.buildKeywordExclusionSet(s.deletedDefaultKeywords, activeGroup.id)
+          : new Set();
+
+      let activeCount = 0;
+      let disabledCount = 0;
+      let deletedCount = 0;
+      const visibleDefaults = [];
+      for (const kw of baseDefaults) {
+        const norm = D.normalizeText(kw);
+        if (deletedSet.has(norm)) {
+          deletedCount += 1;
+          continue;
+        }
+        const isDisabled = disabledSet.has(norm);
+        if (isDisabled) disabledCount += 1;
+        else activeCount += 1;
+        visibleDefaults.push({ kw, isDisabled });
+      }
+
+      const summaryEl = byId('keywordCountSummary');
+      if (summaryEl) {
+        summaryEl.textContent = tr('kwCountSummary', {
+          active: activeCount + customList.length,
+          disabled: disabledCount,
+          deleted: deletedCount,
+          custom: customList.length
+        });
+      }
+
+      const q = D.normalizeText(keywordFilterQuery);
+      listEl.textContent = '';
+      let renderedCount = 0;
+
+      for (const kw of customList) {
+        if (q && !D.normalizeText(kw).includes(q)) continue;
+        renderedCount += 1;
+        const chip = d.createElement('span');
+        chip.className = 'kw-chip custom';
+        const txt = d.createElement('span');
+        txt.textContent = kw;
+        const del = d.createElement('button');
+        del.type = 'button';
+        del.className = 'kw-chip-del';
+        del.textContent = '×';
+        del.title = tr('kwChipDeleteTip');
+        del.addEventListener('click', () => deleteCustomKeyword(activeGroup, kw));
+        chip.appendChild(txt);
+        chip.appendChild(del);
+        listEl.appendChild(chip);
+      }
+
+      for (const item of visibleDefaults) {
+        if (q && !D.normalizeText(item.kw).includes(q)) continue;
+        renderedCount += 1;
+        const chip = d.createElement('span');
+        chip.className = item.isDisabled ? 'kw-chip disabled' : 'kw-chip';
+        const toggleBtn = d.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'kw-chip-toggle';
+        toggleBtn.textContent = item.kw;
+        toggleBtn.title = item.isDisabled ? tr('kwChipEnableTip') : tr('kwChipDisableTip');
+        toggleBtn.addEventListener('click', () => toggleDefaultKeyword(activeGroup.id, item.kw));
+
+        const delBtn = d.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'kw-chip-del';
+        delBtn.textContent = '×';
+        delBtn.title = tr('kwChipDeleteTip');
+        delBtn.addEventListener('click', () => deleteDefaultKeyword(activeGroup.id, item.kw));
+
+        chip.appendChild(toggleBtn);
+        chip.appendChild(delBtn);
+        listEl.appendChild(chip);
+      }
+
+      if (renderedCount === 0) {
+        const empty = d.createElement('span');
+        empty.className = 'kw-empty';
+        empty.textContent = tr('kwEmptyList');
+        listEl.appendChild(empty);
       }
     }
 
@@ -436,8 +756,12 @@
             'stopOnModelUnavailable',
             D.DEFAULT_SETTINGS.stopOnModelUnavailable
           ),
-          customAlwaysAllowKeywords: D.parseKeywordInput(getStr('customAlwaysAllowKeywords')),
-          customContinueKeywords: D.parseKeywordInput(getStr('customContinueKeywords'))
+          customAlwaysAllowKeywords: byId('customAlwaysAllowKeywords')
+            ? D.parseKeywordInput(getStr('customAlwaysAllowKeywords'))
+            : currentSettings.customAlwaysAllowKeywords,
+          customContinueKeywords: byId('customContinueKeywords')
+            ? D.parseKeywordInput(getStr('customContinueKeywords'))
+            : currentSettings.customContinueKeywords
         })
       );
     }
@@ -740,6 +1064,37 @@
             scheduleAutoSave();
           });
         }
+      }
+
+      const kwFilterInput = byId('keywordFilterInput');
+      if (kwFilterInput) {
+        kwFilterInput.addEventListener('input', () => {
+          keywordFilterQuery = String(kwFilterInput.value || '');
+          renderKeywordManager(currentSettings);
+        });
+      }
+
+      const kwAddInput = byId('keywordAddInput');
+      const btnAddKeyword = byId('btnAddKeyword');
+      if (btnAddKeyword) {
+        btnAddKeyword.addEventListener('click', () => {
+          addKeywordToActiveGroup(kwAddInput ? kwAddInput.value : '');
+        });
+      }
+      if (kwAddInput) {
+        kwAddInput.addEventListener('keydown', (ev) => {
+          if (ev && ev.key === 'Enter') {
+            if (typeof ev.preventDefault === 'function') ev.preventDefault();
+            addKeywordToActiveGroup(kwAddInput.value);
+          }
+        });
+      }
+
+      const btnRestoreGroupKeywords = byId('btnRestoreGroupKeywords');
+      if (btnRestoreGroupKeywords) {
+        btnRestoreGroupKeywords.addEventListener('click', () => {
+          restoreDefaultsForActiveGroup();
+        });
       }
 
       const btnSwitchModelNow = byId('btnSwitchModelNow');

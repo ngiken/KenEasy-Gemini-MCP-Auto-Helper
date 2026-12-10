@@ -2136,12 +2136,20 @@
   ]);
 
   const KNOWN_MODEL_NAME_HINTS = [
+    'hydrogen',
+    'neon',
+    'argon',
+    'carbon',
+    'oxygen',
+    'flash-lite',
     'pro',
     'fast',
     'thinking',
     'flash',
     'ultra',
     'deep research',
+    '4.0',
+    '3.5',
     '2.5',
     '2.0',
     '3.0',
@@ -3350,7 +3358,8 @@
     const roots = Array.isArray(searchRoots) ? searchRoots : collectSearchRoots(doc.body || doc, []);
     const btns = queryAllFromRoots(roots, 'button, [role="button"]', []);
     const transientKws = (settings && settings.transientErrorKeywords) || D.DEFAULT_SETTINGS.transientErrorKeywords || [];
-    const quotaKws = (settings && settings.quotaErrorKeywords) || D.DEFAULT_SETTINGS.quotaErrorKeywords || [];
+    const quotaKws = ((settings && settings.quotaErrorKeywords) || D.DEFAULT_SETTINGS.quotaErrorKeywords || [])
+      .concat((settings && settings.customQuotaErrorKeywords) || []);
 
     for (let i = btns.length - 1; i >= 0; i--) {
       const btn = btns[i];
@@ -5560,10 +5569,11 @@
           }
 
           // Score every candidate option in the open menu / bottom-sheet
+          const targetThinkingLevel = D.sanitizeModelName(this.settings.preferredThinkingLevel, '');
           let bestOpt = null;
           let bestScore = 0;
           for (const opt of openMenu.options) {
-            const score = D.scoreModelMatch(opt.title, opt.fullText, mg.targetModel);
+            const score = D.scoreModelMatch(opt.title, opt.fullText, mg.targetModel, targetThinkingLevel);
             if (score >= 60 && score > bestScore) {
               bestScore = score;
               bestOpt = opt;
@@ -5599,6 +5609,26 @@
             try {
               bestOpt.el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
             } catch (_) {}
+          }
+
+          // Also select matching thinking-level chip/option inside open menu if user locked a preferredThinkingLevel
+          if (targetThinkingLevel && typeof D.scoreThinkingLevelMatch === 'function' && openMenu.container) {
+            let bestLevelOpt = null;
+            let bestLevelScore = 0;
+            for (const opt of openMenu.options) {
+              if (!opt || opt.el === bestOpt.el || opt.disabled) continue;
+              const lvlScore = D.scoreThinkingLevelMatch(opt.title, opt.fullText, targetThinkingLevel);
+              if (lvlScore >= 65 && lvlScore > bestLevelScore) {
+                bestLevelScore = lvlScore;
+                bestLevelOpt = opt;
+              }
+            }
+            if (bestLevelOpt && !bestLevelOpt.selected && !isOptionSelected(bestLevelOpt.el, this.win, this.doc)) {
+              this.clickFn(bestLevelOpt.el, this.win, 1, this.randomFn);
+              if (isBackgroundOrUnfocused(this.doc, this.win) && bestLevelOpt.el.isConnected !== false) {
+                this.triggerMainWorldClick(bestLevelOpt.el, 1, 'thinking_level', bestLevelOpt.title);
+              }
+            }
           }
 
           this.clickFn(bestOpt.el, this.win, 1, this.randomFn);
@@ -5780,7 +5810,21 @@
       }
 
       // Trigger clearly shows a model name that matches preferredModel
-      if (!switcher.isGeneric && switcher.label && D.isModelNameMatch(switcher.label, targetModel)) {
+      const targetThinkingLevel = D.sanitizeModelName(this.settings.preferredThinkingLevel, '');
+      const hasThinkingLevelMismatch = Boolean(
+        targetThinkingLevel &&
+          switcher.label &&
+          typeof D.scoreThinkingLevelMatch === 'function' &&
+          Array.isArray(D.THINKING_LEVEL_PRESETS) &&
+          D.THINKING_LEVEL_PRESETS.some((lvl) => D.isThinkingLevelMatch(switcher.label, lvl)) &&
+          !D.isThinkingLevelMatch(switcher.label, targetThinkingLevel)
+      );
+      if (
+        !switcher.isGeneric &&
+        switcher.label &&
+        D.isModelNameMatch(switcher.label, targetModel) &&
+        !hasThinkingLevelMismatch
+      ) {
         this.detectedModel = switcher.label;
         this.modelMismatchActive = false;
         this.modelSwitchFailures = 0;
@@ -6051,6 +6095,10 @@
     detectQuotaOrError(turns, searchRoots) {
       if (!this.settings.stopOnQuotaOrError) return null;
 
+      const effectiveQuotaKws = (this.settings.quotaErrorKeywords || []).concat(
+        this.settings.customQuotaErrorKeywords || []
+      );
+
       // 1. Check visible alert/toast banners
       const roots = Array.isArray(searchRoots)
         ? searchRoots
@@ -6062,7 +6110,7 @@
         if (typeof D.isTurnToolLimitContinuePrompt === 'function' && D.isTurnToolLimitContinuePrompt(txt)) {
           continue;
         }
-        const hit = D.containsKeyword(txt, this.settings.quotaErrorKeywords);
+        const hit = D.containsKeyword(txt, effectiveQuotaKws);
         if (hit) return hit;
       }
 
@@ -6072,7 +6120,7 @@
         if (typeof D.isTurnToolLimitContinuePrompt === 'function' && D.isTurnToolLimitContinuePrompt(latestText)) {
           return null;
         }
-        const hit = D.containsKeyword(latestText, this.settings.quotaErrorKeywords);
+        const hit = D.containsKeyword(latestText, effectiveQuotaKws);
         if (hit) return hit;
       }
       return null;
@@ -6094,10 +6142,11 @@
         (this.settings && this.settings.transientErrorKeywords) ||
         D.DEFAULT_SETTINGS.transientErrorKeywords ||
         [];
-      const quotaKws =
+      const quotaKws = (
         (this.settings && this.settings.quotaErrorKeywords) ||
         D.DEFAULT_SETTINGS.quotaErrorKeywords ||
-        [];
+        []
+      ).concat((this.settings && this.settings.customQuotaErrorKeywords) || []);
 
       // Pass 1: Explicit error containers / alerts / snackbars / MCP tool error cards
       const errNodes = queryAllFromRoots(roots, TRANSIENT_ERROR_CONTAINER_COMBINED, []);
@@ -6951,7 +7000,13 @@
         typeof D.isTurnToolLimitContinuePrompt === 'function'
           ? D.isTurnToolLimitContinuePrompt(tail)
           : null;
-      const truncCue = D.containsKeyword(tail, this.settings.truncationCueKeywords) || turnToolLimitCue;
+      const effectiveTruncKws = (this.settings.truncationCueKeywords || []).concat(
+        this.settings.customTruncationCueKeywords || []
+      );
+      const effectiveCompletionKws = (this.settings.completionCueKeywords || []).concat(
+        this.settings.customCompletionCueKeywords || []
+      );
+      const truncCue = D.containsKeyword(tail, effectiveTruncKws) || turnToolLimitCue;
       const politeClosing = !truncCue && Boolean(D.containsKeyword(tail, POLITE_CLOSING_EXCLUSION_CUES));
       if (politeClosing) {
         this.missingChipContinue = null;
@@ -6965,7 +7020,7 @@
 
       // Layer F: Completion cue guard
       if (this.settings.stopOnCompletionCues) {
-        const doneCue = D.containsKeyword(tail, this.settings.completionCueKeywords);
+        const doneCue = D.containsKeyword(tail, effectiveCompletionKws);
         const hasStrongOverride = Boolean(
           truncCue ||
             D.containsKeyword(tail, [
@@ -7519,8 +7574,14 @@
         const latestText = getLatestResponseText(turns);
         if (latestText) {
           const tail = latestText.slice(-500);
-          const doneCue = D.containsKeyword(tail, this.settings.completionCueKeywords);
-          const truncCue = D.containsKeyword(tail, this.settings.truncationCueKeywords);
+          const doneCue = D.containsKeyword(
+            tail,
+            (this.settings.completionCueKeywords || []).concat(this.settings.customCompletionCueKeywords || [])
+          );
+          const truncCue = D.containsKeyword(
+            tail,
+            (this.settings.truncationCueKeywords || []).concat(this.settings.customTruncationCueKeywords || [])
+          );
           const isExplicitTruncBtn = EXPLICIT_TRUNCATION_CONTINUE_SET.has(
             D.stripEdgePunctuation(contHit.item.label)
           );
@@ -8000,6 +8061,15 @@
           }
           engine.emitState();
           if (clean && engine.settings.modelLockEnabled && canRunScanInCurrentVisibility()) {
+            scheduleScan(200);
+          }
+        },
+        onSetPreferredThinkingLevel: (levelName) => {
+          if (!isContextAlive()) return;
+          const clean = D.sanitizeModelName(levelName, '');
+          engine.updateSettings({ preferredThinkingLevel: clean }, true);
+          engine.emitState();
+          if (engine.settings.modelLockEnabled && engine.settings.preferredModel && canRunScanInCurrentVisibility()) {
             scheduleScan(200);
           }
         },
