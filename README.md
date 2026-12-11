@@ -16,7 +16,7 @@
   </p>
 
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-v3.0.0-16a34a?logo=googlechrome&logoColor=white">
+    <img alt="Version" src="https://img.shields.io/badge/version-v3.1.0-16a34a?logo=googlechrome&logoColor=white">
     <img alt="Chrome Web Store" src="https://img.shields.io/badge/Chrome_Web_Store-Pending_Review-4285F4?logo=googlechrome&logoColor=white">
     <img alt="Manifest" src="https://img.shields.io/badge/manifest-v3-00aeec">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-27c499">
@@ -25,9 +25,9 @@
 
 > [!NOTE]
 > ### ✅ Stable Release (v3.0.0)
-> **KenEasy Gemini MCP Auto Helper v3.0.0** is now officially released!
-> Delivers **true background execution (`MAIN`-world prompt fill & send + completed tool/thinking unblock)**, **smart all-type transient error auto-recovery (auto-clicks right-side/inline reload `↻` or dismisses & continues, plus opt-in `>10` consecutive error Auto-Branch)**, **cancel-generation confirmation dialog auto-confirm during stall recovery (Fixes #1)**, **missing bottom-right recommended chip & per-turn tool-limit auto-continue** (automatically sends `"继续"` when Gemini forgets the follow-up chip or outputs `"本轮工具调用次数已达上限，请直接回复 「继续」"` across languages, with polite-closing & draft guards), **default-on Preset Model Lock with automatic memory of your manually selected model** (`Pro`, `Thinking`, `Fast`, `3 Pro`, `2.5 Pro`, `2.5 Flash` — zero fragile DOM scraping), and a **simplified Floating HUD with a one-click `⚙ Settings` button** that opens the top-right extension popup directly (plus collapsible Advanced Settings in Popup), verified by **155/155** passing automated &amp; E2E tests.
-> - Customize your preset default model, reconnect prompt, or keywords anytime in the HUD or popup settings, or report Gemini UI updates on [GitHub Issues](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/issues).
+> **KenEasy Gemini MCP Auto Helper v3.1.0** is now officially released!
+> Delivers a **wide 2-column Notion-style dashboard UI (`600px` clean popup / `640px` standalone window)**, **Gemini 4 series + Thinking Level lock (`Auto`, `4 Hydrogen`, `4 Neon`, `4 Carbon`, `4 Argon` + `Low / Medium / High / XHigh` with automatic memory of your manually selected model)**, an interactive **5-group Visual Keyword Manager (inspect, search, mute/unmute, delete, add custom, or one-click restore built-in defaults)**, **true background execution (`MAIN`-world prompt fill & send + completed tool/thinking unblock)**, **smart all-type transient error auto-recovery (auto-clicks right-side/inline reload `↻` or dismisses & continues, plus opt-in `>10` consecutive error Auto-Branch)**, **cancel-generation confirmation dialog auto-confirm during stall recovery (Fixes #1)**, **missing bottom-right recommended chip & per-turn tool-limit auto-continue** (automatically sends `"继续"` across languages, with polite-closing & draft guards), and a **simplified Floating HUD with a one-click `⚙ Settings` button**, verified by **157/157** passing automated &amp; E2E tests.
+> - Customize your Gemini 4 default model, thinking level, reconnect prompt, or per-group keywords anytime in the HUD or wide dashboard popup, or report Gemini UI updates on [GitHub Issues](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/issues).
 > - Star 🌟 and PR contributions are warmly welcomed!
 
 ---
@@ -44,8 +44,8 @@ The extension has been submitted for Chrome Web Store security review. Once appr
 
 Click either link below to **immediately download the `.zip` package with one click**:
 
-- 📦 **[Direct Download: Manual Install Bundle (`KenEasy-Gemini-MCP-Auto-Helper-v3.0.0-manual-install.zip`)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v3.0.0/KenEasy-Gemini-MCP-Auto-Helper-v3.0.0-manual-install.zip)** (Recommended — extracts to `KenEasy-Gemini-MCP-Auto-Helper/` folder with docs)
-- 🏪 **[Direct Download: Clean Extension Zip (`KenEasy-Gemini-MCP-Auto-Helper-v3.0.0-store.zip`)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v3.0.0/KenEasy-Gemini-MCP-Auto-Helper-v3.0.0-store.zip)** (Clean root containing `manifest.json`)
+- 📦 **[Direct Download: Manual Install Bundle (`KenEasy-Gemini-MCP-Auto-Helper-v3.1.0-manual-install.zip`)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v3.1.0/KenEasy-Gemini-MCP-Auto-Helper-v3.1.0-manual-install.zip)** (Recommended — extracts to `KenEasy-Gemini-MCP-Auto-Helper/` folder with docs)
+- 🏪 **[Direct Download: Clean Extension Zip (`KenEasy-Gemini-MCP-Auto-Helper-v3.1.0-store.zip`)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v3.1.0/KenEasy-Gemini-MCP-Auto-Helper-v3.1.0-store.zip)** (Clean root containing `manifest.json`)
 
 Installation steps:
 1. Click a link above to download the `.zip` file and extract it to a local folder (e.g. `E:\code\KenEasy-Gemini-MCP-Auto-Helper`).
@@ -61,20 +61,25 @@ Installation steps:
 
 ## 🎬 Core Features Walkthrough & Demos (Latest Highlights)
 
-### 0. Default Model Lock & Responsive Auto-Switch Guard (v2.2 🆕)
-> Set your preferred working model once (e.g., `Pro`, `Thinking`, `Fast`, `2.5 Pro`, or any custom model name) — the extension continuously verifies Gemini's active model across **desktop wide screens, split-screen windows, narrow/mobile bottom sheets, high zoom levels, and minimized/background tabs**.
+### 0. Gemini 4 Series + Thinking Level Lock & Responsive Auto-Switch Guard (v3.0 🆕)
+> Set your preferred **Gemini 4** working model (`Auto`, `4 Hydrogen`, `4 Neon`, `4 Carbon`, `4 Argon`, or any custom model name) and optional **Thinking Level** (`Any / Low / Medium / High / XHigh`) once — the extension continuously verifies Gemini's active model across **desktop wide screens, split-screen windows, narrow/mobile bottom sheets, high zoom levels, and minimized/background tabs**.
 >
-> - **Automatic Drift Recovery**: Automatically selects your default model on fresh `/app` chats, before clicking **Continue**, and before **Stall Auto-Recovery** sends its reconnect prompt — without ever interrupting active streaming or MCP tool calls.
-> - **Cross-Language & Anti-Collision Matching**: Understands localized labels (`Fast` / `快速` / `高速`, `Thinking` / `思考` / `思考モード`, `Gemini 2.5 Pro` ↔ `2.5 Pro`), ignores upsell banners (`Upgrade to Google AI Pro`), and prevents cross-tier collisions (target `Pro` never clicks `Thinking with 3 Pro`).
+> - **Automatic Drift Recovery & Auto-Record**: Automatically records trusted picks you make in Gemini's native model menu and switches back on fresh `/app` chats, before clicking **Continue**, and before **Stall Auto-Recovery** sends its reconnect prompt — without ever interrupting active streaming or MCP tool calls.
+> - **Isolated Gemini 4 Alias Groups & Thinking Level Matching**: Each Gemini 4 element model sits in its own alias group so `4 Carbon` never mis-matches `4 Neon` and `4 Hydrogen` never mis-matches `4 Oxygen` (while keeping `Pro / Thinking / Fast` compatibility); when a Thinking Level is set, picker scoring prioritizes matching level options (`Low / Medium / High / XHigh`) and selects dedicated thinking-level controls automatically.
 > - **Hard Error Stop When Unavailable**: If the preferred model is disabled/quota-locked, missing from the picker, rejected by an error banner, or repeatedly reverted by Gemini beyond your retry cap (default 3), automation halts cleanly (`model_unavailable`), shows a red `ERR` badge on the extension icon, and sends a localized OS desktop notification so you never waste turns on the wrong model.
-> - **One-Click Controls Everywhere**: Pick directly from built-in presets (`Pro`, `Thinking`, `Fast`, `3 Pro`, `2.5 Pro`, `2.5 Flash`) or enter a custom model in the collapsible **HUD Model Panel** or **Extension Popup**, with independent per-chat on/off overrides and anti-garbled icon-glyph sanitization.
+> - **One-Click Controls Everywhere**: Pick directly from built-in Gemini 4 presets and Thinking Level chips in both the collapsible **HUD Model Panel** and the **Wide 2-Column Extension Popup**, with independent per-chat on/off overrides and anti-garbled icon-glyph sanitization.
 
-### 1. Notion-Style UI Refactor & Per-Chat Independent Controls / Isolated Emergency Stop
-> Both the Floating HUD and Extension Popup have been completely redesigned around Notion's calm, flat aesthetic: **Paper Light (`#FFFFFF / #F7F6F3`, `#37352F` ink)** and **Charcoal Dark (`#191919 / #202020`, `#E6E6E4` text)** palettes, 1px hairline borders, subtle hover fills, and low-saturation semantic tones with zero neon glows.
+### 1. Wide 2-Column Notion-Style Dashboard UI, Visual Keyword Manager & Per-Chat Controls
+> Both the Floating HUD and Extension Popup embrace Notion's calm, flat aesthetic (**Paper Light `#FFFFFF / #F7F6F3`** and **Charcoal Dark `#191919 / #202020`**). The Popup & standalone settings window (`740 × 700`) now use a spacious **680px wide 2-column dashboard** (`max-width: 780px` centered, gracefully collapsing to 1 column under `620px`) with enlarged typography (`13px`), `15px` checkboxes, `30px` click targets, and a streamlined top bar merging language, theme, and master switch.
 
 <div align="center">
-  <img src="assets/notion-ui-preview.png" alt="Notion-Style Light and Dark Popup and Floating HUD Preview" width="100%">
+  <img src="assets/notion-ui-preview.png" alt="Notion-Style Light and Dark Wide 2-Column Popup and Floating HUD Preview" width="100%">
 </div>
+
+#### 🏷️ Visual Keyword Detection Manager (Inspect · Mute · Delete · Restore)
+No more hidden black-box keyword lists — the right column of the dashboard provides an interactive **5-group Keyword Manager**:
+- **5 Clear Purpose Groups**: **Continue** (bottom-right follow-up chips), **Always Allow** (MCP approval modals), **Completion** (pause auto-continue on done cues), **Truncation** (force continue on cutoffs/tool limits), and **Quota / Stop** (immediate hard safety breaker), each with a plain-language explanation and live **`Active · Off · Deleted · Custom`** counters.
+- **Full Granular Control**: Search/filter keywords in real time, **click any built-in default chip to mute/unmute** it (stays visible with dashed strikethrough so you can re-enable anytime), **click `×` to delete** built-in or custom keywords, press **Enter** to add custom phrases to any of the 5 groups, or click **Restore Defaults** to recover a group's built-in dictionary in one click.
 
 #### 🎛️ How to Use Per-Chat Controls & Isolated Emergency Stop
 Every Gemini conversation (automatically keyed by URL: `/app/<id>`, `/u/<n>/app/<id>`, `/gem/<gemId>/<chatId>`) can be configured independently without affecting global defaults or other open tabs:
@@ -127,8 +132,8 @@ Every Gemini conversation (automatically keyed by URL: `/app/<id>`, `/u/<n>/app/
 
 | Category | Feature | Technical Breakdown |
 | :--- | :--- | :--- |
-| **Default Model Lock** 🆕 | Auto-Switch & Hard Error Stop | Locks your preferred working model globally or per chat across `<header>`, composer bar, Shadow DOM, narrow mobile bottom sheets, high zoom (`visualViewport`), and background/minimized tabs; halts with red `ERR` badge & OS alert if unavailable or repeatedly reverted. |
-| **Notion-Style UI** | Paper Light & Charcoal Dark | Flat Notion-inspired aesthetic across HUD & Popup with 1px hairline borders, subtle hover states, active drawer highlights, Clear/Refresh toolbars, responsive compact `@media` rules, and strict zero-`innerHTML` Trusted Types CSP compliance. |
+| **Gemini 4 & Thinking Lock** 🆕 | Element Models + Thinking Level | Locks Gemini 4 presets (`Auto`, `4 Hydrogen`, `4 Neon`, `4 Carbon`, `4 Argon`, each in isolated alias groups) and optional Thinking Level (`Low / Medium / High / XHigh`) globally or per chat across `<header>`, composer bar, Shadow DOM, mobile bottom sheets, high zoom, and background tabs; halts with red `ERR` badge & OS alert if unavailable. |
+| **Wide 2-Column Notion UI** 🆕 | 680px / 740px Dashboard | Flat Paper Light & Charcoal Dark dashboard with wide 2-column layout (responsive single-column fallback under `620px`), consolidated top bar, enlarged `13px` typography, `15px` checkboxes, `30px` buttons, and strict zero-`innerHTML` Trusted Types CSP compliance. |
 | **Per-Chat Controls** | Scoped Overrides & Migration | Independently toggle 7 core switches (including Model Lock) per conversation via the HUD (`This chat / Global` bar) or Popup (`This Conversation` card), with blue override markers, one-click `Reset`, and `/app` → `/app/<id>` migration. |
 | **Isolated E-Stop** 🆕 | Single-Chat vs. All-Chats | **E-Stop** / **Stop this chat** halts only the current conversation and persists across navigation while other chats keep running; **Stop All Chats** broadcasts emergency stop to all Gemini tabs on demand. |
 | **Background Engine** 🆕 | MAIN-World Escalation & Keepalive | Combines ~19.5s MV3 SW keepalive, 4-min Port rotation, unthrottled SW ticks, `1200ms` minimize follow-up wakeups, per-chat `autoDiscardable: false` isolation, and `MAIN`-world Shadow DOM / chip click escalation. |
@@ -140,7 +145,7 @@ Every Gemini conversation (automatically keyed by URL: `/app/<id>`, `/u/<n>/app/
 | **Multi-Window & Route Guard** | Zero Accidental Clicks | Skips non-chat routes (`/gems`, `/extensions`, `/settings`), 0-turn screens, and stale history chips on restored tabs in secondary windows, while allowing first continues on newly created `/app` → `/app/<id>` chats. |
 | **Desktop Notifications** | One-Click Anti-Stall Alert | Issues localized desktop notifications when MCP execution exceeds the stall threshold (1–60 mins); togglable instantly from either the HUD or the popup. |
 | **6-Layer Circuit Breaker** | Anti-Loop Quota Guard | Enforces per-task limits, daily limits, streaming stabilization settle time, operation cooldown, completion cues, and stagnant output detection. |
-| **Custom Keywords** | Auto-Saved Rule Lists | Extend built-in dictionaries with comma- or newline-separated custom phrases that auto-save and sync live to open Gemini tabs. |
+| **Visual Keyword Manager** 🆕 | Inspect, Mute, Delete & Restore | 5-tab interactive manager (**Continue / Always Allow / Completion / Truncation / Quota-Stop**) with live counts, search filter, click-to-mute/unmute defaults, `×` deletion of default or custom entries, Enter-to-add custom words, and per-group **Restore Defaults**. |
 
 ---
 
@@ -256,24 +261,39 @@ Click the **"Restore Defaults"** button at the bottom of the extension popup. Th
 </details>
 
 <details>
-<summary><b>Q7: How does Default Model Lock work if my preferred model hits its quota or becomes unavailable?</b></summary>
+<summary><b>Q7: How does Gemini 4 Default Model &amp; Thinking Level Lock work if my preferred model hits its quota or becomes unavailable?</b></summary>
 
-1. Open the HUD **Model Lock** picker (or the **Default Model Lock** card in Popup), pick a built-in preset (e.g., `Pro`, `Thinking`, `Fast`, `3 Pro`, `2.5 Pro`, `2.5 Flash`) or enter your target model, and enable **Model Lock**.
-2. Whenever Gemini drifts or resets to another model, the extension automatically switches back before continuing.
+1. Open the HUD **Model Lock** picker (or the **Default Model Lock** card in the wide Popup), pick a built-in Gemini 4 preset (`Auto`, `4 Hydrogen`, `4 Neon`, `4 Carbon`, `4 Argon`) or enter any custom model name, optionally select a **Thinking Level** (`Low / Medium / High / XHigh`), and enable **Model Lock**.
+2. Whenever Gemini drifts or resets to another model or thinking level, the extension automatically switches back before continuing.
 3. If the target model is disabled/locked, missing, rejected by a quota banner, or keeps getting reverted beyond your configured retry limit (default 3), the extension triggers a hard `model_unavailable` stop, flags a red **`ERR`** badge, and sends a desktop notification so you can switch models or reset cleanly.
+</details>
+
+<details>
+<summary><b>Q8: Can I disable or delete a built-in default keyword instead of only adding new ones?</b></summary>
+
+Yes. Open the **Keyword Detection Manager** card in the right column of the Popup, switch to any of the 5 groups (**Continue / Always Allow / Completion / Truncation / Quota-Stop**), and:
+- Click any built-in keyword chip to **temporarily disable/re-enable** it (muted with a dashed border &amp; strikethrough, never triggers while off).
+- Click **`×`** on a chip to **delete** the keyword from the active list.
+- Click **Restore Defaults** anytime to bring back all built-in keywords for that group.
 </details>
 
 ---
 
 ## 📝 Changelog
 
+### [v3.1.0](CHANGELOG.md) - 2026-12-11
+- **Clean 600px 2-Column Notion UI**: Tucked the 5-group Visual Keyword Manager into a full-width collapsible drawer alongside Advanced Settings, removed duplicate CSS rules, and shortened the model action button for a balanced, uncluttered popup.
+- **Accurate Gemini 4 Presets & Dynamic Thinking Levels**: Removed phantom presets (`4 Oxygen`, `3.5 Flash-Lite`) in favor of real web options (`Auto`, `4 Hydrogen`, `4 Neon`, `4 Carbon`, `4 Argon`), dynamically hiding `XHigh` on models that cap at `High` (`4 Carbon` / `4 Argon`) and hiding manual thinking levels on `Auto`, plus rejecting UI description strings (`Deep analyze`, `Deeper analysis`) from being recorded as default models.
+- **Anti-False-Stop, Typing Protection & Collapsed-Thinking Stall Guard**: Supports compound labels (`Gemini 4 ? Carbon`, `Thinking ? 4 Neon`), protects single CJK tokens (`? / ?`), prioritizes real `bard-mode-switcher` triggers over `"Show thinking"` buttons, uses a two-phase model -> thinking-level switch flow, defers auto-switching whenever the composer is focused/has draft/within 4s of user clicks or sends, and tracks collapsed thinking `textContent` progress so deep reasoning never falsely triggers a 5-min stall stop (**157/157 passing tests**).
+
 ### [v3.0.0](CHANGELOG.md) - 2026-12-10
+- **Wide 2-Column Dashboard UI (`680px` Popup / `740×700` Standalone Window)**: Refactored the settings panel into a spacious Notion-style 2-column dashboard (`@media (max-width: 620px)` single-column fallback) with consolidated header controls, enlarged `13px` typography, `15px` checkboxes, `30px` action buttons, and refreshed 2× dark/light previews.
+- **Gemini 4 Series & Thinking Level Lock**: Updated built-in presets to `4 Hydrogen`, `4 Neon`, `4 Argon`, `4 Carbon`, `4 Oxygen`, and `3.5 Flash-Lite` (isolated per-model alias groups to prevent cross-model drift while retaining `Pro / Thinking / Fast` compatibility), plus **Thinking Level (`Low / Medium / High / XHigh`)** chips in both HUD & Popup with weighted picker matching and auto-selection.
+- **Visual 5-Group Keyword Detection Manager**: Replaced black-box default keyword lists with an interactive 5-tab manager (**Continue / Always Allow / Completion / Truncation / Quota-Stop**) supporting real-time filtering, live counters, click-to-mute/unmute defaults, `×` deletion of built-in or custom keywords, Enter-to-add custom phrases, and one-click **Restore Defaults**.
 - **True Background Execution & `MAIN`-World Prompt Fill/Send**: Added `mainWorldFillPromptByToken` (`GMAH_MAIN_WORLD_FILL_PROMPT`) with open-modal guard and hidden-button filtering, fixed completed `"Show thinking"` / `"Used tool"` DOM blocks falsely locking background tabs, and tightened MV3 Service Worker keepalive (`~12s`) and zombie-port wakeup (`5s`).
-- **Missing Bottom-Right Chip Auto-Continue**: When Gemini asks to proceed or hits output truncation without rendering the bottom-right recommended chip, automatically waits 4s and sends `"继续"` (configurable) with polite-closing exclusion, unsent-draft protection, and full 6-layer breaker checks.
-- **Preset-Only Model Lock & Anti-Garbled DOM Hardening**: Replaced fragile DOM model scraping with curated built-in presets (`Pro`, `Thinking`, `Fast`, `3 Pro`, `2.5 Pro`, `2.5 Flash`) and stripped Private Use Area icon glyphs / Material ligatures so model matching never garbles.
+- **Missing Bottom-Right Chip & Per-Turn Tool-Limit Auto-Continue**: When Gemini asks to proceed, hits output truncation, or outputs a per-turn tool-call limit prompt without rendering the bottom-right chip, automatically waits 4s and sends `"继续"` (configurable) with polite-closing exclusion, unsent-draft protection, and full 6-layer breaker checks.
 - **Smart All-Type Transient Error Auto-Recovery & Opt-In `>10` Auto-Branch**: Auto-retries right-side error+reload buttons, snackbar/toast errors, MCP tool errors, and short error turns (migrating legacy `quotaErrorKeywords` cleanly while keeping hard quota limits strictly isolated), with an opt-in HUD/Popup toggle to fork a fresh branch after `>10` consecutive failed retries.
-- **Cancel-Generation Confirmation Dialog Auto-Confirm (Fixes #1)**: Automatically detects and confirms Gemini's `"Cancel generating response?"` / `"要取消生成回答吗？"` modal (`"是，取消"` / `"Yes, cancel"`, never `"不要"`) during stall auto-recovery and manual Resume Now across 4 locales, even when the Stop button hides early.
-- **Simplified Floating HUD & One-Click Top-Right Detailed Settings**: Streamlined HUD controls with a prominent `⚙ Settings` button invoking `chrome.action.openPopup()` (or a top-right reusable standalone window synced to the active tab) and collapsible Advanced Settings in Popup (**155/155 passing tests**).
+- **Cancel-Generation Confirmation Dialog Auto-Confirm (Fixes #1)**: Automatically detects and confirms Gemini's `"Cancel generating response?"` / `"要取消生成回答吗？"` modal (`"是，取消"` / `"Yes, cancel"`, never `"不要"`) during stall auto-recovery and manual Resume Now across 4 locales, even when the Stop button hides early (**157/157 passing tests**).
 
 ### [v2.2.1](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/tag/v2.2.1) - 2026-12-08
 - **MV3 Scheduled-Tick Session Persistence**: Persists delayed background wake ticks in `chrome.storage.session` and restores them automatically on Service Worker cold start (`init` / `onStartup` / `onInstalled`), firing recently-overdue ticks, rescheduling pending ticks, and pruning stale (>5 min) records.

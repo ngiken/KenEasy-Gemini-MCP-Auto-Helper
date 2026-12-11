@@ -7,7 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.1.0] - 2026-12-11
+
+### 🛠️ UI Cleanup, Accurate Gemini 4 Model & Thinking-Level Guard, Typing Protection & Anti-False-Stop Hardening (`defaults.js`, `content.js`, `background.js`, `hud.js`, `popup.html`, `popup.js`, `popup.css`, `manifest.json`, `assets/render_notion_preview.py`)
+- **Clean, Uncluttered Notion 2-Column Popup (`popup.html`, `popup.css`, `background.js`, `assets/render_notion_preview.py`)**:
+  - Collapsed the 5-tab **Visual Keyword Detection Manager** (`🏷 检测关键词可视化管理`) into a sleek full-width `<details>` drawer alongside **Advanced & Safety Settings**, eliminating the cluttered wall of keyword chips on default open.
+  - Removed duplicate `.popup-wrap` CSS rules, balanced the left/right columns cleanly at **`600px`** (`640 × 680` standalone window), and shortened the model action button label (`🔄 立即切回` / `🔄 Switch Now`) so the model input bar stays roomy and aligned.
+- **Curated Real Gemini 4 Models & Dynamic Per-Model Thinking Level Support (`defaults.js`, `popup.js`, `hud.js`, `content.js`)**:
+  - Removed non-existent/API-only phantom presets (`4 Oxygen`, `3.5 Flash-Lite`) and refined presets to Gemini's real web selector: **`Auto`, `4 Hydrogen`, `4 Neon`, `4 Carbon`, `4 Argon`** (`SETTINGS_VERSION = 10`, with automatic migration cleaning stale phantom/description records).
+  - Added `getSupportedThinkingLevels()` & `normalizeThinkingLevelForModel()` across Popup, HUD, and Engine: **`4 Hydrogen` / `4 Neon`** expose `Low / Medium / High / XHigh`; **`4 Carbon` / `4 Argon`** cap at `High` (hiding `XHigh` and automatically clamping `XHigh → High` with a toast notice); **`Auto` / `Fast`** hide manual thinking-level chips completely.
+  - Added `isNonModelDescriptionText()` & `canonicalizeModelName()` to reject Gemini UI descriptions (`Deep analyze`, `Deeper analysis`, `Everyday help`, `Code & complex work`) and pure thinking-level labels from being recorded as the default model, while canonicalizing compound menu picks (e.g., `"4 Neon Deeper analysis"` → `"4 Neon"`).
+- **Fixed False "Cannot Switch to Default Model" Stops, Focus Stealing While Writing & Mid-Thought Auto-Stops (`defaults.js`, `content.js`)**:
+  - **Compound Label & Single-CJK Safety**: Normalized `· / • / | / -` separators in `normalizeModelName()`, allowed Gemini 4 models to match compound labels (`Gemini 4 · Carbon`, `Thinking · 4 Neon`, `Pro (4 Carbon)`), and enforced standalone boundaries for single CJK level tokens (`低 / 中 / 高`) so labels containing `高速` or `思考中` never false-trigger thinking-level mismatch loops.
+  - **Switcher Priority & Open-Menu Reuse**: Hard-blocked non-switcher buttons (`Show thinking`, `Show model thoughts`, `模型思考过程`, `模型信息`, `重新生成`) even when they contain `"model"` / `"模型"`, weighted genuine `bard-mode-switcher` triggers above broad fallbacks, and reused already-open menus instead of toggling them closed.
+  - **Two-Phase Model → Thinking Level Switch**: Selects and verifies the target model first before applying a supported thinking level, preventing same-tick menu dismissal or reset loops.
+  - **Active Typing & Screen-Click Protection**: Added `shouldDeferAutoModelSwitch()` + `recordUserInteraction()` (`pointerdown`, `focusin`, `input`, `keydown`, `click` outside HUD, plus `onUserManualPrompt()`), ensuring automatic model checks never steal focus or pop open menus while the composer is focused, contains an unsent draft, or within 4 seconds of clicking/sending.
+  - **Collapsed Thinking Progress Guard**: Included raw `textContent` length inside `computeStallProgressFingerprint()` so Gemini 4's collapsed deep-thinking stream continuously resets the 5-minute stall clock instead of falsely clicking Stop mid-answer.
+  - Verified **157/157** automated & E2E tests passing with 100% 4-locale i18n parity and refreshed 2× dark/light previews.
+
+---
+
 ## [3.0.0] - 2026-12-10
+
+### ✨ Post-Release Feature Update: Wide 2-Column Dashboard UI, Gemini 4 + Thinking Level Lock & Visual Keyword Manager (`defaults.js`, `content.js`, `background.js`, `hud.js`, `hud.css`, `popup.html`, `popup.js`, `popup.css`, `assets/render_notion_preview.py`)
+- **Wide 2-Column Dashboard UI (`popup.html`, `popup.css`, `background.js`, `assets/render_notion_preview.py`)**:
+  - Refactored the Extension Popup and standalone settings window into a clean **680px wide 2-column dashboard** (`max-width: 780px` centered in standalone mode, with `@media (max-width: 620px)` graceful fallback to single-column layout).
+  - Consolidated language selector, Dark/Light theme toggle, compact `v3.0.0` badge, and master switch into a single top header bar; grouped high-frequency controls (**This Conversation 2×4 grid**, **Default Model & Thinking Level Lock**, and **Quick Emergency & Save Dock**) in the left column, and **Core Automation**, **Visual Keyword Manager**, and collapsible **Advanced & Safety Settings** in the right column.
+  - Upgraded readability and click ergonomics (`13px` base font, `1.48` line-height, `15px` checkboxes, `28–32px` row height, `30px` action buttons) and widened `openStandaloneSettingsWindow` in `background.js` from `416px` to **`740 × 700`** (right-aligned at `srcWin.width - 756`), refreshing 2× dark/light wide-screen previews.
+- **Gemini 4 Series Presets & Thinking Level Lock (`defaults.js`, `content.js`, `hud.js`, `hud.css`, `popup.html`, `popup.js`)**:
+  - Updated built-in model presets to the current **Gemini 4 element series**: `4 Hydrogen`, `4 Neon`, `4 Argon`, `4 Carbon`, `4 Oxygen`, and `3.5 Flash-Lite` (`SETTINGS_VERSION = 9`), isolating each element model into its own alias group in `MODEL_ALIAS_GROUPS` so cross-model drift (e.g., `4 Carbon` ↔ `4 Neon`, `4 Hydrogen` ↔ `4 Oxygen`) is never misclassified as a match while preserving legacy `Pro` / `Thinking` / `Fast` alias compatibility.
+  - Expanded `KNOWN_MODEL_NAME_HINTS` for Gemini 4 detection and added **Thinking Level (`preferredThinkingLevel`)** chips (`Any` / `Low` / `Medium` / `High` / `XHigh`) in both Popup and HUD Model Panel, backed by multilingual alias matching (`scoreThinkingLevelMatch` / `isThinkingLevelMatch`), thinking-level weighted model scoring, and automatic selection of matching thinking-level options inside Gemini's picker.
+- **Visual Keyword Detection Manager (`defaults.js`, `content.js`, `popup.html`, `popup.js`, `popup.css`)**:
+  - Replaced black-box default keyword lists with an interactive 5-tab **Keyword Detection Manager** (**Continue**, **Always Allow**, **Completion**, **Truncation**, **Quota / Stop**), displaying a clear plain-language description and live **`Active · Off · Deleted · Custom`** counters for each group.
+  - Added real-time keyword search/filtering, Enter-to-add custom keywords across all 5 groups (`customCompletionCueKeywords`, `customTruncationCueKeywords`, `customQuotaErrorKeywords` wired directly into `content.js`), one-click **mute/unmute** on built-in default chips (`disabledDefaultKeywords` — stays visible with dashed strikethrough for instant re-enabling), one-click **`×` deletion** of built-in or custom keywords (`deletedDefaultKeywords`, group-scoped via `groupId::keyword`), and per-group **Restore Defaults**.
+  - Verified 100% 4-locale i18n parity (`zh-CN`, `zh-TW`, `en`, `ja`) and expanded automated verification to **156/156 passing tests**.
 
 ### 🚀 v3.0 Major Overhaul: True Background Automation, Missing-Chip Auto-Continue, Preset-Only Model Lock & Simplified UI (`background.js`, `content.js`, `defaults.js`, `hud.js`, `hud.css`, `popup.html`, `popup.js`, `popup.css`, `manifest.json`)
 - **True Background Execution & `MAIN`-World Prompt Fill/Send (`background.js`, `content.js`)**:

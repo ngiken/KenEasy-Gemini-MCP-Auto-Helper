@@ -1913,7 +1913,7 @@ function runTests(test) {
       // Version badge check
       const betaBadge = rootEl.querySelector('.gmah-badge-beta');
       assert.ok(betaBadge, 'HUD must contain .gmah-badge-beta element');
-      assert.strictEqual(betaBadge.textContent, '3.0.0');
+      assert.strictEqual(betaBadge.textContent, '3.1.0');
 
       // Restored initial position
       assert.strictEqual(rootEl.style.left, '200px');

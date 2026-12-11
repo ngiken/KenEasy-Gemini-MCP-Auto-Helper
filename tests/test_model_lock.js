@@ -1467,20 +1467,22 @@ function runTests(test) {
   // 14. Gemini 4 series presets, thinking-level lock & visual keyword manager
   // =========================================================================
   test('Gemini 4 series presets stay isolated per model, thinking level guides selection, and keyword manager disables/deletes/restores defaults', () => {
-    // 1. Gemini 4 element models must NOT cross-match one another
+    // 1. Curated Gemini 4 presets (no phantom 4 Oxygen / 3.5 Flash-Lite) and strict cross-model isolation
+    assert.ok(D.MODEL_PRESETS.includes('Auto'));
     assert.ok(D.MODEL_PRESETS.includes('4 Hydrogen'));
     assert.ok(D.MODEL_PRESETS.includes('4 Neon'));
-    assert.ok(D.MODEL_PRESETS.includes('4 Argon'));
     assert.ok(D.MODEL_PRESETS.includes('4 Carbon'));
-    assert.ok(D.MODEL_PRESETS.includes('4 Oxygen'));
+    assert.ok(D.MODEL_PRESETS.includes('4 Argon'));
+    assert.strictEqual(D.MODEL_PRESETS.includes('4 Oxygen'), false, 'Phantom 4 Oxygen must not be in presets');
+    assert.strictEqual(D.MODEL_PRESETS.includes('3.5 Flash-Lite'), false, 'API-only 3.5 Flash-Lite must not be in presets');
     assert.ok(D.isModelNameMatch('Gemini 4 Carbon', '4 Carbon'));
     assert.strictEqual(D.isModelNameMatch('Gemini 4 Neon', '4 Carbon'), false, '4 Neon must not match 4 Carbon');
-    assert.strictEqual(D.isModelNameMatch('4 Hydrogen', '4 Oxygen'), false, '4 Hydrogen must not match 4 Oxygen');
+    assert.strictEqual(D.isModelNameMatch('4 Hydrogen', '4 Carbon'), false, '4 Hydrogen must not match 4 Carbon');
 
     // 2. Thinking level scoring boosts the exact requested level over other levels
     const scoreHigh = D.scoreModelMatch('4 Carbon (High)', '4 Carbon (High thinking)', '4 Carbon', 'High');
     const scoreLow = D.scoreModelMatch('4 Carbon (Low)', '4 Carbon (Low thinking)', '4 Carbon', 'High');
-    const scoreXHigh = D.scoreModelMatch('4 Carbon (XHigh)', '4 Carbon (Extra High)', '4 Carbon', 'XHigh');
+    const scoreXHigh = D.scoreModelMatch('4 Neon (XHigh)', '4 Neon (Extra High)', '4 Neon', 'XHigh');
     assert.ok(scoreHigh > scoreLow, `Expected High (${scoreHigh}) > Low (${scoreLow}) when targetThinkingLevel=High`);
     assert.ok(scoreXHigh > scoreHigh || D.isThinkingLevelMatch('Extra High', 'XHigh'), 'XHigh alias matches Extra High');
     assert.strictEqual(D.isThinkingLevelMatch('High', 'XHigh'), false, 'High must not false-match XHigh');
@@ -1555,11 +1557,25 @@ function runTests(test) {
     const ctrl = createPopupController(pEnv.doc, mockChrome);
     ctrl.init();
 
-    // Pick thinking level 'XHigh' via chip
+    // Pick thinking level 'XHigh' via chip (when preferredModel is unset or 4 Hydrogen/4 Neon)
     const lvlChips = pEnv.doc.getElementById('thinkingLevelChips').querySelectorAll('.thinking-chip');
     assert.strictEqual(lvlChips.length, D.THINKING_LEVEL_PRESETS.length + 1);
     lvlChips.find((c) => c.textContent === 'XHigh').click();
     assert.strictEqual(storedObj.preferredThinkingLevel, 'XHigh');
+
+    // Switching to 4 Carbon automatically hides XHigh and clamps preferredThinkingLevel -> High
+    const modelChips = pEnv.doc.getElementById('modelPresetChips').querySelectorAll('.model-chip');
+    modelChips.find((c) => c.textContent === '4 Carbon').click();
+    assert.strictEqual(storedObj.preferredModel, '4 Carbon');
+    assert.strictEqual(storedObj.preferredThinkingLevel, 'High', '4 Carbon must clamp XHigh to High');
+    const carbonLvlChips = pEnv.doc.getElementById('thinkingLevelChips').querySelectorAll('.thinking-chip');
+    assert.strictEqual(carbonLvlChips.some((c) => c.textContent === 'XHigh'), false, '4 Carbon must not display XHigh chip');
+
+    // Switching to Auto hides all manual thinking chips and clears preferredThinkingLevel
+    pEnv.doc.getElementById('modelPresetChips').querySelectorAll('.model-chip').find((c) => c.textContent === 'Auto').click();
+    assert.strictEqual(storedObj.preferredModel, 'Auto');
+    assert.strictEqual(storedObj.preferredThinkingLevel, '');
+    assert.strictEqual(pEnv.doc.getElementById('thinkingLevelChips').querySelectorAll('.thinking-chip').length, 0);
 
     // Disable default continue keyword '继续' (stays visible with .disabled, removed from effective continueKeywords)
     const chipList = pEnv.doc.getElementById('keywordChipList');
@@ -1593,6 +1609,142 @@ function runTests(test) {
     pEnv.doc.getElementById('btnRestoreGroupKeywords').click();
     assert.ok(storedObj.continueKeywords.includes('继续'), 'Restored disabled default keyword');
     assert.ok(storedObj.continueKeywords.includes('继续生成'), 'Restored deleted default keyword');
+  });
+
+  // =========================================================================
+  // 15. v3.1.0 Hardening: anti-false-stop, typing protection, compound labels & thinking progress
+  // =========================================================================
+  test('v3.1.0 hardening: compound labels match, non-model descriptions rejected, typing protected, and collapsed thinking resets stall timer', () => {
+    // 1. Compound Gemini 4 labels and single-char CJK safety
+    assert.ok(D.isModelNameMatch('Gemini 4 · Carbon', '4 Carbon'));
+    assert.ok(D.isModelNameMatch('Thinking · 4 Neon', '4 Neon'));
+    assert.ok(D.isModelNameMatch('Pro (4 Carbon)', '4 Carbon'));
+    assert.ok(D.isModelNameMatch('4-Hydrogen', '4 Hydrogen'));
+    assert.strictEqual(D.isThinkingLevelMatch('高速模式', 'High'), false, 'Single CJK 高 inside 高速 must NOT match High');
+    assert.strictEqual(D.isThinkingLevelMatch('思考中', 'Medium'), false, 'Single CJK 中 inside 思考中 must NOT match Medium');
+    assert.strictEqual(D.isThinkingLevelMatch('4 Carbon (中)', 'Medium'), true, 'Standalone 中 in parens matches Medium');
+    assert.strictEqual(D.isNonModelDescriptionText('Deep analyze'), true);
+    assert.strictEqual(D.isNonModelDescriptionText('Deeper analysis'), true);
+    assert.strictEqual(D.isNonModelDescriptionText('4 Oxygen'), true);
+    assert.strictEqual(D.canonicalizeModelName('4 Neon Deeper analysis'), '4 Neon');
+
+    // v9 -> v10 migration cleans phantom models & clamps unsupported XHigh
+    const migPhantom = D.migrateStoredSettings({ settingsVersion: 9, preferredModel: '4 Oxygen', preferredThinkingLevel: 'XHigh' });
+    assert.strictEqual(migPhantom.migrated, true);
+    assert.strictEqual(migPhantom.settings.preferredModel, '');
+    assert.strictEqual(migPhantom.settings.preferredThinkingLevel, '');
+
+    const migCarbon = D.migrateStoredSettings({ settingsVersion: 9, preferredModel: '4 Carbon', preferredThinkingLevel: 'XHigh' });
+    assert.strictEqual(migCarbon.settings.preferredModel, '4 Carbon');
+    assert.strictEqual(migCarbon.settings.preferredThinkingLevel, 'High');
+
+    // 2. Switcher selector ignores stray "Show model thoughts" / "模型思考过程" button and picks real bard-mode-switcher
+    {
+      const { doc, win } = createEnv();
+      const strayBtn = doc.createElement('button', {
+        attrs: { 'aria-label': 'Show model thoughts' },
+        text: 'Show thinking'
+      });
+      doc.body.appendChild(strayBtn);
+      const realUi = mountGeminiModelSwitcher(doc, { initialModel: '4 Carbon' });
+      const picked = findModelSwitcherButton(doc, win, null, '4 Carbon');
+      assert.ok(picked && picked.el === realUi.triggerBtn, 'Must pick real bard-mode-switcher over stray Show model thoughts button');
+    }
+
+    // 3. Typing / composer focus / screen-click / manual prompt send NEVER steals focus or opens model menu
+    {
+      const { doc, win } = createEnv();
+      const ui = mountGeminiModelSwitcher(doc, { initialModel: '4 Hydrogen' });
+      const inputEl = doc.createElement('div', {
+        className: 'ql-editor',
+        attrs: { contenteditable: 'true', role: 'textbox' }
+      });
+      doc.body.appendChild(inputEl);
+
+      let now = 10000;
+      const engine = new GmahEngine({
+        doc,
+        win,
+        now: () => now,
+        settings: { enabled: true, modelLockEnabled: true, preferredModel: '4 Carbon', autoContinue: false }
+      });
+
+      // Focus inside composer -> must NOT click model switcher!
+      doc.activeElement = inputEl;
+      const rFocused = engine.scanOnce();
+      assert.strictEqual(rFocused.action, 'noop');
+      assert.strictEqual(ui.triggerBtn.clickCount, 0, 'Must not click model switcher while composer is focused');
+
+      // Blur composer, but user just clicked screen (within 4s grace) -> still deferred
+      doc.activeElement = doc.body;
+      engine.recordUserInteraction({ abortAutoModelSwitch: true });
+      now += 1500;
+      assert.strictEqual(engine.scanOnce().action, 'noop');
+      assert.strictEqual(ui.triggerBtn.clickCount, 0, 'Must not click model switcher right after user clicks screen');
+
+      // Unsent draft text in composer -> still deferred even after 4s grace expires
+      now += 5000;
+      inputEl.textContent = '帮我写一段代码';
+      assert.strictEqual(engine.scanOnce().action, 'noop');
+      assert.strictEqual(ui.triggerBtn.clickCount, 0, 'Must not click model switcher while user has unsent draft');
+
+      // Clear draft -> once idle & past grace, auto-switch proceeds normally
+      inputEl.textContent = '';
+      assert.strictEqual(engine.scanOnce().action, 'model_switch_open');
+      assert.strictEqual(ui.triggerBtn.clickCount, 1);
+
+      // If user clicks composer mid-switch, auto switch aborts cleanly
+      engine.recordUserInteraction({ abortAutoModelSwitch: true });
+      assert.strictEqual(engine.modelGuard, null);
+    }
+
+    // 4. Rejects recording "Deep analyze" / "Deeper analysis" as default model; canonicalizes compound selection
+    {
+      const { doc, win } = createEnv();
+      const engine = new GmahEngine({
+        doc,
+        win,
+        settings: { enabled: true, modelLockEnabled: true, preferredModel: '4 Carbon' }
+      });
+      assert.strictEqual(engine.recordUserSelectedModel('Deep analyze'), false);
+      assert.strictEqual(engine.recordUserSelectedModel('Deeper analysis'), false);
+      assert.strictEqual(engine.recordUserSelectedModel('XHigh'), false);
+      assert.strictEqual(engine.settings.preferredModel, '4 Carbon');
+      assert.strictEqual(engine.recordUserSelectedModel('4 Neon Deeper analysis'), true);
+      assert.strictEqual(engine.settings.preferredModel, '4 Neon');
+    }
+
+    // 5. Collapsed thinking progress (textContent growing while innerText stays constant) resets stall timer
+    {
+      const { doc, win } = createEnv();
+      const stopBtn = doc.createElement('button', { className: 'stop-button', attrs: { 'aria-label': 'Stop generating' } });
+      doc.body.appendChild(stopBtn);
+      const turn = doc.createElement('model-response', { text: '' });
+      let hiddenThoughts = 'Step 1 analyzing...';
+      Object.defineProperty(turn, 'innerText', { get: () => 'Thinking...', configurable: true });
+      Object.defineProperty(turn, 'textContent', { get: () => 'Thinking... ' + hiddenThoughts, configurable: true });
+      doc.body.appendChild(turn);
+
+      let now = 100000;
+      const engine = new GmahEngine({
+        doc,
+        win,
+        now: () => now,
+        settings: { enabled: true, stallAutoRecoverEnabled: true, stallAutoRecoverMinutes: 5, stallAlertMinutes: 5 }
+      });
+
+      engine.scanOnce();
+      now += 4 * 60 * 1000;
+      engine.scanOnce();
+      assert.strictEqual(engine.stallElapsedMs, 4 * 60 * 1000);
+
+      // Model produces more collapsed thoughts -> stall timer MUST reset instead of tripping 5-min auto-stop!
+      hiddenThoughts += ' Step 2 deeper derivation of architecture...';
+      now += 2 * 60 * 1000;
+      engine.scanOnce();
+      assert.strictEqual(engine.stallElapsedMs, 0, 'Collapsed thinking progress must reset stall timer');
+      assert.strictEqual(stopBtn.clickCount, 0, 'Must NOT click Stop button while collapsed thinking is progressing');
+    }
   });
 }
 

@@ -14,7 +14,7 @@
         <div class="brand-info">
           <div class="brand-title-row">
             <h1 data-i18n="popupTitle">Gemini MCP 助手</h1>
-            <span class="badge-beta" id="popupBetaBadge" data-i18n="betaBadge" data-i18n-title="betaBadgeTitle" title="正式发布版 (v3.0.0)">v3.0.0</span>
+            <span class="badge-beta" id="popupBetaBadge" data-i18n="betaBadge" data-i18n-title="betaBadgeTitle" title="正式发布版 (v3.1.0)">v3.1.0</span>
           </div>
           <p class="subtitle" data-i18n="popupSubtitle">后台自动允许 · 无推荐自动续接 · 预设模型锁定</p>
         </div>
@@ -118,23 +118,9 @@
             <div class="thinking-level-chips" id="thinkingLevelChips"></div>
           </div>
           <div class="model-input-bar">
-            <input type="text" id="preferredModel" maxlength="80" placeholder="例如：4 Hydrogen、4 Neon、4 Argon、4 Carbon" data-i18n-placeholder="phPreferredModel" />
+            <input type="text" id="preferredModel" maxlength="80" placeholder="例如：Auto、4 Hydrogen、4 Neon、4 Carbon" data-i18n-placeholder="phPreferredModel" />
             <button type="button" id="btnSwitchModelNow" class="btn secondary btn-sm" data-i18n="btnSwitchModelNow">🔄 立即切回</button>
           </div>
-        </section>
-
-        <section class="card action-dock-card">
-          <div class="quick-actions-4">
-            <button type="button" id="btnEmergency" class="btn danger" data-i18n="btnEmergency">紧急停止</button>
-            <button type="button" id="btnEmergencyAll" class="btn danger-outline" data-i18n="btnEmergencyAll">停止全部对话</button>
-            <button type="button" id="btnResetBreaker" class="btn secondary" data-i18n="btnResetBreaker">解除熔断</button>
-            <button type="button" id="btnResetStats" class="btn secondary" data-i18n="btnResetStats">清零计数</button>
-            <button type="button" id="btnResetHudPos" class="btn secondary btn-span-2" data-i18n="btnResetHudPos">复位悬浮窗</button>
-          </div>
-          <footer class="footer">
-            <button type="button" id="btnDefaults" class="btn ghost" data-i18n="btnDefaults">恢复默认</button>
-            <button type="button" id="btnSave" class="btn primary" data-i18n="btnSave">保存设置</button>
-          </footer>
         </section>
       </div>
 
@@ -171,25 +157,47 @@
           </label>
         </section>
 
-        <section class="card keyword-manager-card" id="keywordManagerCard">
-          <div class="card-header-row">
-            <h2 data-i18n="secKeywordManager">检测关键词可视化管理</h2>
+        <section class="card action-dock-card">
+          <div class="quick-actions-4">
+            <button type="button" id="btnEmergency" class="btn danger" data-i18n="btnEmergency">紧急停止</button>
+            <button type="button" id="btnEmergencyAll" class="btn danger-outline" data-i18n="btnEmergencyAll">停止全部对话</button>
+            <button type="button" id="btnResetBreaker" class="btn secondary" data-i18n="btnResetBreaker">解除熔断</button>
+            <button type="button" id="btnResetStats" class="btn secondary" data-i18n="btnResetStats">清零计数</button>
+            <button type="button" id="btnResetHudPos" class="btn secondary btn-span-2" data-i18n="btnResetHudPos">复位悬浮窗</button>
+          </div>
+          <footer class="footer">
+            <button type="button" id="btnDefaults" class="btn ghost" data-i18n="btnDefaults">恢复默认</button>
+            <button type="button" id="btnSave" class="btn primary" data-i18n="btnSave">保存设置</button>
+          </footer>
+        </section>
+      </div>
+    </div>
+
+    <div class="drawer-stack">
+      <details class="card advanced-card keyword-manager-card" id="keywordManagerCard">
+        <summary class="advanced-summary">
+          <span>🏷 <span data-i18n="secKeywordManager">检测关键词可视化管理</span></span>
+          <span class="summary-chevron" aria-hidden="true">▾</span>
+        </summary>
+        <div class="advanced-body keyword-manager-body">
+          <div class="kw-header-row">
+            <div class="kw-tabs" id="keywordGroupTabs" role="tablist"></div>
             <button type="button" id="btnRestoreGroupKeywords" class="btn ghost btn-xs" data-i18n="kwRestoreGroupBtn">恢复本组默认词</button>
           </div>
-          <div class="kw-tabs" id="keywordGroupTabs" role="tablist"></div>
           <p class="hint-text kw-group-desc" id="keywordGroupDesc"></p>
-          <div class="kw-toolbar">
+          <div class="kw-controls-row">
             <input type="text" id="keywordFilterInput" class="kw-input" maxlength="60" placeholder="搜索/筛选当前分组关键词..." data-i18n-placeholder="kwSearchPlaceholder" />
-          </div>
-          <div class="kw-add-row">
-            <input type="text" id="keywordAddInput" class="kw-input" maxlength="80" placeholder="输入新关键词（回车添加）" data-i18n-placeholder="kwAddPlaceholder" />
-            <button type="button" id="btnAddKeyword" class="btn secondary btn-sm" data-i18n="kwAddBtn">+ 添加</button>
+            <div class="kw-add-row">
+              <input type="text" id="keywordAddInput" class="kw-input" maxlength="80" placeholder="输入新关键词（回车添加）" data-i18n-placeholder="kwAddPlaceholder" />
+              <button type="button" id="btnAddKeyword" class="btn secondary btn-sm" data-i18n="kwAddBtn">+ 添加</button>
+            </div>
           </div>
           <div class="kw-summary" id="keywordCountSummary"></div>
           <div class="kw-chip-list" id="keywordChipList"></div>
-        </section>
+        </div>
+      </details>
 
-        <details class="card advanced-card" id="advancedSettingsDetails">
+      <details class="card advanced-card" id="advancedSettingsDetails">
           <summary class="advanced-summary">
             <span>⚙ <span data-i18n="secAdvanced">高级与安全设置</span></span>
             <span class="summary-chevron" aria-hidden="true">▾</span>
@@ -326,8 +334,7 @@
               </label>
             </div>
           </div>
-        </details>
-      </div>
+      </details>
     </div>
     <div id="toast" class="toast" aria-live="polite"></div>
   </div>

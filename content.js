@@ -2136,30 +2136,28 @@
   ]);
 
   const KNOWN_MODEL_NAME_HINTS = [
+    'auto',
     'hydrogen',
     'neon',
     'argon',
     'carbon',
-    'oxygen',
-    'flash-lite',
     'pro',
     'fast',
     'thinking',
     'flash',
     'ultra',
-    'deep research',
     '4.0',
-    '3.5',
     '2.5',
     '2.0',
     '3.0',
     '3.1',
+    '自动',
+    '自動',
     '快速',
     '思考',
     '高速',
     '深度思考',
-    '思考モード',
-    '深度研究'
+    '思考モード'
   ];
 
   const MODEL_DROPDOWN_ICON_SELECTOR =
@@ -2178,6 +2176,45 @@
   const MODEL_SWITCH_RETRY_BACKOFF_MS = 1100;
   const MODEL_REVERT_WINDOW_MS = 90000;
   const MODEL_UNAVAILABLE_SOFT_COOLDOWN_MS = 30000;
+  const USER_MODEL_INTERACTION_GRACE_MS = 4000;
+
+  function getDeepActiveElement(doc) {
+    if (!doc) return null;
+    try {
+      let cur = doc.activeElement || null;
+      let depth = 0;
+      const seen = new Set();
+      while (cur && depth++ < 16 && !seen.has(cur)) {
+        seen.add(cur);
+        if (cur.shadowRoot && cur.shadowRoot.activeElement) {
+          cur = cur.shadowRoot.activeElement;
+          continue;
+        }
+        break;
+      }
+      return cur;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function isUserComposerFocused(doc) {
+    const active = getDeepActiveElement(doc);
+    if (!active || active.nodeType !== 1) return false;
+    if (isInsideHudOrNonComposer(active)) return false;
+    try {
+      const tag = (active.tagName || '').toUpperCase();
+      if (tag === 'TEXTAREA' || tag === 'INPUT') return true;
+      if (active.getAttribute) {
+        const ce = active.getAttribute('contenteditable');
+        if (ce === 'true' || ce === '') return true;
+        if ((active.getAttribute('role') || '').toLowerCase() === 'textbox') return true;
+      }
+      if (active.isContentEditable === true) return true;
+      if (isInsideRichTextareaOrInputArea(active)) return true;
+    } catch (_) {}
+    return false;
+  }
 
   function isIgnoredForModelSwitcher(el) {
     let cur = el;
@@ -2508,6 +2545,31 @@
     return false;
   }
 
+  const HARD_DISALLOWED_MODEL_TRIGGER_KEYWORDS = [
+    'show thinking',
+    'hide thinking',
+    'thinking process',
+    'model thoughts',
+    'thoughts',
+    'model info',
+    'about model',
+    'model details',
+    'regenerate',
+    'redo',
+    '思考过程',
+    '思考過程',
+    '显示思考',
+    '顯示思考',
+    '隐藏思考',
+    '隱藏思考',
+    '查看思考',
+    '模型信息',
+    '模型資訊',
+    '关于模型',
+    '關於模型',
+    '重新生成'
+  ];
+
   function isDisallowedModelTrigger(el) {
     if (!el) return true;
     if (isIgnoredForModelSwitcher(el)) return true;
@@ -2515,17 +2577,29 @@
     const tag = (el.tagName || '').toUpperCase();
     if (tag === 'A' && el.getAttribute && el.getAttribute('href')) return true;
     const aria = D.normalizeText((el.getAttribute && el.getAttribute('aria-label')) || '');
+    const titleAttr = D.normalizeText((el.getAttribute && el.getAttribute('title')) || '');
     const vis = D.normalizeText(extractVisibleLabelText(el, true));
-    const combined = `${vis} ${aria}`.trim();
+    const combined = `${vis} ${aria} ${titleAttr}`.trim();
+    if (combined && D.containsKeyword(combined, HARD_DISALLOWED_MODEL_TRIGGER_KEYWORDS)) {
+      return true;
+    }
     if (combined && D.containsKeyword(combined, NON_MODEL_TRIGGER_KEYWORDS)) {
       // Allow triggers whose aria explicitly says "switch model" even if it contains a generic word
       const explicitlyModel =
-        combined.includes('model') ||
-        combined.includes('模型') ||
-        combined.includes('モデル') ||
+        combined.includes('switch model') ||
+        combined.includes('choose model') ||
+        combined.includes('select model') ||
+        combined.includes('model picker') ||
+        combined.includes('model switcher') ||
         combined.includes('mode picker') ||
+        combined.includes('切换模型') ||
+        combined.includes('切換模型') ||
+        combined.includes('选择模型') ||
+        combined.includes('選擇模型') ||
         combined.includes('模式选择') ||
-        combined.includes('模式選擇');
+        combined.includes('模式選擇') ||
+        combined.includes('モデルを選択') ||
+        combined.includes('モードを選択');
       if (!explicitlyModel) return true;
     }
     return false;
@@ -2537,10 +2611,12 @@
     const seen = new Set();
 
     // Pass 1: Explicit Gemini model switcher selectors (covers desktop header, composer bar, narrow/mobile layouts).
-    // When responsive layouts keep both desktop & mobile switchers in DOM, prefer strictly visible, enabled,
-    // and readable-label triggers over 0x0/opacity:0 or icon-only duplicates.
+    // Prioritize genuine bard-mode-switcher / mode-switcher / model-picker selectors over broad aria-label*="model" matches
+    // so stray buttons mentioning "model" never hijack the real model selector.
     let bestExplicit = null;
-    for (const sel of MODEL_SWITCHER_SELECTORS) {
+    for (let sIdx = 0; sIdx < MODEL_SWITCHER_SELECTORS.length; sIdx++) {
+      const sel = MODEL_SWITCHER_SELECTORS[sIdx];
+      const isStrongSelector = sIdx < 16;
       const nodes = queryAllFromRoots(roots, sel, []);
       for (const n of nodes) {
         if (!n || seen.has(n)) continue;
@@ -2550,7 +2626,26 @@
         if (!strictVis && !isNodeDisplayed(n, win, doc, { relaxHiddenLayout: true })) continue;
         const info = extractModelLabelFromTrigger(n);
         const disabled = isNodeDisabled(n);
-        const score = (strictVis ? 100 : 10) + (!info.isGeneric ? 20 : 0) + (!disabled ? 5 : 0);
+        const inZone = isInsideHeaderOrComposer(n);
+        const hasPopupOrChevron = Boolean(
+          (n.getAttribute && (n.getAttribute('aria-haspopup') || n.getAttribute('aria-expanded') !== null)) ||
+            hasDropdownArrowIcon(n)
+        );
+        const labelMatchesKnown = Boolean(
+          info.label &&
+            ((typeof D.isRecognizedModelName === 'function' && D.isRecognizedModelName(info.label)) ||
+              (preferredModel && D.isModelNameMatch(info.label, preferredModel)))
+        );
+        // For broad fallback aria-label*="model" selectors, require popup/chevron, header/composer zone, or recognized model label
+        if (!isStrongSelector && !inZone && !hasPopupOrChevron && !labelMatchesKnown) continue;
+        const score =
+          (strictVis ? 100 : 10) +
+          (isStrongSelector ? 40 : 0) +
+          (inZone ? 15 : 0) +
+          (hasPopupOrChevron ? 10 : 0) +
+          (labelMatchesKnown ? 15 : 0) +
+          (!info.isGeneric ? 20 : 0) +
+          (!disabled ? 5 : 0);
         if (!bestExplicit || score > bestExplicit.score) {
           bestExplicit = {
             el: n,
@@ -3051,6 +3146,8 @@
 
     const normCand = D.normalizeModelName(candidate);
     if (!normCand || GENERIC_MODEL_TRIGGER_LABELS.has(normCand)) return null;
+    if (typeof D.isThinkingLevelOnlyLabel === 'function' && D.isThinkingLevelOnlyLabel(candidate)) return null;
+    if (typeof D.isNonModelDescriptionText === 'function' && D.isNonModelDescriptionText(candidate)) return null;
     if (D.containsKeyword(candidate, NON_MODEL_TRIGGER_KEYWORDS)) return null;
     if (getOptionUnavailableReason(optionEl, fullText, candidate, win, doc)) return null;
 
@@ -3075,7 +3172,8 @@
 
     const explicitMenu = isExplicitModelMenuContainer(menuContainer);
     const matchesKnown = Boolean(
-      D.containsKeyword(candidate, KNOWN_MODEL_NAME_HINTS) ||
+      (typeof D.isRecognizedModelName === 'function' && D.isRecognizedModelName(candidate)) ||
+        D.containsKeyword(candidate, KNOWN_MODEL_NAME_HINTS) ||
         (Array.isArray(D.MODEL_PRESETS) && D.MODEL_PRESETS.some((p) => D.isModelNameMatch(candidate, p)))
     );
     if (!explicitMenu && !matchesKnown) {
@@ -3086,6 +3184,76 @@
     }
 
     return candidate;
+  }
+
+  function extractUserSelectedThinkingLevelFromEvent(ev, doc, win) {
+    if (!ev || !ev.isTrusted) return null;
+    if (typeof D.canonicalizeThinkingLevel !== 'function') return null;
+    const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
+    const chain = [];
+    const seen = new Set();
+    for (let i = 0; i < path.length; i++) {
+      const n = path[i];
+      if (n && n.nodeType === 1 && !seen.has(n)) {
+        seen.add(n);
+        chain.push(n);
+      }
+    }
+    let cur = ev.target;
+    let guard = 0;
+    while (cur && cur.nodeType === 1 && guard++ < 48) {
+      if (!seen.has(cur)) {
+        seen.add(cur);
+        chain.push(cur);
+      }
+      try {
+        cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+      } catch (_) {
+        cur = null;
+      }
+    }
+    if (chain.length === 0) return null;
+
+    let optionEl = null;
+    let menuContainer = null;
+    for (let i = 0; i < chain.length; i++) {
+      const node = chain[i];
+      if (node.id === 'gmah-hud' || (node.getAttribute && node.getAttribute('data-gmah-ignore') === 'true')) {
+        return null;
+      }
+      if (!optionEl) {
+        const tag = (node.tagName || '').toUpperCase();
+        const role = (node.getAttribute && node.getAttribute('role') || '').toLowerCase();
+        const cls =
+          typeof node.className === 'string'
+            ? node.className
+            : (node.getAttribute && node.getAttribute('class')) || '';
+        if (
+          role === 'menuitemradio' ||
+          role === 'menuitem' ||
+          role === 'option' ||
+          role === 'radio' ||
+          tag === 'BUTTON' ||
+          role === 'button' ||
+          /\b(?:mat-mdc-menu-item|bard-mode-list-button|mode-option|model-option)\b/i.test(cls)
+        ) {
+          optionEl = node;
+        }
+      }
+      if (optionEl && !menuContainer && isModelMenuContainerNode(node)) {
+        menuContainer = node;
+        break;
+      }
+    }
+    if (!optionEl || !menuContainer) return null;
+    if (isIgnoredForModelSwitcher(optionEl) || isIgnoredForModelSwitcher(menuContainer)) return null;
+
+    const { title, fullText } = extractOptionTitleAndText(optionEl);
+    const candidate = cleanModelTriggerText(title || '');
+    if (!candidate || candidate.length > 32) return null;
+    if (getOptionUnavailableReason(optionEl, fullText, candidate, win, doc)) return null;
+    const canonical = D.canonicalizeThinkingLevel(candidate);
+    return canonical || null;
   }
 
   function dismissModelMenu(doc, win, triggerEl, menuContainer, clickFn) {
@@ -3587,6 +3755,7 @@
       this.modelUnavailableCooldownUntil = 0;
       this.modelMismatchActive = false;
       this.lastModelSuccessTurnFp = null;
+      this.lastUserInteractionAt = 0;
 
       this.circuitBreaker = {
         tripped: false,
@@ -3669,6 +3838,9 @@
       }
       if (!Number.isFinite(this.lastModelVerifiedAt) || this.lastModelVerifiedAt > now) {
         this.lastModelVerifiedAt = 0;
+      }
+      if (!Number.isFinite(this.lastUserInteractionAt) || this.lastUserInteractionAt > now) {
+        this.lastUserInteractionAt = 0;
       }
       if (!Number.isFinite(this.modelUnavailableCooldownUntil) || this.modelUnavailableCooldownUntil > now + 120000) {
         this.modelUnavailableCooldownUntil = 0;
@@ -4346,12 +4518,17 @@
     }
 
     onUserManualPrompt() {
+      const now = this.safeNow();
       this.resetStallMonitor(true);
       this.stallRecoveryCount = 0;
       this.stallRecoveryBaselineFp = null;
       this.modelSwitchFailures = 0;
       this.consecutiveModelReverts = 0;
       this.modelUnavailableCooldownUntil = 0;
+      this.lastUserInteractionAt = now;
+      if (this.modelGuard && !this.modelGuard.manual) {
+        this.modelGuard = null;
+      }
       this.suppressInitialContinueUntil = 0;
       this.initialStaleTurnFp = null;
       this.missingChipContinue = null;
@@ -4368,7 +4545,7 @@
       this.lastContinueFingerprint = null;
       this.lastContinueContentFingerprint = null;
       this.clickAttempts.clear();
-      this.lastMutationAt = this.now();
+      this.lastMutationAt = now;
 
       if (
         this.circuitBreaker.tripped &&
@@ -4577,14 +4754,23 @@
       if (turns && turns.length > 0) {
         const latest = turns[turns.length - 1];
         let text = D.normalizeText(latest.innerText || latest.textContent || '');
+        let rawContent = D.normalizeText(latest.textContent || '');
         if (connectingText) {
           const normConn = D.normalizeText(connectingText);
-          if (normConn && text.includes(normConn)) {
-            text = text.split(normConn).join('');
+          if (normConn) {
+            if (text.includes(normConn)) text = text.split(normConn).join('');
+            if (rawContent.includes(normConn)) rawContent = rawContent.split(normConn).join('');
           }
         }
         text = text.replace(/\s+/g, ' ').trim();
-        turnFp = text ? `${turns.length}|${text.length}|${text.slice(-300)}` : `${turns.length}|0|`;
+        rawContent = rawContent.replace(/\s+/g, ' ').trim();
+        // Include raw textContent length (e.g. collapsed Gemini 4 thinking panels) so deep thinking progress
+        // resets the stall clock and never falsely triggers stall auto-stop mid-answer.
+        const hiddenDiffLen = rawContent.length > text.length ? rawContent.length : 0;
+        turnFp =
+          text || hiddenDiffLen > 0
+            ? `${turns.length}|${text.length}|${hiddenDiffLen}|${text.slice(-300)}`
+            : `${turns.length}|0|0|`;
       }
       // Strip volatile digits / animated ellipsis from status indicators (e.g. "Connecting (12s)...")
       const stableStatus = connectingText
@@ -5296,12 +5482,34 @@
     }
 
     /**
+     * Records active user interaction on the Gemini page (clicking screen, focusing composer, typing)
+     * so automatic model switching never steals focus or pops open menus while the user is writing.
+     */
+    recordUserInteraction(opts) {
+      const now = this.safeNow();
+      this.lastUserInteractionAt = now;
+      if (opts && opts.abortAutoModelSwitch && this.modelGuard && !this.modelGuard.manual) {
+        this.modelGuard = null;
+        if (this.statusKey === 'hudStatusModelSwitching' || this.statusKey === 'hudStatusModelChecking' || this.statusKey === 'hudStatusThinkingSwitching') {
+          this.setStatus('hudStatusMonitoring');
+        }
+        this.emitState();
+      }
+    }
+
+    /**
      * Automatically records a model manually chosen by the user in Gemini's native UI
      * so Model Lock remembers it and switches back if Gemini later changes to another model.
      */
     recordUserSelectedModel(modelName) {
-      const clean = D.sanitizeModelName(modelName, '');
-      if (!clean || isGarbledModelText(clean)) return false;
+      const rawClean = D.sanitizeModelName(modelName, '');
+      if (!rawClean || isGarbledModelText(rawClean)) return false;
+      if (typeof D.isThinkingLevelOnlyLabel === 'function' && D.isThinkingLevelOnlyLabel(rawClean)) return false;
+      if (typeof D.isNonModelDescriptionText === 'function' && D.isNonModelDescriptionText(rawClean)) return false;
+      const clean =
+        typeof D.canonicalizeModelName === 'function'
+          ? D.canonicalizeModelName(rawClean) || rawClean
+          : rawClean;
 
       const now = this.safeNow();
       const prevTarget = D.sanitizeModelName(this.settings.preferredModel, '');
@@ -5320,7 +5528,14 @@
       }
 
       const changedModel = !prevTarget || !D.isModelNameMatch(prevTarget, clean);
-      const patch = { preferredModel: clean };
+      const nextThinkingLevel =
+        typeof D.normalizeThinkingLevelForModel === 'function'
+          ? D.normalizeThinkingLevelForModel(clean, this.globalSettings.preferredThinkingLevel)
+          : this.globalSettings.preferredThinkingLevel;
+      const patch = {
+        preferredModel: clean,
+        preferredThinkingLevel: nextThinkingLevel
+      };
       if (!this.globalSettings.modelLockEnabled) {
         patch.modelLockEnabled = true;
       }
@@ -5336,6 +5551,23 @@
       return true;
     }
 
+    recordUserSelectedThinkingLevel(levelName) {
+      if (typeof D.canonicalizeThinkingLevel !== 'function') return false;
+      const canonical = D.canonicalizeThinkingLevel(levelName);
+      if (!canonical) return false;
+      const activeModel = this.settings.preferredModel || this.detectedModel || '';
+      const normalized =
+        typeof D.normalizeThinkingLevelForModel === 'function'
+          ? D.normalizeThinkingLevelForModel(activeModel, canonical)
+          : canonical;
+      if (!normalized) return false;
+      if (this.globalSettings.preferredThinkingLevel === normalized) return true;
+      this.updateSettings({ preferredThinkingLevel: normalized }, true);
+      this.addLog(this.tr('logThinkingLevelSet', { level: normalized }));
+      this.emitState();
+      return true;
+    }
+
     updateAvailableModelsFromOptions(options) {
       if (!Array.isArray(options) || options.length === 0) return;
       const seen = new Set();
@@ -5344,6 +5576,8 @@
         if (!opt || typeof opt.title !== 'string') continue;
         const clean = D.sanitizeModelName(cleanModelTriggerText(opt.title), '');
         if (!clean || isGarbledModelText(clean)) continue;
+        if (typeof D.isThinkingLevelOnlyLabel === 'function' && D.isThinkingLevelOnlyLabel(clean)) continue;
+        if (typeof D.isNonModelDescriptionText === 'function' && D.isNonModelDescriptionText(clean)) continue;
         const key = clean.toLowerCase();
         if (seen.has(key)) continue;
         seen.add(key);
@@ -5444,6 +5678,46 @@
       };
     }
 
+    shouldDeferAutoModelSwitch(now, searchRoots) {
+      // Never defer in background/minimized tabs (user is not actively typing in this tab)
+      if (isBackgroundOrUnfocused(this.doc, this.win)) return false;
+      // 1. User is currently focused inside Gemini's prompt composer
+      if (isUserComposerFocused(this.doc)) return true;
+      // 2. User recently clicked or interacted with the page (within grace window)
+      if (this.lastUserInteractionAt > 0 && now - this.lastUserInteractionAt < USER_MODEL_INTERACTION_GRACE_MS) {
+        return true;
+      }
+      // 3. User has unsent draft text in the prompt box
+      const inputEl = findPromptInput(this.doc, this.win, searchRoots);
+      if (inputEl && readPromptInputText(inputEl).length > 0) {
+        return true;
+      }
+      return false;
+    }
+
+    findBestThinkingLevelOption(options, targetThinkingLevel, excludeEl) {
+      if (!targetThinkingLevel || !Array.isArray(options) || typeof D.scoreThinkingLevelMatch !== 'function') {
+        return null;
+      }
+      let bestLevelOpt = null;
+      let bestLevelScore = 0;
+      for (const opt of options) {
+        if (!opt || opt.el === excludeEl || opt.disabled) continue;
+        // Never treat a model option as a standalone thinking-level chip
+        if (typeof D.isThinkingLevelOnlyLabel === 'function' && !D.isThinkingLevelOnlyLabel(opt.title)) {
+          if (typeof D.isRecognizedModelName === 'function' && D.isRecognizedModelName(opt.title)) {
+            continue;
+          }
+        }
+        const lvlScore = D.scoreThinkingLevelMatch(opt.title, opt.fullText, targetThinkingLevel);
+        if (lvlScore >= 65 && lvlScore > bestLevelScore) {
+          bestLevelScore = lvlScore;
+          bestLevelOpt = opt;
+        }
+      }
+      return bestLevelOpt;
+    }
+
     stepModelGuard(now, turns, searchRoots) {
       const info = this.detectCurrentModelInfo(searchRoots);
       const switcher = info.switcher;
@@ -5451,6 +5725,11 @@
       const targetModel =
         (this.modelGuard && this.modelGuard.targetModel) ||
         D.sanitizeModelName(this.settings.preferredModel, '');
+      const rawThinkingLevel = D.sanitizeModelName(this.settings.preferredThinkingLevel, '');
+      const targetThinkingLevel =
+        typeof D.normalizeThinkingLevelForModel === 'function'
+          ? D.normalizeThinkingLevelForModel(targetModel, rawThinkingLevel)
+          : rawThinkingLevel;
       const lockActive = Boolean(
         this.settings.enabled && this.settings.modelLockEnabled && targetModel
       );
@@ -5459,6 +5738,25 @@
         this.modelMismatchActive = Boolean(
           targetModel && this.detectedModel && !D.isModelNameMatch(this.detectedModel, targetModel)
         );
+        return null;
+      }
+
+      // Protect active foreground typing / screen clicking from being interrupted by automatic model switching
+      if (!isManualActive && this.shouldDeferAutoModelSwitch(now, searchRoots)) {
+        if (this.modelGuard && !this.modelGuard.manual) {
+          this.modelGuard = null;
+          if (
+            this.statusKey === 'hudStatusModelSwitching' ||
+            this.statusKey === 'hudStatusModelChecking' ||
+            this.statusKey === 'hudStatusThinkingSwitching'
+          ) {
+            this.setStatus('hudStatusMonitoring');
+          }
+        }
+        if (switcher && !switcher.isGeneric && switcher.label) {
+          this.detectedModel = switcher.label;
+          this.modelMismatchActive = !D.isModelNameMatch(switcher.label, targetModel);
+        }
         return null;
       }
 
@@ -5550,8 +5848,29 @@
             };
           }
 
-          // Already selected in menu (e.g. narrow-screen icon-only button check)
+          // Already selected in menu (e.g. narrow-screen icon-only button check or thinking-level-only adjustment)
           if (selectedOpt && D.isModelNameMatch(selectedOpt.title, mg.targetModel)) {
+            const levelOpt = this.findBestThinkingLevelOption(openMenu.options, targetThinkingLevel, selectedOpt.el);
+            if (levelOpt && !levelOpt.selected && !isOptionSelected(levelOpt.el, this.win, this.doc)) {
+              this.clickFn(levelOpt.el, this.win, 1, this.randomFn);
+              if (isBackgroundOrUnfocused(this.doc, this.win) && levelOpt.el.isConnected !== false) {
+                this.triggerMainWorldClick(levelOpt.el, 1, 'thinking_level', levelOpt.title);
+              }
+              this.recordAutomatedAction(now);
+              mg.phase = 'verifying';
+              mg.phaseAt = now;
+              mg.chosenTitle = selectedOpt.title;
+              mg.thinkingLevelApplied = true;
+              this.setStatus('hudStatusThinkingSwitching', { level: targetThinkingLevel });
+              this.emitState();
+              return {
+                action: 'model_switch_thinking_level',
+                model: selectedOpt.title,
+                thinkingLevel: targetThinkingLevel,
+                element: levelOpt.el,
+                retryInMs: MODEL_SWITCH_VERIFY_SETTLE_MS
+              };
+            }
             dismissModelMenu(this.doc, this.win, triggerEl, openMenu.container, this.clickFn);
             this.modelGuard = null;
             this.modelSwitchFailures = 0;
@@ -5568,11 +5887,13 @@
             };
           }
 
-          // Score every candidate option in the open menu / bottom-sheet
-          const targetThinkingLevel = D.sanitizeModelName(this.settings.preferredThinkingLevel, '');
+          // Phase 1: Score ONLY genuine model options (skip pure thinking-level chips and non-model descriptions)
           let bestOpt = null;
           let bestScore = 0;
           for (const opt of openMenu.options) {
+            if (typeof D.isThinkingLevelOnlyLabel === 'function' && D.isThinkingLevelOnlyLabel(opt.title)) {
+              continue;
+            }
             const score = D.scoreModelMatch(opt.title, opt.fullText, mg.targetModel, targetThinkingLevel);
             if (score >= 60 && score > bestScore) {
               bestScore = score;
@@ -5611,26 +5932,7 @@
             } catch (_) {}
           }
 
-          // Also select matching thinking-level chip/option inside open menu if user locked a preferredThinkingLevel
-          if (targetThinkingLevel && typeof D.scoreThinkingLevelMatch === 'function' && openMenu.container) {
-            let bestLevelOpt = null;
-            let bestLevelScore = 0;
-            for (const opt of openMenu.options) {
-              if (!opt || opt.el === bestOpt.el || opt.disabled) continue;
-              const lvlScore = D.scoreThinkingLevelMatch(opt.title, opt.fullText, targetThinkingLevel);
-              if (lvlScore >= 65 && lvlScore > bestLevelScore) {
-                bestLevelScore = lvlScore;
-                bestLevelOpt = opt;
-              }
-            }
-            if (bestLevelOpt && !bestLevelOpt.selected && !isOptionSelected(bestLevelOpt.el, this.win, this.doc)) {
-              this.clickFn(bestLevelOpt.el, this.win, 1, this.randomFn);
-              if (isBackgroundOrUnfocused(this.doc, this.win) && bestLevelOpt.el.isConnected !== false) {
-                this.triggerMainWorldClick(bestLevelOpt.el, 1, 'thinking_level', bestLevelOpt.title);
-              }
-            }
-          }
-
+          // Phase 1: Select model FIRST (do not double-click thinking level in the same tick before model settles)
           this.clickFn(bestOpt.el, this.win, 1, this.randomFn);
           if (
             isBackgroundOrUnfocused(this.doc, this.win) &&
@@ -5645,6 +5947,10 @@
           mg.phaseAt = now;
           mg.chosenTitle = bestOpt.title;
           mg.optionEl = bestOpt.el;
+          mg.thinkingLevelApplied = Boolean(
+            !targetThinkingLevel ||
+              (typeof D.isThinkingLevelMatch === 'function' && D.isThinkingLevelMatch(bestOpt.title, targetThinkingLevel))
+          );
           this.setStatus('hudStatusModelChecking', { model: mg.targetModel });
           this.emitState();
           return {
@@ -5687,6 +5993,28 @@
           );
 
           if (triggerMatchesNow || menuSelectedMatches) {
+            // Phase 2: If menu stayed open after picking the model and user locked a supported thinking level, apply it now
+            if (targetThinkingLevel && !mg.thinkingLevelApplied && info.openMenu && info.openMenu.options) {
+              const bestLvl = this.findBestThinkingLevelOption(info.openMenu.options, targetThinkingLevel, mg.optionEl);
+              if (bestLvl && !bestLvl.selected && !isOptionSelected(bestLvl.el, this.win, this.doc)) {
+                this.clickFn(bestLvl.el, this.win, 1, this.randomFn);
+                if (isBackgroundOrUnfocused(this.doc, this.win) && bestLvl.el.isConnected !== false) {
+                  this.triggerMainWorldClick(bestLvl.el, 1, 'thinking_level', bestLvl.title);
+                }
+                mg.thinkingLevelApplied = true;
+                mg.phaseAt = now;
+                this.setStatus('hudStatusThinkingSwitching', { level: targetThinkingLevel });
+                this.emitState();
+                return {
+                  action: 'model_switch_thinking_level',
+                  model: mg.chosenTitle || mg.targetModel,
+                  thinkingLevel: targetThinkingLevel,
+                  element: bestLvl.el,
+                  retryInMs: MODEL_SWITCH_VERIFY_SETTLE_MS
+                };
+              }
+            }
+
             if (info.openMenu) {
               dismissModelMenu(this.doc, this.win, triggerEl, info.openMenu.container, this.clickFn);
             }
@@ -5810,7 +6138,6 @@
       }
 
       // Trigger clearly shows a model name that matches preferredModel
-      const targetThinkingLevel = D.sanitizeModelName(this.settings.preferredThinkingLevel, '');
       const hasThinkingLevelMismatch = Boolean(
         targetThinkingLevel &&
           switcher.label &&
@@ -5842,6 +6169,22 @@
       ) {
         this.modelMismatchActive = false;
         return null;
+      }
+
+      // Typing & click-to-write protection: NEVER open/click the model switcher menu while the user
+      // is clicking the screen, focusing the prompt box, or composing unsent text.
+      if (!isManualActive) {
+        const recentInteraction = Boolean(
+          this.lastUserInteractionAt > 0 &&
+            now - this.lastUserInteractionAt < USER_MODEL_INTERACTION_GRACE_MS
+        );
+        const composerFocused = isUserComposerFocused(this.doc);
+        const promptInputEl = findPromptInput(this.doc, this.win, searchRoots);
+        const hasUnsentDraft = Boolean(promptInputEl && readPromptInputText(promptInputEl).length > 0);
+        if (composerFocused || hasUnsentDraft || recentInteraction) {
+          this.modelMismatchActive = Boolean(!switcher.isGeneric);
+          return null;
+        }
       }
 
       // Mismatch or unverified icon-only trigger!
@@ -5902,6 +6245,23 @@
         );
       }
 
+      // If the model menu is ALREADY open (e.g. from a prior interaction), inspect/select directly
+      // instead of clicking switcher.el again (which would toggle the menu CLOSED and cause a false failure!).
+      const attemptNum = Math.min(maxRetries, this.modelSwitchFailures + 1);
+      if (info.openMenu) {
+        this.modelGuard = {
+          phase: 'selecting',
+          targetModel,
+          startedAt: now,
+          phaseAt: now,
+          openAttempts: 1,
+          manual: false,
+          inspectOnly: false,
+          triggerEl: switcher.el
+        };
+        return this.stepModelGuard(now, turns, searchRoots);
+      }
+
       // Open the model switcher menu to select targetModel
       this.clickFn(switcher.el, this.win, 1, this.randomFn);
       if (
@@ -5911,7 +6271,6 @@
       ) {
         this.triggerMainWorldClick(switcher.el, 1, 'model_trigger', switcher.label || 'Model');
       }
-      const attemptNum = Math.min(maxRetries, this.modelSwitchFailures + 1);
       this.modelGuard = {
         phase: 'selecting',
         targetModel,
@@ -7693,6 +8052,8 @@
     findModelSwitcherButton,
     findOpenModelMenu,
     extractUserSelectedModelFromEvent,
+    extractUserSelectedThinkingLevelFromEvent,
+    isUserComposerFocused,
     dismissModelMenu,
     findStandaloneErrorWithReload,
     findLatestUserQueryEditButton,
@@ -8207,19 +8568,89 @@
       engine.emitState();
     }
 
-    // Listen to manual user send & manual model selection in Gemini's native UI
+    // Listen to manual user interaction, typing, send & manual model/thinking-level selection in Gemini's native UI
+    function isEventInsideHud(ev) {
+      if (!ev) return false;
+      const path = typeof ev.composedPath === 'function' ? ev.composedPath() : null;
+      if (Array.isArray(path)) {
+        for (let i = 0; i < path.length; i++) {
+          const n = path[i];
+          if (n && n.nodeType === 1 && (n.id === 'gmah-hud' || (n.getAttribute && n.getAttribute('data-gmah-ignore') === 'true'))) {
+            return true;
+          }
+        }
+      }
+      let cur = ev.target;
+      let guard = 0;
+      while (cur && cur.nodeType === 1 && guard++ < 32) {
+        if (cur.id === 'gmah-hud' || (cur.getAttribute && cur.getAttribute('data-gmah-ignore') === 'true')) {
+          return true;
+        }
+        cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+      }
+      return false;
+    }
+
+    function isComposerTarget(target) {
+      if (!target || target.nodeType !== 1) return false;
+      try {
+        const tag = (target.tagName || '').toUpperCase();
+        if (tag === 'TEXTAREA' || tag === 'INPUT') return true;
+        if (target.getAttribute && target.getAttribute('contenteditable') === 'true') return true;
+        if (typeof target.closest === 'function' && target.closest('[contenteditable="true"], rich-textarea, .input-area, .prompt-input')) {
+          return true;
+        }
+        if (isInsideRichTextareaOrInputArea(target)) return true;
+      } catch (_) {}
+      return false;
+    }
+
+    function handlePointerDown(ev) {
+      if (!isContextAlive() || !ev.isTrusted) return;
+      if (isEventInsideHud(ev)) return;
+      const path = typeof ev.composedPath === 'function' ? ev.composedPath() : null;
+      const t = (path && path.length > 0 ? path[0] : null) || ev.target;
+      engine.recordUserInteraction({ abortAutoModelSwitch: isComposerTarget(t) });
+    }
+
+    function handleFocusIn(ev) {
+      if (!isContextAlive()) return;
+      if (isEventInsideHud(ev)) return;
+      const path = typeof ev.composedPath === 'function' ? ev.composedPath() : null;
+      const t = (path && path.length > 0 ? path[0] : null) || ev.target;
+      if (isComposerTarget(t)) {
+        engine.recordUserInteraction({ abortAutoModelSwitch: true });
+      }
+    }
+
+    function handleInput(ev) {
+      if (!isContextAlive() || !ev.isTrusted) return;
+      if (isEventInsideHud(ev)) return;
+      const path = typeof ev.composedPath === 'function' ? ev.composedPath() : null;
+      const t = (path && path.length > 0 ? path[0] : null) || ev.target;
+      if (isComposerTarget(t)) {
+        engine.recordUserInteraction({ abortAutoModelSwitch: true });
+      }
+    }
+
     function handleKeydown(ev) {
       if (!isContextAlive() || !ev.isTrusted) return;
+      if (isEventInsideHud(ev)) return;
       if ((ev.key === 'Enter' || ev.key === ' ') && !ev.isComposing) {
         const pickedModel = extractUserSelectedModelFromEvent(ev, document, window);
         if (pickedModel) {
           engine.recordUserSelectedModel(pickedModel);
           return;
         }
+        const pickedLevel = extractUserSelectedThinkingLevelFromEvent(ev, document, window);
+        if (pickedLevel) {
+          engine.recordUserSelectedThinkingLevel(pickedLevel);
+          return;
+        }
       }
+      const path = typeof ev.composedPath === 'function' ? ev.composedPath() : null;
+      const t = (path && path.length > 0 ? path[0] : null) || ev.target;
       if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
-        const path = typeof ev.composedPath === 'function' ? ev.composedPath() : null;
-        const t = (path && path.length > 0 ? path[0] : null) || ev.target;
         if (
           t &&
           t.nodeType === 1 &&
@@ -8228,22 +8659,32 @@
             (t.closest && t.closest('[contenteditable="true"]')))
         ) {
           engine.onUserManualPrompt();
+          return;
         }
       }
+      engine.recordUserInteraction({ abortAutoModelSwitch: isComposerTarget(t) });
     }
 
     function handleClick(ev) {
       if (!isContextAlive() || !ev.isTrusted) return;
+      if (isEventInsideHud(ev)) return;
       const pickedModel = extractUserSelectedModelFromEvent(ev, document, window);
       if (pickedModel) {
         engine.recordUserSelectedModel(pickedModel);
         return;
       }
+      const pickedLevel = extractUserSelectedThinkingLevelFromEvent(ev, document, window);
+      if (pickedLevel) {
+        engine.recordUserSelectedThinkingLevel(pickedLevel);
+        return;
+      }
+      const clickPath = typeof ev.composedPath === 'function' ? ev.composedPath() : null;
+      const clickTarget = (clickPath && clickPath.length > 0 ? clickPath[0] : null) || ev.target;
+      engine.recordUserInteraction({ abortAutoModelSwitch: isComposerTarget(clickTarget) });
       let btn = null;
-      if (typeof ev.composedPath === 'function') {
-        const path = ev.composedPath();
-        for (let i = 0; i < path.length; i++) {
-          const node = path[i];
+      if (Array.isArray(clickPath)) {
+        for (let i = 0; i < clickPath.length; i++) {
+          const node = clickPath[i];
           if (!node || node.nodeType !== 1) continue;
           const tag = (node.tagName || '').toUpperCase();
           const role = (node.getAttribute && node.getAttribute('role') || '').toLowerCase();
@@ -8476,6 +8917,9 @@
         try { hud.unmount(); } catch (_) {}
       }
       try {
+        document.removeEventListener('pointerdown', handlePointerDown, true);
+        document.removeEventListener('focusin', handleFocusIn, true);
+        document.removeEventListener('input', handleInput, true);
         document.removeEventListener('keydown', handleKeydown, true);
         document.removeEventListener('click', handleClick, true);
         document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -8493,6 +8937,9 @@
       }
     }
 
+    document.addEventListener('pointerdown', handlePointerDown, true);
+    document.addEventListener('focusin', handleFocusIn, true);
+    document.addEventListener('input', handleInput, true);
     document.addEventListener('keydown', handleKeydown, true);
     document.addEventListener('click', handleClick, true);
 

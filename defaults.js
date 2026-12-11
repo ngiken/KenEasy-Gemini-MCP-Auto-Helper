@@ -4,7 +4,7 @@
   const STORAGE_KEY = 'gmah_settings_v1';
   const STATS_KEY = 'gmah_stats_v1';
   const CHAT_OVERRIDES_KEY = 'gmah_chat_overrides_v1';
-  const SETTINGS_VERSION = 9;
+  const SETTINGS_VERSION = 10;
   const MAX_CHAT_OVERRIDES = 100;
 
   const CHAT_OVERRIDE_KEYS = [
@@ -19,12 +19,11 @@
   ];
 
   const MODEL_PRESETS = [
+    'Auto',
     '4 Hydrogen',
     '4 Neon',
-    '4 Argon',
     '4 Carbon',
-    '4 Oxygen',
-    '3.5 Flash-Lite'
+    '4 Argon'
   ];
 
   const THINKING_LEVEL_PRESETS = [
@@ -42,16 +41,54 @@
   ];
 
   const MODEL_ALIAS_GROUPS = [
+    ['auto', '自动', '自動', 'オート'],
     ['fast', '快速', '高速', '极速', '極速'],
     ['thinking', '思考', '思考模式', '思考モード', '深度思考', '推理'],
     ['pro', '专业版', '專業版'],
     ['4 hydrogen', 'gemini 4 hydrogen', 'hydrogen'],
     ['4 neon', 'gemini 4 neon', 'neon'],
     ['4 argon', 'gemini 4 argon', 'argon'],
-    ['4 carbon', 'gemini 4 carbon', 'carbon'],
-    ['4 oxygen', 'gemini 4 oxygen', 'oxygen'],
-    ['3.5 flash-lite', 'gemini 3.5 flash-lite', 'flash-lite']
+    ['4 carbon', 'gemini 4 carbon', 'carbon']
   ];
+
+  const MODEL_NON_MODEL_DESCRIPTION_KEYWORDS = [
+    'deep analyze',
+    'deep analysis',
+    'deeper analysis',
+    'deep research',
+    'everyday help',
+    'help with everyday tasks',
+    'all-around help',
+    'fast all-around',
+    'code & complex work',
+    'complex work',
+    'complex math',
+    'guided learning',
+    'create image',
+    'create video',
+    'temporary chat',
+    'canvas',
+    '深度分析',
+    '深度研究',
+    '日常帮助',
+    '日常幫助',
+    '代码与复杂任务',
+    '代碼與複雜任務',
+    '复杂任务',
+    '複雜任務',
+    '快速全能',
+    '临时对话',
+    '臨時對話'
+  ];
+
+  const REMOVED_PHANTOM_MODELS = new Set([
+    '4 oxygen',
+    'gemini 4 oxygen',
+    'oxygen',
+    '3.5 flash-lite',
+    'gemini 3.5 flash-lite',
+    'flash-lite'
+  ]);
 
   const KEYWORD_GROUPS = [
     {
@@ -607,9 +644,9 @@
     'zh-CN': {
       langLabel: '简体',
       hudTitle: 'MCP 助手',
-      betaBadge: '3.0.0',
-      betaBadgeTitle: '正式发布版 (3.0.0)',
-      hudTitleTip: '按住左键拖拽 · 点击标题折叠展开 · 3.0.0',
+      betaBadge: '3.1.0',
+      betaBadgeTitle: '正式发布版 (3.1.0)',
+      hudTitleTip: '按住左键拖拽 · 点击标题折叠展开 · 3.1.0',
       minBtnTitle: '最小化 / 展开',
       themeToggleToLight: '切换浅色模式',
       themeToggleToDark: '切换深色模式',
@@ -682,7 +719,7 @@
       inspectAddedAllow: '已加允许 ✓',
       inspectAddCont: '+继续词',
       inspectAddedCont: '已加继续 ✓',
-      logReady: '🚀 Gemini MCP Auto Helper 3.0.0 已就绪',
+      logReady: '🚀 Gemini MCP Auto Helper 3.1.0 已就绪',
       logClickedAllow: '✅ 自动点击[{tag}]：「{label}」',
       logRetriedAllow: '🔁 后台重试点击允许：「{label}」 ({attempt}/{max})',
       logClickedContinue: '▶️ 自动点击继续：「{label}」 ({task}/{max})',
@@ -714,7 +751,7 @@
       tagSingleAllow: '允许',
       popupTitle: 'Gemini MCP 助手',
       popupSubtitle: '后台自动允许 · 无推荐自动续接 · 预设模型锁定',
-      popupBetaNotice: '✅ 正式发布版 (3.0.0)',
+      popupBetaNotice: '✅ 正式发布版 (3.1.0)',
       popupMasterTitle: '总开关',
       popupThemeLight: '☀️ 浅色模式',
       popupThemeDark: '🌙 深色模式',
@@ -868,12 +905,16 @@
       secModelLock: '默认模型锁定与自动切换',
       lblModelLockEnable: '启用默认模型锁定（偏离自动切回，不可用时报错停止）',
       lblPreferredModel: '默认工作模型（可点选预设或输入任意模型名）',
-      phPreferredModel: '例如：4 Hydrogen、4 Neon、4 Argon、4 Carbon',
+      phPreferredModel: '例如：Auto、4 Hydrogen、4 Neon、4 Carbon',
       lblThinkingLevel: '思考等级（Thinking Level）',
       phThinkingLevel: '例如：Low、Medium、High、XHigh',
       thinkingLevelAuto: '不限',
+      thinkingLevelUnsupportedHint: '当前模型由系统自动决定思考深度，无需手动设定',
       toastThinkingLevelSet: '已设置思考等级为：{level}',
       toastThinkingLevelAuto: '已将思考等级设为不限（跟随默认）',
+      toastThinkingLevelClamped: '「{model}」不支持更高思考等级，已自动调整为 {level}',
+      logThinkingLevelSet: '🧠 已记录思考等级为：「{level}」',
+      hudStatusThinkingSwitching: '🧠 正在切换思考等级为「{level}」...',
       hudRowThinkingLevel: '思考等级',
       lblDefaultKeywordsTitle: '内置默认关键词管理（可逐个关闭/恢复或删除）',
       lblDefaultKeywordsHint: '显示当前生效的内置关键词与自定义关键词；点击芯片即可关闭/恢复，点 × 可删除',
@@ -913,7 +954,7 @@
       lblStopOnModelUnavailable: '目标模型不可用或反复被切回时立即报错停止',
       btnUseCurrentModel: '使用当前模型',
       btnDetectModels: '探测模型',
-      btnSwitchModelNow: '🔄 立即检测并切回默认模型',
+      btnSwitchModelNow: '🔄 立即切回',
       toastModelSetCurrent: '已将默认模型设为当前模型：「{model}」',
       toastModelNotDetected: '未能在当前页面检测到模型名称，请先打开 Gemini 对话页',
       toastModelDetectedCount: '已从页面探测到 {count} 个可选模型',
@@ -955,9 +996,9 @@
     'zh-TW': {
       langLabel: '繁體',
       hudTitle: 'MCP 助手',
-      betaBadge: '3.0.0',
-      betaBadgeTitle: '正式發布版 (3.0.0)',
-      hudTitleTip: '按住左鍵拖曳 · 點擊標題折疊展開 · 3.0.0',
+      betaBadge: '3.1.0',
+      betaBadgeTitle: '正式發布版 (3.1.0)',
+      hudTitleTip: '按住左鍵拖曳 · 點擊標題折疊展開 · 3.1.0',
       minBtnTitle: '最小化 / 展開',
       themeToggleToLight: '切換淺色模式',
       themeToggleToDark: '切換深色模式',
@@ -1030,7 +1071,7 @@
       inspectAddedAllow: '已加允許 ✓',
       inspectAddCont: '+繼續詞',
       inspectAddedCont: '已加繼續 ✓',
-      logReady: '🚀 Gemini MCP Auto Helper 3.0.0 已就緒',
+      logReady: '🚀 Gemini MCP Auto Helper 3.1.0 已就緒',
       logClickedAllow: '✅ 自動點擊[{tag}]：「{label}」',
       logRetriedAllow: '🔁 背景重試點擊允許：「{label}」 ({attempt}/{max})',
       logClickedContinue: '▶️ 自動點擊繼續：「{label}」 ({task}/{max})',
@@ -1062,7 +1103,7 @@
       tagSingleAllow: '允許',
       popupTitle: 'Gemini MCP 助手',
       popupSubtitle: '背景自動允許 · 無推薦自動續接 · 預設模型鎖定',
-      popupBetaNotice: '✅ 正式發布版 (3.0.0)',
+      popupBetaNotice: '✅ 正式發布版 (3.1.0)',
       popupMasterTitle: '總開關',
       popupThemeLight: '☀️ 淺色模式',
       popupThemeDark: '🌙 深色模式',
@@ -1216,12 +1257,16 @@
       secModelLock: '預設模型鎖定與自動切換',
       lblModelLockEnable: '啟用預設模型鎖定（偏離自動切回，不可用時報錯停止）',
       lblPreferredModel: '預設工作模型（點選上方預設，或手動輸入）',
-      phPreferredModel: '例如：4 Hydrogen、4 Neon、4 Argon、4 Carbon',
+      phPreferredModel: '例如：Auto、4 Hydrogen、4 Neon、4 Carbon',
       lblThinkingLevel: '思考等級（Thinking Level）',
       phThinkingLevel: '例如：Low、Medium、High、XHigh',
       thinkingLevelAuto: '不限',
+      thinkingLevelUnsupportedHint: '目前模型由系統自動決定思考深度，無需手動設定',
       toastThinkingLevelSet: '已設定思考等級為：{level}',
       toastThinkingLevelAuto: '已將思考等級設為不限（跟隨預設）',
+      toastThinkingLevelClamped: '「{model}」不支援更高思考等級，已自動調整為 {level}',
+      logThinkingLevelSet: '🧠 已記錄思考等級為：「{level}」',
+      hudStatusThinkingSwitching: '🧠 正在切換思考等級為「{level}」...',
       hudRowThinkingLevel: '思考等級',
       lblDefaultKeywordsTitle: '內建預設關鍵詞管理（可逐個關閉/恢復或刪除）',
       lblDefaultKeywordsHint: '清楚列出目前生效的內建與自訂關鍵詞；點擊即可停用/啟用，點 × 可刪除',
@@ -1261,7 +1306,7 @@
       lblStopOnModelUnavailable: '目標模型不可用或反覆被切回時立即報錯停止',
       btnUseCurrentModel: '使用目前模型',
       btnDetectModels: '探測模型',
-      btnSwitchModelNow: '🔄 立即偵測並切回預設模型',
+      btnSwitchModelNow: '🔄 立即切回',
       toastModelSetCurrent: '已將預設模型設為目前模型：「{model}」',
       toastModelNotDetected: '未能在目前頁面偵測到模型名稱，請先開啟 Gemini 對話頁',
       toastModelDetectedCount: '已從頁面探測到 {count} 個可選模型',
@@ -1303,9 +1348,9 @@
     en: {
       langLabel: 'EN',
       hudTitle: 'MCP Helper',
-      betaBadge: '3.0.0',
-      betaBadgeTitle: 'Stable Release (3.0.0)',
-      hudTitleTip: 'Hold & drag to move · Click title to collapse · 3.0.0',
+      betaBadge: '3.1.0',
+      betaBadgeTitle: 'Stable Release (3.1.0)',
+      hudTitleTip: 'Hold & drag to move · Click title to collapse · 3.1.0',
       minBtnTitle: 'Minimize / Expand',
       themeToggleToLight: 'Switch to Light Mode',
       themeToggleToDark: 'Switch to Dark Mode',
@@ -1378,7 +1423,7 @@
       inspectAddedAllow: 'Added ✓',
       inspectAddCont: '+Continue',
       inspectAddedCont: 'Added ✓',
-      logReady: '🚀 Gemini MCP Auto Helper 3.0.0 ready',
+      logReady: '🚀 Gemini MCP Auto Helper 3.1.0 ready',
       logClickedAllow: '✅ Auto-clicked [{tag}]: "{label}"',
       logRetriedAllow: '🔁 Background retry Allow: "{label}" ({attempt}/{max})',
       logClickedContinue: '▶️ Auto-clicked Continue: "{label}" ({task}/{max})',
@@ -1410,7 +1455,7 @@
       tagSingleAllow: 'Allow',
       popupTitle: 'Gemini MCP Helper',
       popupSubtitle: 'True BG Run · Missing-Chip Auto-Send · Preset Model Lock',
-      popupBetaNotice: '✅ Stable Release (3.0.0)',
+      popupBetaNotice: '✅ Stable Release (3.1.0)',
       popupMasterTitle: 'Master Switch',
       popupThemeLight: '☀️ Light',
       popupThemeDark: '🌙 Dark',
@@ -1564,12 +1609,16 @@
       secModelLock: 'Default Model Lock & Auto-Switch',
       lblModelLockEnable: 'Lock default model (auto-switch back, stop on error if unavailable)',
       lblPreferredModel: 'Default working model (pick a preset or enter any model name)',
-      phPreferredModel: 'e.g. 4 Hydrogen, 4 Neon, 4 Argon, 4 Carbon',
+      phPreferredModel: 'e.g. Auto, 4 Hydrogen, 4 Neon, 4 Carbon',
       lblThinkingLevel: 'Thinking Level',
       phThinkingLevel: 'e.g. Low, Medium, High, XHigh',
       thinkingLevelAuto: 'Any',
+      thinkingLevelUnsupportedHint: 'Managed automatically for this model',
       toastThinkingLevelSet: 'Thinking level set to: {level}',
       toastThinkingLevelAuto: 'Thinking level set to Any (default)',
+      toastThinkingLevelClamped: '"{model}" does not support a higher thinking level; adjusted to {level}',
+      logThinkingLevelSet: '🧠 Recorded thinking level: "{level}"',
+      hudStatusThinkingSwitching: '🧠 Switching thinking level to "{level}"...',
       hudRowThinkingLevel: 'Thinking',
       lblDefaultKeywordsTitle: 'Built-in Keyword Manager (Toggle, Delete, or Restore)',
       lblDefaultKeywordsHint: 'Inspect active built-in & custom keywords; click a chip to disable/enable, or × to delete',
@@ -1609,7 +1658,7 @@
       lblStopOnModelUnavailable: 'Stop with error if target model is unavailable or keeps reverting',
       btnUseCurrentModel: 'Use Current',
       btnDetectModels: 'Detect Models',
-      btnSwitchModelNow: '🔄 Check & Switch to Default Model Now',
+      btnSwitchModelNow: '🔄 Switch Now',
       toastModelSetCurrent: 'Default model set to active model: "{model}"',
       toastModelNotDetected: 'Could not detect model on current tab; open a Gemini chat first',
       toastModelDetectedCount: 'Detected {count} models on page',
@@ -1651,9 +1700,9 @@
     ja: {
       langLabel: '日本語',
       hudTitle: 'MCP ヘルパー',
-      betaBadge: '3.0.0',
-      betaBadgeTitle: '正式リリース版 (3.0.0)',
-      hudTitleTip: '左押下ドラッグで移動 · クリックで開閉 · 3.0.0',
+      betaBadge: '3.1.0',
+      betaBadgeTitle: '正式リリース版 (3.1.0)',
+      hudTitleTip: '左押下ドラッグで移動 · クリックで開閉 · 3.1.0',
       minBtnTitle: '最小化 / 展開',
       themeToggleToLight: 'ライトモードへ切替',
       themeToggleToDark: 'ダークモードへ切替',
@@ -1726,7 +1775,7 @@
       inspectAddedAllow: '追加済 ✓',
       inspectAddCont: '+続行語',
       inspectAddedCont: '追加済 ✓',
-      logReady: '🚀 Gemini MCP Auto Helper 3.0.0 準備完了',
+      logReady: '🚀 Gemini MCP Auto Helper 3.1.0 準備完了',
       logClickedAllow: '✅ 自動クリック[{tag}]: 「{label}」',
       logRetriedAllow: '🔁 バックグラウンド再試行(許可): 「{label}」 ({attempt}/{max})',
       logClickedContinue: '▶️ 自動続行クリック: 「{label}」 ({task}/{max})',
@@ -1758,7 +1807,7 @@
       tagSingleAllow: '許可',
       popupTitle: 'Gemini MCP ヘルパー',
       popupSubtitle: 'バックグラウンド対応 · 候補欠落時の自動送信 · プリセット固定',
-      popupBetaNotice: '✅ 正式リリース版 (3.0.0)',
+      popupBetaNotice: '✅ 正式リリース版 (3.1.0)',
       popupMasterTitle: 'マスタースイッチ',
       popupThemeLight: '☀️ ライト',
       popupThemeDark: '🌙 ダーク',
@@ -1912,12 +1961,16 @@
       secModelLock: '既定モデル固定と自動切替',
       lblModelLockEnable: '既定モデル固定を有効化（変化時に自動復帰、不可時はエラー停止）',
       lblPreferredModel: '既定の作業モデル（プリセット選択または自由入力）',
-      phPreferredModel: '例：4 Hydrogen、4 Neon、4 Argon、4 Carbon',
+      phPreferredModel: '例：Auto、4 Hydrogen、4 Neon、4 Carbon',
       lblThinkingLevel: '思考レベル（Thinking Level）',
       phThinkingLevel: '例：Low、Medium、High、XHigh',
       thinkingLevelAuto: '指定なし',
+      thinkingLevelUnsupportedHint: 'このモデルは思考レベルが自動管理されます',
       toastThinkingLevelSet: '思考レベルを設定しました：{level}',
       toastThinkingLevelAuto: '思考レベルを指定なし（既定）にしました',
+      toastThinkingLevelClamped: '「{model}」は上位思考レベル非対応のため {level} に調整しました',
+      logThinkingLevelSet: '🧠 思考レベルを記録しました：「{level}」',
+      hudStatusThinkingSwitching: '🧠 思考レベルを「{level}」へ切替中...',
       hudRowThinkingLevel: '思考レベル',
       lblDefaultKeywordsTitle: '内蔵キーワード管理（個別オフ・削除・復元）',
       lblDefaultKeywordsHint: '有効な内蔵・カスタム語句を確認；クリックで無効/有効切替、×で削除',
@@ -1957,7 +2010,7 @@
       lblStopOnModelUnavailable: '対象モデルが利用不可・戻され続ける場合はエラー停止する',
       btnUseCurrentModel: '現在モデルを使用',
       btnDetectModels: 'モデル検出',
-      btnSwitchModelNow: '🔄 今すぐ既定モデルを確認・切替',
+      btnSwitchModelNow: '🔄 今すぐ切替',
       toastModelSetCurrent: '既定モデルを現在のモデルに設定しました：「{model}」',
       toastModelNotDetected: '現在のページからモデルを検出できませんでした',
       toastModelDetectedCount: 'ページから {count} 件のモデルを検出しました',
@@ -2092,7 +2145,9 @@
     if (typeof str !== 'string') return '';
     return stripEdgePunctuation(str)
       .replace(/[▾▼⌄›>]+$/g, '')
+      .replace(/[·•|｜/／–—]+/g, ' ')
       .replace(/\b(\d+)\.0\b/g, '$1')
+      .replace(/\b(4)\s*[-_]\s*(hydrogen|neon|argon|carbon)\b/gi, '$1 $2')
       .replace(/\s+/g, ' ')
       .trim();
   }
@@ -2169,11 +2224,27 @@
     return -1;
   }
 
+  function hasStandaloneCjkToken(haystack, ch) {
+    if (!haystack || !ch) return false;
+    if (haystack === ch) return true;
+    try {
+      const re = new RegExp(`(?:^|[\\s(（\\[·•:/\\-|])${escapeRegex(ch)}(?:$|[\\s)）\\]·•:/\\-|])`);
+      return re.test(haystack);
+    } catch (_) {
+      return false;
+    }
+  }
+
   function detectThinkingLevelGroupInText(norm) {
     if (!norm) return -1;
     // Scan from highest specificity (XHigh -> High -> Medium -> Low) so "Extra High" never resolves to "High"
     for (let i = THINKING_LEVEL_ALIAS_GROUPS.length - 1; i >= 0; i--) {
       for (const alias of THINKING_LEVEL_ALIAS_GROUPS[i]) {
+        // Single CJK chars ('低', '中', '高') must stand alone (never match inside '思考中', '高速', '高级', etc.)
+        if (!isAsciiWord(alias) && alias.length === 1) {
+          if (hasStandaloneCjkToken(norm, alias)) return i;
+          continue;
+        }
         if (hasWordBoundaryMatch(norm, alias)) return i;
       }
     }
@@ -2216,6 +2287,110 @@
     return scoreThinkingLevelMatch(currentText, currentText, targetLevel) >= 65;
   }
 
+  function canonicalizeThinkingLevel(raw) {
+    const norm = normalizeModelName(raw);
+    if (!norm) return '';
+    const grp = getThinkingLevelGroupIndex(norm);
+    if (grp >= 0 && THINKING_LEVEL_PRESETS[grp]) {
+      return THINKING_LEVEL_PRESETS[grp];
+    }
+    return '';
+  }
+
+  function isThinkingLevelOnlyLabel(raw) {
+    const norm = normalizeModelName(raw);
+    if (!norm) return false;
+    return getThinkingLevelGroupIndex(norm) >= 0;
+  }
+
+  function isNonModelDescriptionText(raw) {
+    const norm = normalizeModelName(raw);
+    if (!norm) return true;
+    if (REMOVED_PHANTOM_MODELS.has(norm)) return true;
+    if (isThinkingLevelOnlyLabel(norm)) return true;
+    const bare = stripGeminiBrandPrefix(norm);
+    if (getModelAliasGroupIndex(bare) >= 0) return false;
+    if (/\b(?:2\.0|2\.5|3(?:\.[01])?|4)\s*(?:pro|flash|ultra|hydrogen|neon|argon|carbon)\b/i.test(bare)) {
+      return false;
+    }
+    return Boolean(containsKeyword(norm, MODEL_NON_MODEL_DESCRIPTION_KEYWORDS));
+  }
+
+  function canonicalizeModelName(raw) {
+    const clean = sanitizeModelName(raw, '');
+    if (!clean) return '';
+    const norm = normalizeModelName(clean);
+    if (!norm || isNonModelDescriptionText(norm)) return '';
+    const bare = stripGeminiBrandPrefix(norm);
+    // Canonicalize Gemini 4 element models even when option text appends subtitle/thinking level
+    const g4Map = [
+      { preset: '4 Hydrogen', aliases: ['4 hydrogen', 'hydrogen'] },
+      { preset: '4 Neon', aliases: ['4 neon', 'neon'] },
+      { preset: '4 Carbon', aliases: ['4 carbon', 'carbon'] },
+      { preset: '4 Argon', aliases: ['4 argon', 'argon'] }
+    ];
+    for (const item of g4Map) {
+      for (const alias of item.aliases) {
+        if (bare === alias || hasWordBoundaryMatch(bare, alias)) {
+          return item.preset;
+        }
+      }
+    }
+    if (getModelAliasGroupIndex(bare) === 0) return 'Auto';
+    return clean;
+  }
+
+  function isRecognizedModelName(raw) {
+    const norm = normalizeModelName(raw);
+    if (!norm || norm.length > 48) return false;
+    if (isNonModelDescriptionText(norm)) return false;
+    const bare = stripGeminiBrandPrefix(norm);
+    if (!bare) return false;
+    if (getModelAliasGroupIndex(bare) >= 0 || getLeadingModelAliasGroupIndex(bare) >= 0) {
+      return true;
+    }
+    if (/\b(?:2\.0|2\.5|3(?:\.[01])?|4)\s*(?:pro|flash|ultra|hydrogen|neon|argon|carbon|thinking|fast)\b/i.test(bare)) {
+      return true;
+    }
+    return false;
+  }
+
+  function getSupportedThinkingLevels(modelName) {
+    const clean = sanitizeModelName(modelName, '');
+    if (!clean) {
+      return THINKING_LEVEL_PRESETS.slice();
+    }
+    const norm = normalizeModelName(clean);
+    const bare = stripGeminiBrandPrefix(norm);
+    const grp = getModelAliasGroupIndex(bare) >= 0
+      ? getModelAliasGroupIndex(bare)
+      : getLeadingModelAliasGroupIndex(bare);
+    // Group 0: Auto, Group 1: Fast -> no manual thinking level
+    if (grp === 0 || grp === 1) {
+      return [];
+    }
+    // Group 4: 4 Hydrogen, Group 5: 4 Neon -> full Low / Medium / High / XHigh
+    if (grp === 4 || grp === 5) {
+      return ['Low', 'Medium', 'High', 'XHigh'];
+    }
+    // 4 Carbon, 4 Argon, Pro, Thinking, and other models -> no XHigh (max High)
+    return ['Low', 'Medium', 'High'];
+  }
+
+  function normalizeThinkingLevelForModel(modelName, level) {
+    const raw = sanitizeModelName(level, '');
+    if (!raw) return '';
+    const supported = getSupportedThinkingLevels(modelName);
+    if (supported.length === 0) return '';
+    const canonical = canonicalizeThinkingLevel(raw) || raw;
+    const exactMatch = supported.find((l) => l.toLowerCase() === canonical.toLowerCase());
+    if (exactMatch) return exactMatch;
+    if (canonical.toLowerCase() === 'xhigh') {
+      return supported.includes('High') ? 'High' : supported[supported.length - 1];
+    }
+    return '';
+  }
+
   /**
    * Scores how well a candidate model label matches a user's target model name.
    * Returns 0 for non-matches or upsell/promo items, and up to 100 (or 110 with thinking-level match) for exact matches.
@@ -2251,36 +2426,48 @@
       if (targetGroup >= 0 && titleGroup >= 0) {
         baseScore = targetGroup === titleGroup ? 90 : 0;
       } else {
-        // Prevent cross-tier false match (e.g. target "Pro" must NOT match "Thinking with 3 Pro" or "Fast")
-        const titleLeadingGroup = getLeadingModelAliasGroupIndex(titleNorm);
-        if (targetGroup >= 0 && titleLeadingGroup >= 0 && titleLeadingGroup !== targetGroup) {
-          return 0;
+        // For Gemini 4 element models (groups >= 4), check explicit element alias containment BEFORE tier-prefix guard
+        // so compound labels like "Thinking · 4 Neon" or "Pro (4 Carbon)" still match "4 Neon" / "4 Carbon".
+        if (targetGroup >= 4 && titleBare) {
+          for (const alias of MODEL_ALIAS_GROUPS[targetGroup]) {
+            if (hasWordBoundaryMatch(titleBare, alias)) {
+              baseScore = startsWithWordBoundary(titleBare, alias) ? 88 : 82;
+              break;
+            }
+          }
         }
-        // 3. Alias prefix match (e.g. target "Thinking", title "Thinking with 3 Pro" or "思考 (3 Pro)")
-        if (targetGroup >= 0 && titleLeadingGroup === targetGroup) {
-          baseScore = 85;
-        } else if (titleBare && targetBare && startsWithWordBoundary(titleBare, targetBare)) {
-          // 4. Title starts with target with word boundary (e.g. target "2.5 Pro", title "2.5 Pro (experimental)")
-          baseScore = 80;
-        } else if (titleBare && targetBare && hasWordBoundaryMatch(titleBare, targetBare)) {
-          // 5. Title contains target with word boundary (e.g. target "2.5 Pro", title "Gemini 2.5 Pro Preview")
-          baseScore = 70;
-        } else if (!titleNorm && fullNorm) {
-          // 6. Fallback against full text ONLY when title is empty (e.g. icon-only button with aria-label)
-          if (fullNorm === targetNorm) {
-            baseScore = 95;
-          } else {
-            const fullBare = stripGeminiBrandPrefix(fullNorm);
-            if (targetGroup >= 0) {
-              for (const alias of MODEL_ALIAS_GROUPS[targetGroup]) {
-                if (hasWordBoundaryMatch(fullBare, alias)) {
-                  baseScore = 65;
-                  break;
+        if (!baseScore) {
+          // Prevent cross-tier false match (e.g. target "Pro" must NOT match "Thinking with 3 Pro" or "Fast")
+          const titleLeadingGroup = getLeadingModelAliasGroupIndex(titleNorm);
+          if (targetGroup >= 0 && titleLeadingGroup >= 0 && titleLeadingGroup !== targetGroup) {
+            return 0;
+          }
+          // 3. Alias prefix match (e.g. target "Thinking", title "Thinking with 3 Pro" or "思考 (3 Pro)")
+          if (targetGroup >= 0 && titleLeadingGroup === targetGroup) {
+            baseScore = 85;
+          } else if (titleBare && targetBare && startsWithWordBoundary(titleBare, targetBare)) {
+            // 4. Title starts with target with word boundary (e.g. target "2.5 Pro", title "2.5 Pro (experimental)")
+            baseScore = 80;
+          } else if (titleBare && targetBare && hasWordBoundaryMatch(titleBare, targetBare)) {
+            // 5. Title contains target with word boundary (e.g. target "2.5 Pro", title "Gemini 2.5 Pro Preview")
+            baseScore = 70;
+          } else if (!titleNorm && fullNorm) {
+            // 6. Fallback against full text ONLY when title is empty (e.g. icon-only button with aria-label)
+            if (fullNorm === targetNorm) {
+              baseScore = 95;
+            } else {
+              const fullBare = stripGeminiBrandPrefix(fullNorm);
+              if (targetGroup >= 0) {
+                for (const alias of MODEL_ALIAS_GROUPS[targetGroup]) {
+                  if (hasWordBoundaryMatch(fullBare, alias)) {
+                    baseScore = 65;
+                    break;
+                  }
                 }
               }
-            }
-            if (!baseScore && targetBare && hasWordBoundaryMatch(fullBare, targetBare)) {
-              baseScore = 60;
+              if (!baseScore && targetBare && hasWordBoundaryMatch(fullBare, targetBare)) {
+                baseScore = 60;
+              }
             }
           }
         }
@@ -2405,6 +2592,15 @@
       src.deletedDefaultKeywords,
       DEFAULT_SETTINGS.deletedDefaultKeywords
     );
+    const preferredModel =
+      typeof src.preferredModel === 'string'
+        ? sanitizeModelName(src.preferredModel, '')
+        : DEFAULT_SETTINGS.preferredModel;
+    const rawThinkingLevel =
+      typeof src.preferredThinkingLevel === 'string'
+        ? sanitizeModelName(src.preferredThinkingLevel, '')
+        : DEFAULT_SETTINGS.preferredThinkingLevel;
+    const preferredThinkingLevel = normalizeThinkingLevelForModel(preferredModel, rawThinkingLevel);
     return {
       settingsVersion:
         typeof src.settingsVersion === 'number' && Number.isFinite(src.settingsVersion)
@@ -2558,14 +2754,8 @@
         typeof src.modelLockEnabled === 'boolean'
           ? src.modelLockEnabled
           : DEFAULT_SETTINGS.modelLockEnabled,
-      preferredModel:
-        typeof src.preferredModel === 'string'
-          ? sanitizeModelName(src.preferredModel, '')
-          : DEFAULT_SETTINGS.preferredModel,
-      preferredThinkingLevel:
-        typeof src.preferredThinkingLevel === 'string'
-          ? sanitizeModelName(src.preferredThinkingLevel, '')
-          : DEFAULT_SETTINGS.preferredThinkingLevel,
+      preferredModel,
+      preferredThinkingLevel,
       disabledDefaultKeywords,
       deletedDefaultKeywords,
       maxModelSwitchRetries: clampNumber(
@@ -2706,6 +2896,24 @@
         }
         if (raw.modelLockEnabled === false && raw.preferredModel === 'Pro') {
           patch.preferredModel = '';
+        }
+      }
+      if (ver < 10) {
+        const curModel = typeof patch.preferredModel === 'string'
+          ? patch.preferredModel
+          : (typeof raw.preferredModel === 'string' ? raw.preferredModel : '');
+        const normCur = normalizeModelName(curModel);
+        if (normCur && (REMOVED_PHANTOM_MODELS.has(normCur) || isNonModelDescriptionText(curModel))) {
+          patch.preferredModel = '';
+          patch.preferredThinkingLevel = '';
+        } else {
+          const canonModel = curModel ? canonicalizeModelName(curModel) : '';
+          if (canonModel && canonModel !== curModel) {
+            patch.preferredModel = canonModel;
+          }
+          const finalModel = canonModel || curModel;
+          const curLevel = typeof raw.preferredThinkingLevel === 'string' ? raw.preferredThinkingLevel : '';
+          patch.preferredThinkingLevel = normalizeThinkingLevelForModel(finalModel, curLevel);
         }
       }
       const upgraded = mergeSettings(Object.assign({}, raw, patch));
@@ -3006,6 +3214,7 @@
     THINKING_LEVEL_PRESETS,
     THINKING_LEVEL_ALIAS_GROUPS,
     MODEL_ALIAS_GROUPS,
+    MODEL_NON_MODEL_DESCRIPTION_KEYWORDS,
     KEYWORD_GROUPS,
     SETTINGS_VERSION,
     SUPPORTED_LANGUAGES,
@@ -3027,6 +3236,13 @@
     normalizeModelName,
     scoreThinkingLevelMatch,
     isThinkingLevelMatch,
+    canonicalizeThinkingLevel,
+    isThinkingLevelOnlyLabel,
+    isNonModelDescriptionText,
+    canonicalizeModelName,
+    isRecognizedModelName,
+    getSupportedThinkingLevels,
+    normalizeThinkingLevelForModel,
     scoreModelMatch,
     isModelNameMatch,
     normalizeText,

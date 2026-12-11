@@ -262,7 +262,7 @@
       // Strictly use curated preset models (no scraped/garbled DOM labels)
       const presets = Array.isArray(D.MODEL_PRESETS)
         ? D.MODEL_PRESETS
-        : ['4 Hydrogen', '4 Neon', '4 Argon', '4 Carbon', '4 Oxygen', '3.5 Flash-Lite'];
+        : ['Auto', '4 Hydrogen', '4 Neon', '4 Carbon', '4 Argon'];
       for (const name of presets) {
         if (typeof name !== 'string' || !name.trim()) continue;
         const clean = name.trim();
@@ -273,9 +273,21 @@
         chip.addEventListener('click', () => {
           const inp = byId('preferredModel');
           if (inp) inp.value = clean;
+          const prevLevel = currentSettings && currentSettings.preferredThinkingLevel ? currentSettings.preferredThinkingLevel : '';
+          const nextLevel =
+            typeof D.normalizeThinkingLevelForModel === 'function'
+              ? D.normalizeThinkingLevelForModel(clean, prevLevel)
+              : prevLevel;
+          const wasClamped = Boolean(prevLevel && nextLevel && prevLevel.toLowerCase() !== nextLevel.toLowerCase());
+          const toastMsg = wasClamped
+            ? tr('toastThinkingLevelClamped', { model: clean, level: nextLevel })
+            : tr('toastModelSetCurrent', { model: clean });
           saveSettings(
-            Object.assign({}, readSettingsFromForm(), { preferredModel: clean }),
-            tr('toastModelSetCurrent', { model: clean })
+            Object.assign({}, readSettingsFromForm(), {
+              preferredModel: clean,
+              preferredThinkingLevel: nextLevel
+            }),
+            toastMsg
           );
         });
         wrap.appendChild(chip);
@@ -287,10 +299,20 @@
       if (!wrap || !d || typeof d.createElement !== 'function') return;
       wrap.textContent = '';
       const s = settings || currentSettings || D.DEFAULT_SETTINGS;
+      const supported =
+        typeof D.getSupportedThinkingLevels === 'function'
+          ? D.getSupportedThinkingLevels(s.preferredModel)
+          : (Array.isArray(D.THINKING_LEVEL_PRESETS) ? D.THINKING_LEVEL_PRESETS : ['Low', 'Medium', 'High', 'XHigh']);
+
+      if (supported.length === 0) {
+        const hint = d.createElement('span');
+        hint.className = 'hint-text thinking-unsupported-hint';
+        hint.textContent = tr('thinkingLevelUnsupportedHint');
+        wrap.appendChild(hint);
+        return;
+      }
+
       const pref = (s.preferredThinkingLevel || '').trim().toLowerCase();
-      const presets = Array.isArray(D.THINKING_LEVEL_PRESETS)
-        ? D.THINKING_LEVEL_PRESETS
-        : ['Low', 'Medium', 'High', 'XHigh'];
 
       const anyChip = d.createElement('button');
       anyChip.type = 'button';
@@ -304,7 +326,7 @@
       });
       wrap.appendChild(anyChip);
 
-      for (const lvl of presets) {
+      for (const lvl of supported) {
         if (typeof lvl !== 'string' || !lvl.trim()) continue;
         const clean = lvl.trim();
         const chip = d.createElement('button');
@@ -1026,7 +1048,7 @@
           el.addEventListener('change', () => {
             const next = readSettingsFromForm();
             if (id === 'modelLockEnabled' && next.modelLockEnabled && !next.preferredModel) {
-              const fallbackPreset = (Array.isArray(D.MODEL_PRESETS) && D.MODEL_PRESETS[0]) || 'Pro';
+              const fallbackPreset = (Array.isArray(D.MODEL_PRESETS) && D.MODEL_PRESETS[0]) || 'Auto';
               next.preferredModel = fallbackPreset;
               const inp = byId('preferredModel');
               if (inp) inp.value = fallbackPreset;
