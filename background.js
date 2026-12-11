@@ -74,6 +74,42 @@
         if (/\bstop(?:-button)?\b/i.test(sendCls) || /\bstop\b|停止|取消生成|终止|終止|中止/i.test(sendAria)) {
           return { clicked: false, reason: 'already_sending' };
         }
+      } else if (kind === 'continue') {
+        // Guard against double-submitting a persistent FollowUp / Continue button when the isolated-world
+        // click already triggered generation or appended a <user-query> after this button.
+        try {
+          const stopCandidates = document.querySelectorAll(
+            'button.stop-button, button.stop, .send-button.stop, button[aria-label*="Stop" i], button[aria-label*="停止"]'
+          );
+          for (let i = 0; i < stopCandidates.length; i++) {
+            const sb = stopCandidates[i];
+            if (!sb || sb.hidden === true || sb.disabled === true) continue;
+            if (typeof window.getComputedStyle === 'function') {
+              const sst = window.getComputedStyle(sb);
+              if (sst && (sst.display === 'none' || sst.visibility === 'hidden')) continue;
+            }
+            return { clicked: false, reason: 'already_generating' };
+          }
+          let lightAnchor = el;
+          let hostDepth = 0;
+          while (lightAnchor && typeof lightAnchor.getRootNode === 'function' && hostDepth++ < 16) {
+            const rn = lightAnchor.getRootNode();
+            if (rn && rn !== document && rn.host) {
+              lightAnchor = rn.host;
+            } else {
+              break;
+            }
+          }
+          if (lightAnchor && typeof lightAnchor.compareDocumentPosition === 'function') {
+            const uqs = document.querySelectorAll('user-query, .user-query, [data-message-author-role="user"]');
+            if (uqs.length > 0) {
+              const lastUq = uqs[uqs.length - 1];
+              if (lastUq && lastUq !== lightAnchor && (lightAnchor.compareDocumentPosition(lastUq) & 4) !== 0) {
+                return { clicked: false, reason: 'already_submitted' };
+              }
+            }
+          }
+        } catch (_) {}
       } else if (kind === 'model_trigger') {
         // Prevent double-toggling an already-opened model switcher menu
         if (el.getAttribute && el.getAttribute('aria-expanded') === 'true') {

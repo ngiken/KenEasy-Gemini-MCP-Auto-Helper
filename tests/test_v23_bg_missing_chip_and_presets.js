@@ -2053,6 +2053,177 @@ function runTests(test) {
       assert.strictEqual(res.reason, 'quota_error');
     }
   });
+
+  test('v3.1.0 anti-spam guards: strips "Yes, Please" default, blocks repeat-click behind pending <user-query>, prevents BG double-submit, and honors manual Stop / "You stopped this response"', () => {
+    // 1) Defaults & v10 -> v11 migration strip "yes, please" and "はい、お願いします"
+    assert.strictEqual(D.SETTINGS_VERSION >= 11, true);
+    assert.ok(!D.DEFAULT_SETTINGS.continueKeywords.includes('yes, please'));
+    assert.ok(!D.DEFAULT_SETTINGS.continueKeywords.includes('はい、お願いします'));
+    const mig = D.migrateStoredSettings({
+      settingsVersion: 10,
+      continueKeywords: ['继续', 'yes, please', 'はい、お願いします', 'continue']
+    });
+    assert.strictEqual(mig.migrated, true);
+    assert.ok(!mig.settings.continueKeywords.includes('yes, please'));
+    assert.ok(!mig.settings.continueKeywords.includes('はい、お願いします'));
+    assert.ok(mig.settings.continueKeywords.includes('继续'));
+
+    // 2) Persistent "Yes, Please" FollowUp card button is NEVER auto-clicked by default
+    {
+      const { doc, win } = createEnv();
+      const turn = doc.createElement('model-response', { text: '准备好了，是否现在提交推送？' });
+      const yesPleaseBtn = doc.createElement('button', { text: 'Yes, Please' });
+      turn.appendChild(yesPleaseBtn);
+      doc.body.appendChild(turn);
+
+      const engine = new GmahEngine({ doc, win, now: () => 2600000 });
+      const res = engine.scanOnce();
+      assert.strictEqual(res.action, 'noop');
+      assert.strictEqual(yesPleaseBtn.clickCount, 0);
+    }
+
+    // 3) Background click on persistent Continue button that appends <user-query> must NOT double-submit via MAIN world
+    //    and must NOT retry after 3.5s while <user-query> + "... Connecting to Desktop Commander" is pending!
+    {
+      const { doc, win } = createEnv();
+      doc.hidden = true;
+      doc.visibilityState = 'hidden';
+      let now = 2700000;
+
+      const turn1 = doc.createElement('model-response', { text: 'Ready to commit and push?' });
+      const contBtn = doc.createElement('button', { text: 'Continue' });
+      turn1.appendChild(contBtn);
+      doc.body.appendChild(turn1);
+
+      let submittedCount = 0;
+      contBtn.addEventListener('click', () => {
+        submittedCount += 1;
+        // Persistent button stays in DOM, while Gemini appends a new <user-query> below turn1
+        const uq = doc.createElement('user-query', { text: '现在执行 git add 并推送' });
+        doc.body.appendChild(uq);
+      });
+
+      const mwCalls = [];
+      const engine = new GmahEngine({
+        doc,
+        win,
+        now: () => now,
+        settings: { backgroundMode: true, autoContinue: true, humanPacingEnabled: false },
+        onMainWorldClick: (p) => mwCalls.push(p)
+      });
+
+      const r1 = engine.scanOnce();
+      assert.strictEqual(r1.action, 'clicked_continue');
+      assert.strictEqual(submittedCount, 1, 'Isolated click must submit exactly once');
+      assert.strictEqual(mwCalls.length, 0, 'Must NOT escalate to MAIN world once <user-query> already appeared');
+      assert.strictEqual(r1.pendingRetryInMs, 0, 'Must NOT schedule BG retry when click already submitted');
+
+      // 5s later, still no <model-response> yet -> pending_user_query blocks any repeat click or retry
+      now += 5000;
+      const r2 = engine.scanOnce();
+      assert.strictEqual(r2.action, 'wait');
+      assert.strictEqual(r2.reason, 'pending_user_query');
+      assert.strictEqual(submittedCount, 1);
+
+      // When "... Connecting to Desktop Commander" renders below the pending <user-query>, detectConnectingStatus catches it
+      const connRow = doc.createElement('div', { text: '... Connecting to Desktop Commander' });
+      doc.body.appendChild(connRow);
+      now += 1000;
+      const r3 = engine.scanOnce();
+      assert.strictEqual(r3.action, 'wait');
+      assert.strictEqual(r3.reason, 'connecting');
+      assert.strictEqual(submittedCount, 1);
+    }
+
+    // 4) mainWorldClickByToken(kind="continue") refuses when <user-query> already follows button or Stop button is visible
+    {
+      const { doc, win } = createEnv();
+      const origDoc = global.document;
+      const origWin = global.window;
+      try {
+        global.document = doc;
+        global.window = win;
+
+        const turn1 = doc.createElement('model-response', { text: 'Step 1' });
+        const btn = doc.createElement('button', {
+          text: 'Continue',
+          attrs: { 'data-gmah-click-target': 'tok_after_uq' }
+        });
+        turn1.appendChild(btn);
+        doc.body.appendChild(turn1);
+        const uq = doc.createElement('user-query', { text: 'Proceed' });
+        doc.body.appendChild(uq);
+
+        // Mock DOM compareDocumentPosition (bit 4 = FOLLOWING)
+        btn.compareDocumentPosition = (other) => (other === uq ? 4 : 0);
+
+        const resSubmitted = mainWorldClickByToken('tok_after_uq', 1, 'continue');
+        assert.strictEqual(resSubmitted.clicked, false);
+        assert.strictEqual(resSubmitted.reason, 'already_submitted');
+        assert.strictEqual(btn.clickCount, 0);
+
+        // Stop button present also aborts MAIN-world continue click
+        uq.remove();
+        btn.setAttribute('data-gmah-click-target', 'tok_while_stop');
+        const stopBtn = doc.createElement('button', {
+          className: 'stop-button',
+          attrs: { 'aria-label': 'Stop generating' }
+        });
+        doc.body.appendChild(stopBtn);
+        const resGen = mainWorldClickByToken('tok_while_stop', 1, 'continue');
+        assert.strictEqual(resGen.clicked, false);
+        assert.strictEqual(resGen.reason, 'already_generating');
+        assert.strictEqual(btn.clickCount, 0);
+      } finally {
+        global.document = origDoc;
+        global.window = origWin;
+      }
+    }
+
+    // 5) "You stopped this response" notice & manual onUserManualStop() block auto-continue until a fresh turn arrives
+    {
+      const { doc, win } = createEnv();
+      let now = 2800000;
+      const turn1 = doc.createElement('model-response', { text: '是否继续下一步？' });
+      const contBtn = doc.createElement('button', { text: 'Continue' });
+      turn1.appendChild(contBtn);
+      doc.body.appendChild(turn1);
+
+      const uq1 = doc.createElement('user-query', { text: '执行提交' });
+      doc.body.appendChild(uq1);
+      const stoppedNotice = doc.createElement('div', { text: 'You stopped this response' });
+      doc.body.appendChild(stoppedNotice);
+
+      const engine = new GmahEngine({ doc, win, now: () => now, settings: { autoContinue: true } });
+      const rStopped = engine.scanOnce();
+      assert.strictEqual(rStopped.action, 'noop');
+      assert.strictEqual(rStopped.reason, 'user_stopped_response');
+      assert.strictEqual(contBtn.clickCount, 0);
+
+      // Manual stop block also stops auto-continue even without visible notice text
+      stoppedNotice.remove();
+      uq1.remove();
+      engine.onUserManualStop();
+      const rManual = engine.scanOnce();
+      assert.strictEqual(rManual.action, 'noop');
+      assert.strictEqual(rManual.reason, 'user_stopped_response');
+      assert.strictEqual(contBtn.clickCount, 0);
+
+      // Once user sends a new prompt and a new turn completes, auto-continue resumes normally
+      engine.onUserManualPrompt();
+      const uq2 = doc.createElement('user-query', { text: '新的任务' });
+      doc.body.appendChild(uq2);
+      const turn2 = doc.createElement('model-response', { text: '新任务第一步完成，点击继续。' });
+      const contBtn2 = doc.createElement('button', { text: 'Continue' });
+      turn2.appendChild(contBtn2);
+      doc.body.appendChild(turn2);
+
+      now += 2500;
+      const rResumed = engine.scanOnce();
+      assert.strictEqual(rResumed.action, 'clicked_continue');
+      assert.strictEqual(contBtn2.clickCount, 1);
+    }
+  });
 }
 
 module.exports = { runTests };

@@ -4,7 +4,7 @@
   const STORAGE_KEY = 'gmah_settings_v1';
   const STATS_KEY = 'gmah_stats_v1';
   const CHAT_OVERRIDES_KEY = 'gmah_chat_overrides_v1';
-  const SETTINGS_VERSION = 10;
+  const SETTINGS_VERSION = 11;
   const MAX_CHAT_OVERRIDES = 100;
 
   const CHAT_OVERRIDE_KEYS = [
@@ -398,7 +398,6 @@
       '好呀',
       '唔該繼續',
       'yes',
-      'yes, please',
       'yes, continue',
       'yes, proceed',
       'yes, go ahead',
@@ -429,7 +428,6 @@
       '回答を続ける',
       '処理を続行',
       'はい',
-      'はい、お願いします',
       'はい、続けて',
       'いいよ',
       'クリックして続行'
@@ -2915,6 +2913,12 @@
           const curLevel = typeof raw.preferredThinkingLevel === 'string' ? raw.preferredThinkingLevel : '';
           patch.preferredThinkingLevel = normalizeThinkingLevelForModel(finalModel, curLevel);
         }
+      }
+      if (ver < 11 && Array.isArray(patch.continueKeywords)) {
+        patch.continueKeywords = patch.continueKeywords.filter((k) => {
+          const n = normalizeText(k);
+          return n !== 'yes, please' && n !== 'はい、お願いします';
+        });
       }
       const upgraded = mergeSettings(Object.assign({}, raw, patch));
       return { settings: upgraded, migrated: true };

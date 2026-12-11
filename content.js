@@ -1166,6 +1166,144 @@
     return false;
   }
 
+  const USER_STOPPED_RESPONSE_KEYWORDS = [
+    'you stopped this response',
+    'you stopped generating',
+    'you stopped this generation',
+    '你已停止此回答',
+    '你已停止此回覆',
+    '你已停止生成此回答',
+    '已停止此回答',
+    '已停止此回覆',
+    'この回答を停止しました',
+    '回答の生成を停止しました'
+  ];
+
+  const CHAT_USER_QUERY_SELECTORS = [
+    'user-query',
+    '.user-query',
+    '[data-message-author-role="user"]',
+    '.query-content'
+  ];
+
+  function isNodeBefore(a, b) {
+    if (!a || !b || a === b) return false;
+    if (typeof a.compareDocumentPosition === 'function') {
+      try {
+        return (a.compareDocumentPosition(b) & 4) !== 0;
+      } catch (_) {}
+    }
+    const getAncestors = (node) => {
+      const chain = [];
+      let cur = node;
+      let depth = 0;
+      const seen = new Set();
+      while (cur && depth++ < 64 && !seen.has(cur)) {
+        seen.add(cur);
+        chain.push(cur);
+        try {
+          cur = cur.parentNode || (cur.nodeType === 11 ? cur.host : null) || null;
+        } catch (_) {
+          break;
+        }
+      }
+      return chain;
+    };
+    const aChain = getAncestors(a);
+    const bChain = getAncestors(b);
+    const bSet = new Set(bChain);
+    for (let i = 0; i < aChain.length; i++) {
+      if (bSet.has(aChain[i])) {
+        const lca = aChain[i];
+        const aChild = i > 0 ? aChain[i - 1] : a;
+        const bIdx = bChain.indexOf(lca);
+        const bChild = bIdx > 0 ? bChain[bIdx - 1] : b;
+        if (aChild === bChild) return false;
+        const list = lca.children || lca.childNodes;
+        if (list && typeof list.length === 'number') {
+          let ia = -1;
+          let ib = -1;
+          for (let k = 0; k < list.length; k++) {
+            if (list[k] === aChild) ia = k;
+            if (list[k] === bChild) ib = k;
+          }
+          if (ia >= 0 && ib >= 0) return ia < ib;
+        }
+        break;
+      }
+    }
+    return false;
+  }
+
+  function getUserQueries(doc, searchRoots) {
+    if (!doc) return [];
+    const roots = Array.isArray(searchRoots) ? searchRoots : collectSearchRoots(doc.body || doc, []);
+    for (const sel of CHAT_USER_QUERY_SELECTORS) {
+      const nodes = queryAllFromRoots(roots, sel, []);
+      if (nodes.length === 0) continue;
+      const seen = new Set();
+      const filtered = [];
+      for (const n of nodes) {
+        if (!n || seen.has(n)) continue;
+        seen.add(n);
+        if (isIgnoredAncestor(n)) continue;
+        if (n.hidden === true) continue;
+        if (n.getAttribute && n.getAttribute('aria-hidden') === 'true') continue;
+        filtered.push(n);
+      }
+      if (filtered.length > 0) {
+        const topLevel = filtered.filter(
+          (n) => !filtered.some((other) => other !== n && containsDeep(other, n))
+        );
+        if (topLevel.length > 0) return topLevel;
+      }
+    }
+    return [];
+  }
+
+  function hasPendingUserQueryAfterLatestTurn(turns, userQueries) {
+    if (!Array.isArray(userQueries) || userQueries.length === 0) return false;
+    if (!Array.isArray(turns) || turns.length === 0) return true;
+    const latestTurn = turns[turns.length - 1];
+    const latestQuery = userQueries[userQueries.length - 1];
+    if (!latestTurn || !latestQuery) return false;
+    if (containsDeep(latestTurn, latestQuery) || containsDeep(latestQuery, latestTurn)) return false;
+    return isNodeBefore(latestTurn, latestQuery);
+  }
+
+  function isBeforeLatestUserQuery(el, userQueries) {
+    if (!el || !Array.isArray(userQueries) || userQueries.length === 0) return false;
+    const latestQuery = userQueries[userQueries.length - 1];
+    if (!latestQuery || el === latestQuery || containsDeep(latestQuery, el)) return false;
+    return isNodeBefore(el, latestQuery);
+  }
+
+  function hasUserStoppedResponseNotice(doc, win, searchRoots, turns, userQueries) {
+    if (!doc) return false;
+    const roots = Array.isArray(searchRoots) ? searchRoots : collectSearchRoots(doc.body || doc, []);
+    const candidates = queryAllFromRoots(
+      roots,
+      '[role="status"], [data-test-id*="stop"], .stopped-response, .stop-response, .response-stopped, .turn-stopped, p, span, div',
+      []
+    );
+    const latestTurn = Array.isArray(turns) && turns.length > 0 ? turns[turns.length - 1] : null;
+    for (let i = candidates.length - 1; i >= 0; i--) {
+      const n = candidates[i];
+      if (!n || isIgnoredAncestor(n)) continue;
+      if (Array.isArray(turns) && turns.length > 0 && isInsideOlderTurn(n, turns)) continue;
+      if (Array.isArray(userQueries) && userQueries.length > 0 && isBeforeLatestUserQuery(n, userQueries)) continue;
+      if (latestTurn && !containsDeep(latestTurn, n) && isNodeBefore(n, latestTurn)) continue;
+      const raw = (n.innerText || n.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!raw || raw.length > 60) continue;
+      if (D.matchButtonLabel(raw, USER_STOPPED_RESPONSE_KEYWORDS, { maxLen: 60, mode: 'exact' })) {
+        if (isElementVisible(n, win, doc, { relaxHiddenLayout: true })) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   function computeResponseFingerprint(turns) {
     if (!turns || turns.length === 0) return null;
     const latest = turns[turns.length - 1];
@@ -3756,6 +3894,10 @@
       this.modelMismatchActive = false;
       this.lastModelSuccessTurnFp = null;
       this.lastUserInteractionAt = 0;
+      this.manualStopBlocked = false;
+      this.manualStopAt = 0;
+      this.manualStopTurnFp = null;
+      this.manualStopUserQueryCount = 0;
 
       this.circuitBreaker = {
         tripped: false,
@@ -3841,6 +3983,9 @@
       }
       if (!Number.isFinite(this.lastUserInteractionAt) || this.lastUserInteractionAt > now) {
         this.lastUserInteractionAt = 0;
+      }
+      if (!Number.isFinite(this.manualStopAt) || this.manualStopAt > now) {
+        this.manualStopAt = 0;
       }
       if (!Number.isFinite(this.modelUnavailableCooldownUntil) || this.modelUnavailableCooldownUntil > now + 120000) {
         this.modelUnavailableCooldownUntil = 0;
@@ -4509,6 +4654,10 @@
       this.recentModelSwitchTimestamps = [];
       this.modelUnavailableCooldownUntil = 0;
       this.modelMismatchActive = false;
+      this.manualStopBlocked = false;
+      this.manualStopAt = 0;
+      this.manualStopTurnFp = null;
+      this.manualStopUserQueryCount = 0;
       this.setStatus('hudStatusMonitoring');
       this.addLog(logMsg || '✅ 已解除熔断并重置本次任务计数');
       if (this.onBreakerClear) {
@@ -4517,8 +4666,34 @@
       this.emitState();
     }
 
+    onUserManualStop() {
+      const now = this.safeNow();
+      this.manualStopBlocked = true;
+      this.manualStopAt = now;
+      try {
+        const roots = this.doc ? collectSearchRoots(this.doc.body || this.doc, []) : [];
+        this.manualStopTurnFp = computeResponseFingerprint(getAssistantTurns(this.doc, roots));
+        this.manualStopUserQueryCount = getUserQueries(this.doc, roots).length;
+      } catch (_) {
+        this.manualStopTurnFp = null;
+        this.manualStopUserQueryCount = 0;
+      }
+      this.lastUserInteractionAt = now;
+      this.missingChipContinue = null;
+      this.resetStallMonitor(true);
+      this.clickAttempts.clear();
+      if (this.modelGuard && !this.modelGuard.manual) {
+        this.modelGuard = null;
+      }
+      this.emitState();
+    }
+
     onUserManualPrompt() {
       const now = this.safeNow();
+      this.manualStopBlocked = false;
+      this.manualStopAt = 0;
+      this.manualStopTurnFp = null;
+      this.manualStopUserQueryCount = 0;
       this.resetStallMonitor(true);
       this.stallRecoveryCount = 0;
       this.stallRecoveryBaselineFp = null;
@@ -4571,6 +4746,10 @@
       this.modelUnavailableCooldownUntil = 0;
       this.modelMismatchActive = false;
       this.lastModelSuccessTurnFp = null;
+      this.manualStopBlocked = false;
+      this.manualStopAt = 0;
+      this.manualStopTurnFp = null;
+      this.manualStopUserQueryCount = 0;
       this.stallRecoveryCount = 0;
       this.stallRecoveryBaselineFp = null;
       this.lastUrl = newUrl;
@@ -4655,7 +4834,7 @@
       return false;
     }
 
-    detectGenerating(searchRoots, turns, now) {
+    detectGenerating(searchRoots, turns, now, userQueries) {
       if (!this.doc) return false;
       const roots = Array.isArray(searchRoots)
         ? searchRoots
@@ -4677,7 +4856,7 @@
       // Keep grace timer active for MCP connectingText/tools/thinking, with a 45s safety cap if stalled.
       if (isBackgroundOrUnfocused(this.doc, this.win) && typeof now === 'number') {
         const turnFp = computeResponseFingerprint(turns) || '';
-        const hasConnecting = Boolean(this.detectConnectingStatus(roots, turns));
+        const hasConnecting = Boolean(this.detectConnectingStatus(roots, turns, userQueries));
         const hasToolOrThinking = hasActiveToolOrThinking(this.doc, this.win, roots, turns);
         const graceMs = Math.max(2200, this.settings.idleSettleMs);
 
@@ -4699,22 +4878,24 @@
       return true;
     }
 
-    detectConnectingStatus(searchRoots, turns) {
+    detectConnectingStatus(searchRoots, turns, userQueries) {
       if (!this.doc) return null;
       const roots = Array.isArray(searchRoots)
         ? searchRoots
         : collectSearchRoots(this.doc.body || this.doc, []);
+      const queries = Array.isArray(userQueries) ? userQueries : getUserQueries(this.doc, roots);
       const nodes = queryAllFromRoots(roots, CONNECTING_STATUS_COMBINED_SELECTOR, []);
       for (const n of nodes) {
         if (isIgnoredAncestor(n) || !isElementVisible(n, this.win, this.doc)) continue;
         if (Array.isArray(turns) && turns.length > 0 && isInsideOlderTurn(n, turns)) continue;
+        if (queries.length > 0 && isBeforeLatestUserQuery(n, queries)) continue;
         const txt = (n.innerText || n.textContent || '').replace(/\s+/g, ' ').trim();
         if (!txt || txt.length > 140) continue;
         if (D.containsKeyword(txt, CONNECTING_KEYWORDS)) {
           return txt;
         }
       }
-      // Fallback: when Gemini is actively generating/waiting, scan short visible labels inside the latest turn
+      // Fallback 1: when Gemini is actively generating/waiting, scan short visible labels inside the latest turn
       // so MCP tool connection cards (e.g. "正在连接 Desktop Commander...") are caught even without role="status"
       if (this.isGenerating && Array.isArray(turns) && turns.length > 0) {
         const latestTurn = turns[turns.length - 1];
@@ -4734,6 +4915,26 @@
           }
           if (best) return best;
         }
+      }
+      // Fallback 2: when a user query has been submitted and no new <model-response> exists yet,
+      // catch pending MCP status rows like "... Connecting to Desktop Commander" rendered below the query.
+      if (queries.length > 0 && hasPendingUserQueryAfterLatestTurn(turns, queries)) {
+        const latestQuery = queries[queries.length - 1];
+        const pendingNodes = queryAllFromRoots(roots, 'span,div,p', []);
+        let best = null;
+        for (let i = pendingNodes.length - 1; i >= 0; i--) {
+          const el = pendingNodes[i];
+          if (!el || isIgnoredAncestor(el) || !isElementVisible(el, this.win, this.doc)) continue;
+          if (!isNodeBefore(latestQuery, el)) continue;
+          const txt = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+          if (!txt || txt.length > 100) continue;
+          if (D.containsKeyword(txt, CONNECTING_KEYWORDS)) {
+            if (!best || txt.length < best.length) {
+              best = txt;
+            }
+          }
+        }
+        if (best) return best;
       }
       return null;
     }
@@ -7104,9 +7305,11 @@
       return minRemaining;
     }
 
-    findContinueCandidate(clickables, turns) {
+    findContinueCandidate(clickables, turns, userQueries) {
       // Never auto-click Continue / Yes on pages without at least one assistant turn
       if (!Array.isArray(turns) || turns.length === 0) return null;
+      const queries = Array.isArray(userQueries) ? userQueries : [];
+      if (hasPendingUserQueryAfterLatestTurn(turns, queries)) return null;
 
       const defaultCont = this.settings.continueKeywords || [];
       const customCont = this.settings.customContinueKeywords || [];
@@ -7119,6 +7322,7 @@
         if (isInsideMenu(item.el) || isInsideModalDialog(item.el)) continue;
         if (D.containsKeyword(item.label, denyKws)) continue;
         if (isInsideOlderTurn(item.el, turns)) continue;
+        if (queries.length > 0 && isBeforeLatestUserQuery(item.el, queries)) continue;
 
         // Strict exact match for built-in continue keywords so normal follow-up chips
         // (e.g. "继续优化性能" / "Continue exploring options") are NEVER mis-clicked.
@@ -7204,8 +7408,9 @@
       if (!this.doc) return 0;
       const searchRoots = collectSearchRoots(this.doc.body || this.doc, []);
       const turns = getAssistantTurns(this.doc, searchRoots);
+      const userQueries = getUserQueries(this.doc, searchRoots);
       const now = typeof this.now === 'function' ? this.now() : Date.now();
-      if (this.detectGenerating(searchRoots, turns, now)) return 0;
+      if (this.detectGenerating(searchRoots, turns, now, userQueries)) return 0;
       const initialFp = computeResponseFingerprint(turns);
       if (initialFp) {
         this.initialStaleTurnFp = initialFp;
@@ -7215,7 +7420,7 @@
       let guard = 0;
       while (guard < 20) {
         guard += 1;
-        const hit = this.findContinueCandidate(clickables, turns);
+        const hit = this.findContinueCandidate(clickables, turns, userQueries);
         if (!hit) break;
         this.trackClicked(hit.item.el);
         count += 1;
@@ -7227,12 +7432,21 @@
      * Fallback auto-continue when Gemini finishes a multi-step response asking to proceed
      * or hits an output truncation cue, but forgets to render the bottom-right recommended chip.
      */
-    stepMissingChipContinue(now, turns, searchRoots) {
+    stepMissingChipContinue(now, turns, searchRoots, userQueries) {
       if (!this.settings.enabled || !this.settings.autoContinue || !this.settings.autoTypeContinueWhenNoChip) {
         this.missingChipContinue = null;
         return null;
       }
       if (!Array.isArray(turns) || turns.length === 0) {
+        this.missingChipContinue = null;
+        return null;
+      }
+      const queries = Array.isArray(userQueries) ? userQueries : [];
+      if (
+        hasPendingUserQueryAfterLatestTurn(turns, queries) ||
+        this.manualStopBlocked ||
+        hasUserStoppedResponseNotice(this.doc, this.win, searchRoots, turns, queries)
+      ) {
         this.missingChipContinue = null;
         return null;
       }
@@ -7547,7 +7761,23 @@
       this.ensureTodayStats();
       const searchRoots = collectSearchRoots(this.doc.body || this.doc, []);
       const turns = getAssistantTurns(this.doc, searchRoots);
-      this.isGenerating = this.detectGenerating(searchRoots, turns, now);
+      const userQueries = getUserQueries(this.doc, searchRoots);
+      const pendingUserQuery = hasPendingUserQueryAfterLatestTurn(turns, userQueries);
+      this.isGenerating = this.detectGenerating(searchRoots, turns, now, userQueries);
+      if (this.manualStopBlocked) {
+        const currentFpForStop = computeResponseFingerprint(turns);
+        const newQueryArrived = userQueries.length > this.manualStopUserQueryCount;
+        const newGenerationResumed =
+          this.isGenerating &&
+          (now - this.manualStopAt >= 2500 ||
+            (currentFpForStop && this.manualStopTurnFp && currentFpForStop !== this.manualStopTurnFp));
+        if (newQueryArrived || newGenerationResumed) {
+          this.manualStopBlocked = false;
+          this.manualStopAt = 0;
+          this.manualStopTurnFp = null;
+          this.manualStopUserQueryCount = 0;
+        }
+      }
       if (this.isGenerating) {
         this.suppressInitialContinueUntil = 0;
         this.initialStaleTurnFp = null;
@@ -7596,7 +7826,7 @@
 
       const clickables = collectClickableElements(this.doc, this.win, searchRoots);
       const visibleSet = new Set(clickables.map((c) => c.el));
-      const connectingText = this.detectConnectingStatus(searchRoots, turns);
+      const connectingText = this.detectConnectingStatus(searchRoots, turns, userQueries);
       const isWaiting = Boolean(this.isGenerating || connectingText);
 
       // Prune clicked elements that are no longer visible/mounted so Angular-recycled
@@ -7733,7 +7963,7 @@
 
       // If a model switch verification is actively in progress, advance it first so
       // model-switch snackbar errors (e.g. "reached your limit for Pro") are attributed to model_unavailable.
-      if (!isWaiting && this.modelGuard) {
+      if (!isWaiting && !pendingUserQuery && this.modelGuard) {
         const activeModelResult = this.stepModelGuard(now, turns, searchRoots);
         if (activeModelResult) {
           return activeModelResult;
@@ -7763,7 +7993,7 @@
       }
 
       // 1.5 Default Model Lock & Auto-Switch Guard (runs when idle, BEFORE Auto-Continue)
-      if (!isWaiting) {
+      if (!isWaiting && !pendingUserQuery) {
         const modelResult = this.stepModelGuard(now, turns, searchRoots);
         if (modelResult) {
           return modelResult;
@@ -7794,7 +8024,7 @@
         return { action: 'tripped', reason: 'quota_error', keyword: quotaHit };
       }
 
-      // Layer B: Wait for streaming to finish + DOM settle
+      // Layer B: Wait for streaming to finish + DOM settle + pending user query
       if (this.isGenerating || connectingText) {
         let retryInMs = 0;
         if (this.doc && isBackgroundOrUnfocused(this.doc, this.win) && this.bgNoStopSinceAt > 0) {
@@ -7808,6 +8038,41 @@
           reason: this.isGenerating ? 'generating' : 'connecting',
           connectingText: connectingText || undefined,
           retryInMs,
+          pendingRetryInMs: this.getNextBgRetryDelayMs(visibleSet, now)
+        };
+      }
+      const userStoppedNotice = hasUserStoppedResponseNotice(
+        this.doc,
+        this.win,
+        searchRoots,
+        turns,
+        userQueries
+      );
+      if (this.manualStopBlocked || userStoppedNotice) {
+        this.missingChipContinue = null;
+        for (const [prevEl, entry] of Array.from(this.clickAttempts.entries())) {
+          if (entry && entry.kind === 'continue') {
+            this.clickAttempts.delete(prevEl);
+          }
+        }
+        this.emitState();
+        return {
+          action: 'noop',
+          reason: 'user_stopped_response'
+        };
+      }
+      if (pendingUserQuery) {
+        this.missingChipContinue = null;
+        for (const [prevEl, entry] of Array.from(this.clickAttempts.entries())) {
+          if (entry && entry.kind === 'continue') {
+            this.clickAttempts.delete(prevEl);
+          }
+        }
+        this.emitState();
+        return {
+          action: 'wait',
+          reason: 'pending_user_query',
+          retryInMs: 800,
           pendingRetryInMs: this.getNextBgRetryDelayMs(visibleSet, now)
         };
       }
@@ -7825,10 +8090,17 @@
       // Background click safety retry for Continue button that failed to dismiss while tab was hidden
       const currentFp = computeResponseFingerprint(turns);
       for (const [prevEl, entry] of Array.from(this.clickAttempts.entries())) {
-        if (entry && entry.kind === 'continue' && entry.fingerprint && currentFp && currentFp !== entry.fingerprint) {
-          // Previous continue click produced new output; clear retry record (and recycled DOM node marker)
+        if (!entry || entry.kind !== 'continue') continue;
+        const fpAdvanced = Boolean(entry.fingerprint && currentFp && currentFp !== entry.fingerprint);
+        const queryCountAdvanced =
+          typeof entry.userQueryCount === 'number' && userQueries.length > entry.userQueryCount;
+        const staleTurn = isInsideOlderTurn(prevEl, turns) || isBeforeLatestUserQuery(prevEl, userQueries);
+        if (fpAdvanced || queryCountAdvanced || staleTurn) {
+          // Previous continue click already submitted a query or produced new output; clear retry record
           this.clickAttempts.delete(prevEl);
-          this.clickedElements.delete(prevEl);
+          if (fpAdvanced) {
+            this.clickedElements.delete(prevEl);
+          }
         }
       }
       const contRetry = this.findBgRetryCandidate('continue', visibleSet, now);
@@ -7838,12 +8110,26 @@
         this.lastContinueClickAt = now;
         this.resetStallMonitor(true);
         this.clickFn(contRetry.el, this.win, contRetry.entry.count, this.randomFn);
-        const mainWorldEscalated = this.triggerMainWorldClick(
-          contRetry.el,
-          contRetry.entry.count,
-          'continue',
-          contRetry.entry.label
+        const postRetryRoots = collectSearchRoots(this.doc.body || this.doc, []);
+        const postRetryQueries = getUserQueries(this.doc, postRetryRoots);
+        const retryAlreadyTookEffect = Boolean(
+          !contRetry.el.isConnected ||
+            !isElementVisible(contRetry.el, this.win, this.doc, { relaxHiddenLayout: true }) ||
+            postRetryQueries.length > userQueries.length ||
+            isBeforeLatestUserQuery(contRetry.el, postRetryQueries) ||
+            findStopButton(this.doc, this.win, postRetryRoots, false)
         );
+        if (retryAlreadyTookEffect) {
+          this.clickAttempts.delete(contRetry.el);
+        }
+        const mainWorldEscalated = retryAlreadyTookEffect
+          ? false
+          : this.triggerMainWorldClick(
+              contRetry.el,
+              contRetry.entry.count,
+              'continue',
+              contRetry.entry.label
+            );
         const maxRetry = contRetry.maxAttempts || MAX_BG_CLICK_ATTEMPTS;
         this.setStatus('hudStatusRetryClick', {
           label: contRetry.entry.label,
@@ -7866,14 +8152,14 @@
           attempt: contRetry.entry.count,
           mainWorldEscalated,
           element: contRetry.el,
-          pendingRetryInMs: this.getNextBgRetryDelayMs(visibleSet, now)
+          pendingRetryInMs: retryAlreadyTookEffect ? 0 : this.getNextBgRetryDelayMs(visibleSet, now)
         };
       }
 
       // Find candidate first so we don't prematurely trip limits when there is no continue button!
-      const contHit = this.findContinueCandidate(clickables, turns);
+      const contHit = this.findContinueCandidate(clickables, turns, userQueries);
       if (!contHit) {
-        const missingChipRes = this.stepMissingChipContinue(now, turns, searchRoots);
+        const missingChipRes = this.stepMissingChipContinue(now, turns, searchRoots, userQueries);
         if (missingChipRes) {
           return missingChipRes;
         }
@@ -7980,7 +8266,8 @@
         count: 1,
         lastAttemptAt: now,
         label: contHit.item.label,
-        fingerprint: fp
+        fingerprint: fp,
+        userQueryCount: userQueries.length
       });
       this.lastContinueClickAt = now;
       this.recordAutomatedAction(now);
@@ -7994,8 +8281,22 @@
 
       this.clickFn(contHit.item.el, this.win, 1, this.randomFn);
       const isBgNow = isBackgroundOrUnfocused(this.doc, this.win);
+      let clickAlreadyTookEffect = false;
       if (isBgNow) {
-        this.triggerMainWorldClick(contHit.item.el, 1, 'continue', contHit.item.label);
+        const postRoots = collectSearchRoots(this.doc.body || this.doc, []);
+        const postQueries = getUserQueries(this.doc, postRoots);
+        clickAlreadyTookEffect = Boolean(
+          !contHit.item.el.isConnected ||
+            !isElementVisible(contHit.item.el, this.win, this.doc, { relaxHiddenLayout: true }) ||
+            postQueries.length > userQueries.length ||
+            isBeforeLatestUserQuery(contHit.item.el, postQueries) ||
+            findStopButton(this.doc, this.win, postRoots, false)
+        );
+        if (clickAlreadyTookEffect) {
+          this.clickAttempts.delete(contHit.item.el);
+        } else {
+          this.triggerMainWorldClick(contHit.item.el, 1, 'continue', contHit.item.label);
+        }
       }
       const bgTag = isBgNow ? ' [后台]' : '';
       this.setStatus('hudStatusClickedContinue', {
@@ -8013,7 +8314,7 @@
         element: contHit.item.el,
         taskContinueCount: this.taskContinueCount,
         dailyContinueCount: this.stats.continueCount,
-        pendingRetryInMs: isBgNow ? BG_CONTINUE_RETRY_DELAY_MS : 0
+        pendingRetryInMs: isBgNow && !clickAlreadyTookEffect ? BG_CONTINUE_RETRY_DELAY_MS : 0
       };
     }
   }
@@ -8023,6 +8324,10 @@
     GmahEngine,
     collectClickableElements,
     getAssistantTurns,
+    getUserQueries,
+    hasPendingUserQueryAfterLatestTurn,
+    isBeforeLatestUserQuery,
+    hasUserStoppedResponseNotice,
     isIgnoredAncestor,
     isNoisyMutationTarget,
     isBackgroundOrUnfocused,
@@ -8709,6 +9014,7 @@
         lbl.includes('停止') ||
         lbl.includes('取消生成')
       ) {
+        engine.onUserManualStop();
         return;
       }
       if (
