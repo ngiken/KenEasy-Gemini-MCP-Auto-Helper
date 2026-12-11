@@ -226,8 +226,8 @@ def main():
         with open(popup_light_html, 'w', encoding='utf-8') as f:
             f.write(build_popup_harness('light'))
 
-        run_chrome_screenshot(popup_dark_html, popup_dark_png, width=600, height=700, dpr=2)
-        run_chrome_screenshot(popup_light_html, popup_light_png, width=600, height=700, dpr=2)
+        run_chrome_screenshot(popup_dark_html, popup_dark_png, width=660, height=640, dpr=2)
+        run_chrome_screenshot(popup_light_html, popup_light_png, width=660, height=640, dpr=2)
 
         # 2. Render real HUD (Dark + Light, with logs expanded on Dark)
         hud_dark_html = os.path.join(ROOT, '_tmp_hud_dark.html')
@@ -355,11 +355,11 @@ def main():
   </div>
   <div class="grid">
     <div class="col">
-      <div class="col-label"><span>Popup · Light (Paper · Clean 2-Column)</span><span>600px</span></div>
+      <div class="col-label"><span>Popup · Light (Paper · Clean 2-Column)</span><span>660px</span></div>
       <div class="shot-frame popup-crop"><img src="{img_to_b64(popup_light_png)}" alt="Popup Light" /></div>
     </div>
     <div class="col">
-      <div class="col-label"><span>Popup · Dark (Charcoal · Clean 2-Column)</span><span>600px</span></div>
+      <div class="col-label"><span>Popup · Dark (Charcoal · Clean 2-Column)</span><span>660px</span></div>
       <div class="shot-frame dark popup-crop"><img src="{img_to_b64(popup_dark_png)}" alt="Popup Dark" /></div>
     </div>
     <div class="hud-stack">

@@ -1023,7 +1023,7 @@
       }
       const createWin = (pos) => {
         const createOpts = Object.assign(
-          { url, type: 'popup', width: 640, height: 680, focused: true },
+          { url, type: 'popup', width: 700, height: 680, focused: true },
           pos || {}
         );
         try {
@@ -1063,7 +1063,7 @@
                 typeof srcWin.width === 'number'
               ) {
                 createWin({
-                  left: Math.max(0, Math.round(srcWin.left + srcWin.width - 656)),
+                  left: Math.max(0, Math.round(srcWin.left + srcWin.width - 716)),
                   top: Math.max(0, Math.round(srcWin.top + 64))
                 });
               } else {

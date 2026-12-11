@@ -1,6 +1,6 @@
 KenEasy Gemini MCP Auto Helper v3.1.0 — What's New
 
-• Clean 2-Column Notion Popup UI: Tucked the 5-group Visual Keyword Manager into a sleek collapsible drawer alongside Advanced Settings, fixed duplicate layout CSS, and balanced both columns cleanly at 600px (640×680 standalone).
+• Clean 2-Column Notion Popup UI: Tucked the 5-group Visual Keyword Manager into a sleek collapsible drawer alongside Advanced Settings, fixed Chrome toolbar popup narrow-viewport collapse so both columns stay locked at 660px (700×680 standalone) with zero broken/wrapped button text.
 • Accurate Gemini 4 Presets & Dynamic Thinking Levels: Removed phantom presets (4 Oxygen, 3.5 Flash-Lite) to match real web options (Auto, 4 Hydrogen, 4 Neon, 4 Carbon, 4 Argon). Thinking levels now adapt per model (4 Carbon / 4 Argon hide XHigh and auto-clamp to High; Auto hides manual thinking levels).
 • Fixed False Model-Switch Stops & Weird Description Recording: Blocks non-model UI text ("Deep analyze", "Deeper analysis") from polluting saved model settings, matches compound model labels ("Gemini 4 · Carbon", "Thinking · 4 Neon"), prioritizes real bard-mode-switcher controls over "Show thinking" buttons, and uses a clean two-phase model -> thinking-level switch flow.
 • Active Typing Protection & Anti-False-Stop Guard: Never opens the model picker or steals focus while the prompt box is focused, has an unsent draft, or right after clicking/sending; tracks collapsed deep-thinking progress so long Gemini 4 reasoning never falsely triggers a 5-minute stall auto-stop.

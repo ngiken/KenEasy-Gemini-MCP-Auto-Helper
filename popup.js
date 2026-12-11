@@ -64,6 +64,10 @@
     function applyTheme(theme) {
       if (!d || !d.body) return;
       const isLight = theme === 'light';
+      if (d.documentElement && d.documentElement.classList && typeof d.documentElement.classList.add === 'function') {
+        if (isLight) d.documentElement.classList.add('theme-light');
+        else d.documentElement.classList.remove('theme-light');
+      }
       if (d.body.classList && typeof d.body.classList.add === 'function') {
         if (isLight) d.body.classList.add('theme-light');
         else d.body.classList.remove('theme-light');

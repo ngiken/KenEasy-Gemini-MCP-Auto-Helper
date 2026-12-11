@@ -10,9 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [3.1.0] - 2026-12-11
 
 ### 🛠️ UI Cleanup, Accurate Gemini 4 Model & Thinking-Level Guard, Typing Protection & Anti-False-Stop Hardening (`defaults.js`, `content.js`, `background.js`, `hud.js`, `popup.html`, `popup.js`, `popup.css`, `manifest.json`, `assets/render_notion_preview.py`)
-- **Clean, Uncluttered Notion 2-Column Popup (`popup.html`, `popup.css`, `background.js`, `assets/render_notion_preview.py`)**:
+- **Clean, Uncluttered Notion 2-Column Popup (`popup.html`, `popup.css`, `popup.js`, `background.js`, `assets/render_notion_preview.py`)**:
   - Collapsed the 5-tab **Visual Keyword Detection Manager** (`🏷 检测关键词可视化管理`) into a sleek full-width `<details>` drawer alongside **Advanced & Safety Settings**, eliminating the cluttered wall of keyword chips on default open.
-  - Removed duplicate `.popup-wrap` CSS rules, balanced the left/right columns cleanly at **`600px`** (`640 × 680` standalone window), and shortened the model action button label (`🔄 立即切回` / `🔄 Switch Now`) so the model input bar stays roomy and aligned.
+  - Fixed a Chrome toolbar popup collapse bug where narrow initial viewport measurement triggered global `@media (max-width: 540px)` + `max-width: 100vw` rules and squeezed the popup into a ~260px vertical strip with wrapped button text: locked both `html` and `body` to **`660px`** (`700 × 680` standalone window), scoped narrow single-column fallback strictly to `body.standalone-mode`, turned the stats bar and per-chat header into crisp single-line rows, and enforced `white-space: nowrap` on per-chat toggle pills so labels never break mid-word.
+  - Removed duplicate `.popup-wrap` CSS rules and shortened the model action button label (`🔄 立即切回` / `🔄 Switch Now`) so the model input bar stays roomy and aligned.
 - **Curated Real Gemini 4 Models & Dynamic Per-Model Thinking Level Support (`defaults.js`, `popup.js`, `hud.js`, `content.js`)**:
   - Removed non-existent/API-only phantom presets (`4 Oxygen`, `3.5 Flash-Lite`) and refined presets to Gemini's real web selector: **`Auto`, `4 Hydrogen`, `4 Neon`, `4 Carbon`, `4 Argon`** (`SETTINGS_VERSION = 10`, with automatic migration cleaning stale phantom/description records).
   - Added `getSupportedThinkingLevels()` & `normalizeThinkingLevelForModel()` across Popup, HUD, and Engine: **`4 Hydrogen` / `4 Neon`** expose `Low / Medium / High / XHigh`; **`4 Carbon` / `4 Argon`** cap at `High` (hiding `XHigh` and automatically clamping `XHigh → High` with a toast notice); **`Auto` / `Fast`** hide manual thinking-level chips completely.
@@ -28,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **`<user-query>` DOM Order & Pending MCP Wait Protection**: Added `getUserQueries()`, `hasPendingUserQueryAfterLatestTurn()`, and `isBeforeLatestUserQuery()` across `scanOnce()`, `findContinueCandidate()`, `stepMissingChipContinue()`, `detectConnectingStatus()`, and `markExistingContinueCandidatesSeen()` — whenever a `<user-query>` already appears after the latest `<model-response>`, all auto-continue clicks, background retries, missing-chip fallbacks, and automatic model switches immediately yield while detecting pending `... Connecting to Desktop Commander` status rows.
   - **Zero Background Double-Submit (`content.js`, `background.js`)**: Verifies whether the isolated-world Continue click already took effect (button detached/hidden, Stop button visible, or `<user-query>` count increased) before escalating to `triggerMainWorldClick`, and added `already_generating` / `already_submitted` checks directly inside `mainWorldClickByToken(kind="continue")`.
   - **Manual Stop & `"You stopped this response"` Respect**: Wired `onUserManualStop()` on Stop-button clicks plus `hasUserStoppedResponseNotice()` (detecting `"You stopped this response"` / `"你已停止此回答"` / `"この回答を停止しました"`) so manually stopped turns never get auto-re-submitted until the user sends a fresh prompt.
-  - Verified **158/158** automated & E2E tests passing with 100% 4-locale i18n parity and refreshed 2× dark/light previews.
+  - Verified **159/159** automated & E2E tests passing with 100% 4-locale i18n parity and refreshed 2× dark/light previews.
 
 ---
 

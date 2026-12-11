@@ -196,6 +196,30 @@ function runTests(test) {
       }
     }
   });
+
+  test('popup.css locks toolbar popup width >= 600px so Chrome narrow initial viewport never collapses it into a vertical strip', () => {
+    const css = fs.readFileSync(path.join(ROOT, 'popup.css'), 'utf8');
+    const htmlMatch = css.match(/html\s*\{([^}]*)\}/);
+    const bodyMatch = css.match(/\nbody\s*\{([^}]*)\}/);
+    assert.ok(htmlMatch, 'popup.css must define explicit html {} rule');
+    assert.ok(bodyMatch, 'popup.css must define explicit body {} rule');
+    assert.ok(/width\s*:\s*6\d{2}px/.test(htmlMatch[1]), 'html must lock popup width >= 600px');
+    assert.ok(/min-width\s*:\s*6\d{2}px/.test(htmlMatch[1]), 'html must set min-width >= 600px');
+    assert.ok(/width\s*:\s*6\d{2}px/.test(bodyMatch[1]), 'body must lock popup width >= 600px');
+    assert.ok(!/max-width\s*:\s*100vw/.test(bodyMatch[1]), 'body must NOT set max-width: 100vw (breaks Chrome toolbar popup expansion)');
+
+    const mediaBlocks = css.match(/@media\s*\([^)]*max-width[^)]*\)\s*\{[\s\S]*?\n\}/g) || [];
+    for (const block of mediaBlocks) {
+      assert.ok(
+        !/\bbody\s*\{[^}]*width\s*:\s*100%/.test(block),
+        'Narrow @media query must NOT override toolbar popup body width to 100%'
+      );
+      assert.ok(
+        !/\n\s*\.dashboard-grid\s*\{/.test(block),
+        'Narrow @media single-column fallback must be scoped to body.standalone-mode only'
+      );
+    }
+  });
 }
 
 module.exports = { runTests };

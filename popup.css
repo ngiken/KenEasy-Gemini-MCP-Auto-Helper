@@ -6,16 +6,28 @@
   padding: 0;
 }
 
+html {
+  width: 660px;
+  min-width: 660px;
+  background: #191919;
+}
+
+html.standalone-mode {
+  width: 100%;
+  min-width: 340px;
+}
+
 body {
-  width: 600px;
-  max-width: 100vw;
+  width: 660px;
+  min-width: 660px;
   max-height: 600px;
   overflow-y: auto;
+  overflow-x: hidden;
   background: #191919;
   color: #e6e6e4;
   font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", Helvetica, "PingFang SC", "Microsoft YaHei", sans-serif;
   font-size: 12.5px;
-  line-height: 1.46;
+  line-height: 1.44;
   -webkit-font-smoothing: antialiased;
   transition: background 0.16s ease, color 0.16s ease;
 }
@@ -28,12 +40,13 @@ body.standalone-mode {
 }
 
 .popup-wrap {
-  max-width: 680px;
+  width: 100%;
+  max-width: 740px;
   margin: 0 auto;
-  padding: 14px 16px 12px;
+  padding: 12px 14px 10px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .header-controls {
@@ -51,7 +64,7 @@ body.standalone-mode {
 
 .dashboard-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 10px;
   align-items: start;
 }
@@ -60,14 +73,14 @@ body.standalone-mode {
 .dashboard-col-right {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 
 .drawer-stack {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
 }
 
 .model-input-bar {
@@ -101,17 +114,17 @@ body.theme-light .model-input-bar input[type="text"] {
 }
 
 .action-dock-card {
-  gap: 9px;
+  gap: 8px;
 }
 
-@media (max-width: 540px) {
-  body {
-    width: 100%;
-  }
-  .dashboard-grid {
+/* Narrow-viewport single-column fallback ONLY for resizable standalone popup windows.
+   NEVER apply to the Chrome toolbar popup, whose initial layout pass starts narrow and
+   must stay locked at 660px so Chrome expands the popup window cleanly. */
+@media (max-width: 560px) {
+  body.standalone-mode .dashboard-grid {
     grid-template-columns: 1fr;
   }
-  .header {
+  body.standalone-mode .header {
     flex-wrap: wrap;
   }
 }
@@ -136,18 +149,19 @@ body::-webkit-scrollbar-thumb:hover {
 /* Header */
 .header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 2px 1px 4px;
+  padding: 0 1px 8px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   min-width: 0;
+  flex: 1;
 }
 
 .brand-info {
@@ -155,8 +169,8 @@ body::-webkit-scrollbar-thumb:hover {
 }
 
 .logo {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border-radius: 7px;
   flex-shrink: 0;
   border: 1px solid rgba(255, 255, 255, 0.08);
@@ -166,7 +180,7 @@ body::-webkit-scrollbar-thumb:hover {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .brand h1 {
@@ -174,6 +188,7 @@ body::-webkit-scrollbar-thumb:hover {
   font-weight: 600;
   letter-spacing: -0.015em;
   color: #f1f1ef;
+  white-space: nowrap;
 }
 
 .badge-beta {
@@ -186,12 +201,17 @@ body::-webkit-scrollbar-thumb:hover {
   border-radius: 4px;
   padding: 1px 5px;
   line-height: 1.25;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .subtitle {
   font-size: 11px;
   color: #9b9a97;
   margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .beta-notice {
@@ -295,25 +315,30 @@ body::-webkit-scrollbar-thumb:hover {
 /* Stats Strip */
 .stats-bar {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 7px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
 }
 
 .stat-item {
   background: #202020;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 7px;
-  padding: 7px 9px;
+  padding: 6px 10px;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
 }
 
 .stat-label {
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
   color: #9b9a97;
   text-transform: none;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .stat-item strong {
@@ -323,6 +348,7 @@ body::-webkit-scrollbar-thumb:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  text-align: right;
 }
 
 .badge-ok { color: #6bc9a4 !important; }
@@ -353,10 +379,10 @@ body::-webkit-scrollbar-thumb:hover {
   background: #202020;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 8px;
-  padding: 10px 11px;
+  padding: 9px 11px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
 }
 
 .chat-control-card {
@@ -365,23 +391,27 @@ body::-webkit-scrollbar-thumb:hover {
 }
 
 .chat-control-card .card-header-row {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 5px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
 }
 
 .chat-header-left,
 .chat-header-right {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
-  width: 100%;
+}
+
+.chat-header-right {
+  flex-shrink: 0;
 }
 
 .chat-header-left h2 {
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .chat-id-pill {
@@ -390,9 +420,9 @@ body::-webkit-scrollbar-thumb:hover {
   color: #6eaef5;
   background: rgba(35, 131, 226, 0.14);
   border-radius: 4px;
-  padding: 1px 6px;
+  padding: 1px 5px;
   white-space: nowrap;
-  max-width: 130px;
+  max-width: 96px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -414,24 +444,31 @@ body::-webkit-scrollbar-thumb:hover {
 
 .chat-toggle-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 5px 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 6px;
 }
 
 .chat-toggle-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  min-height: 32px;
-  padding: 6px 9px;
+  gap: 6px;
+  min-height: 29px;
+  padding: 4px 8px;
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid rgba(255, 255, 255, 0.06);
   cursor: pointer;
-  font-size: 12px;
+  font-size: 11.5px;
   color: #d4d4d1;
+  min-width: 0;
   transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.chat-toggle-item span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .chat-toggle-item:hover {
@@ -673,6 +710,7 @@ body::-webkit-scrollbar-thumb:hover {
 /* =========================================================
    Notion Light (Paper) Theme Mode
    ========================================================= */
+html.theme-light,
 body.theme-light {
   background: #ffffff;
   color: #37352f;
@@ -1145,8 +1183,8 @@ body.theme-light .thinking-chip.active {
   align-items: center;
 }
 
-@media (max-width: 540px) {
-  .kw-controls-row {
+@media (max-width: 560px) {
+  body.standalone-mode .kw-controls-row {
     grid-template-columns: 1fr;
   }
 }
