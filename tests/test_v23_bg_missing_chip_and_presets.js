@@ -271,7 +271,12 @@ function runTests(test) {
         backgroundMode: true
       },
       onMainWorldFillPrompt: (payload) => mwFillCalls.push(payload),
-      onMainWorldClick: (payload) => mwClickCalls.push(payload)
+      onMainWorldClick: (payload) => {
+        mwClickCalls.push(payload);
+        if (payload && payload.kind === 'send') {
+          editor.textContent = '';
+        }
+      }
     });
 
     // t = 0: enters grace wait (giving late-rendering chip a chance to appear)
@@ -2223,6 +2228,170 @@ function runTests(test) {
       const rResumed = engine.scanOnce();
       assert.strictEqual(rResumed.action, 'clicked_continue');
       assert.strictEqual(contBtn2.clickCount, 1);
+    }
+  });
+
+  test('v3.1.0 stuck-prompt recovery & per-page HUD isolation: recognizes arrow_upward Send, bypasses self-mutation settle, retries unsent "继续" after 1.2s, and isolates HUD monitor strictly to current page', () => {
+    const ORIGIN = 'https://' + 'gemini.google.com';
+    // 1) Gemini 4 upward-arrow (arrow_upward) send button is detected even without "Send" aria-label,
+    //    and filling "继续" triggering a DOM mutation does NOT stall the sending phase behind idleSettleMs.
+    {
+      const { doc, win } = createEnv(`${ORIGIN}/app/arrow-send-test`);
+      let now = 3000000;
+      const turn = doc.createElement('model-response', { text: '本轮工具额度已用完，回我「继续」即可收尾。' });
+      doc.body.appendChild(turn);
+
+      const inputArea = doc.createElement('div', { className: 'input-area' });
+      const editor = doc.createElement('div', {
+        className: 'ql-editor ql-blank',
+        attrs: { contenteditable: 'true', role: 'textbox' }
+      });
+      const arrowSendBtn = doc.createElement('button', { className: 'submit-icon-btn' });
+      arrowSendBtn.appendChild(doc.createElement('mat-icon', { attrs: { fonticon: 'arrow_upward' } }));
+      inputArea.appendChild(editor);
+      inputArea.appendChild(arrowSendBtn);
+      doc.body.appendChild(inputArea);
+
+      const mwFills = [];
+      const mwClicks = [];
+      const engine = new GmahEngine({
+        doc,
+        win,
+        now: () => now,
+        settings: {
+          autoContinue: true,
+          autoTypeContinueWhenNoChip: true,
+          missingChipContinueDelayMs: 2000,
+          idleSettleMs: 1800,
+          humanPacingEnabled: false
+        },
+        onMainWorldFillPrompt: (p) => mwFills.push(p),
+        onMainWorldClick: (p) => mwClicks.push(p)
+      });
+
+      assert.strictEqual(engine.scanOnce().reason, 'missing_chip_grace');
+      now += 2100;
+      const rFill = engine.scanOnce();
+      assert.strictEqual(rFill.action, 'missing_chip_fill');
+      assert.strictEqual(editor.textContent, '继续');
+
+      // Simulate Gemini mutating composer DOM right after fill (toggling mic -> blue arrow)
+      engine.recordMutation();
+      now += 300; // < idleSettleMs (1800ms), yet sending MUST proceed immediately!
+      const rSent = engine.scanOnce();
+      assert.strictEqual(rSent.action, 'missing_chip_sent');
+      assert.strictEqual(rSent.method, 'button');
+      assert.strictEqual(arrowSendBtn.clickCount, 1, 'Must click Gemini 4 arrow_upward Send button');
+      assert.strictEqual(mwClicks.some((c) => c.kind === 'send'), true, 'Must escalate foreground send when text still remains');
+      assert.strictEqual(rSent.pendingRetryInMs, 1300);
+
+      // Before 1.2s: no premature retry
+      now += 800;
+      const rBefore = engine.scanOnce();
+      assert.notStrictEqual(rBefore.action, 'prompt_send_retry');
+      assert.strictEqual(arrowSendBtn.clickCount, 1);
+
+      // At >= 1.2s with "继续" STILL stuck in editor: post-send verifier retries without double-counting!
+      now += 500;
+      const rRetry1 = engine.scanOnce();
+      assert.strictEqual(rRetry1.action, 'prompt_send_retry');
+      assert.strictEqual(rRetry1.attempt, 1);
+      assert.strictEqual(arrowSendBtn.clickCount, 2);
+      assert.strictEqual(mwFills.some((f) => f.autoSend === true && f.text === '继续'), true);
+      assert.strictEqual(engine.taskContinueCount, 1, 'Retry must NOT double-count taskContinueCount');
+      assert.strictEqual(engine.pageContinueCount, 1, 'Retry must NOT double-count pageContinueCount');
+      assert.strictEqual(engine.stats.continueCount, 1, 'Retry must NOT double-count daily stats');
+
+      // Once composer clears after retry #1, verification stops cleanly
+      editor.textContent = '';
+      now += 2000;
+      assert.strictEqual(engine.scanOnce().action, 'noop');
+      assert.strictEqual(arrowSendBtn.clickCount, 2);
+    }
+
+    // 2) mainWorldClickByToken(kind="send") refuses double-send when composer is already empty
+    {
+      const { doc, win } = createEnv();
+      const origDoc = global.document;
+      const origWin = global.window;
+      try {
+        global.document = doc;
+        global.window = win;
+
+        const editor = doc.createElement('div', {
+          className: 'ql-editor',
+          attrs: { contenteditable: 'true', role: 'textbox' },
+          text: ''
+        });
+        const sendBtn = doc.createElement('button', {
+          className: 'send-button',
+          attrs: { 'aria-label': 'Send', 'data-gmah-click-target': 'tok_send_empty' }
+        });
+        doc.body.appendChild(editor);
+        doc.body.appendChild(sendBtn);
+
+        const res = mainWorldClickByToken('tok_send_empty', 2, 'send');
+        assert.strictEqual(res.clicked, false);
+        assert.strictEqual(res.reason, 'already_sent');
+        assert.strictEqual(sendBtn.clickCount, 0);
+      } finally {
+        global.document = origDoc;
+        global.window = origWin;
+      }
+    }
+
+    // 3) HUD bottom monitor box strictly displays THIS page's counts/status (never other tabs' global stats),
+    //    both in "本对话" and "全局默认" scope, and resets cleanly when switching conversations.
+    {
+      const { doc, win } = createEnv(`${ORIGIN}/app/chat_alpha`);
+      const origDoc = global.document;
+      const origWin = global.window;
+      global.document = doc;
+      global.window = win;
+      try {
+        const allowBtn = doc.createElement('button', { text: '始终允许' });
+        doc.body.appendChild(allowBtn);
+        const engine = new GmahEngine({
+          doc,
+          win,
+          now: () => 3100000,
+          stats: { date: D.getTodayKey(new Date(3100000)), allowCount: 42, continueCount: 37 }
+        });
+
+        const hud = createHud();
+        const rootEl = hud.mount();
+        hud.update(engine.getState());
+
+        const statusBox = rootEl.querySelector('.gmah-status');
+        assert.ok(statusBox.textContent.includes('本页允许 0'), `Expected page allow 0, got: ${statusBox.textContent}`);
+        assert.ok(statusBox.textContent.includes('本页继续 0/∞'), `Expected page continue 0, got: ${statusBox.textContent}`);
+        assert.ok(!statusBox.textContent.includes('42') && !statusBox.textContent.includes('37'), 'Other tabs global stats must NOT leak into HUD monitor');
+
+        // Clicking Allow on THIS page increments pageAllowCount to 1 (while global stats is 43)
+        assert.strictEqual(engine.scanOnce().action, 'clicked_allow');
+        hud.update(engine.getState());
+        assert.ok(statusBox.textContent.includes('本页允许 1'));
+
+        // Even when another tab bumps global stats or user flips HUD scope to Global, monitor still shows THIS page only
+        engine.stats = { date: engine.stats.date, allowCount: 99, continueCount: 88 };
+        hud.setScope('global');
+        hud.update(engine.getState());
+        assert.ok(statusBox.textContent.includes('本页允许 1'));
+        assert.ok(!statusBox.textContent.includes('99') && !statusBox.textContent.includes('88'));
+
+        // Navigating to a different conversation resets page counts, logs, and status cleanly
+        engine.onConversationChange(`${ORIGIN}/app/chat_beta`);
+        hud.update(engine.getState());
+        assert.strictEqual(engine.pageAllowCount, 0);
+        assert.strictEqual(engine.pageContinueCount, 0);
+        assert.strictEqual(engine.logs.length, 0);
+        assert.ok(statusBox.textContent.includes('本页允许 0'));
+        assert.ok(statusBox.textContent.includes('监控中'));
+        hud.unmount();
+      } finally {
+        global.document = origDoc;
+        global.window = origWin;
+      }
     }
   });
 }

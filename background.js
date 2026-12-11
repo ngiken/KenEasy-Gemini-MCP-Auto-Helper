@@ -74,6 +74,41 @@
         if (/\bstop(?:-button)?\b/i.test(sendCls) || /\bstop\b|停止|取消生成|终止|終止|中止/i.test(sendAria)) {
           return { clicked: false, reason: 'already_sending' };
         }
+        // Guard against double-sending if isolated-world click already submitted the prompt or started generation
+        try {
+          const stopBtns = document.querySelectorAll(
+            'button.stop-button, button.stop, .send-button.stop, button[aria-label*="Stop" i], button[aria-label*="停止"]'
+          );
+          for (let i = 0; i < stopBtns.length; i++) {
+            const sb = stopBtns[i];
+            if (!sb || sb.hidden === true || sb.disabled === true) continue;
+            if (sb.getAttribute && (sb.getAttribute('aria-hidden') === 'true' || sb.getAttribute('aria-disabled') === 'true')) {
+              continue;
+            }
+            if (typeof window.getComputedStyle === 'function') {
+              const sst = window.getComputedStyle(sb);
+              if (sst) {
+                if (sst.display === 'none' || sst.visibility === 'hidden' || sst.pointerEvents === 'none') continue;
+                const op = parseFloat(sst.opacity);
+                if (sst.opacity !== '' && Number.isFinite(op) && op === 0) continue;
+                if (sst.width === '0px' && sst.height === '0px') continue;
+              }
+            }
+            return { clicked: false, reason: 'already_sending' };
+          }
+          const composer = document.querySelector(
+            '.ql-editor[contenteditable="true"], [contenteditable="true"][role="textbox"], textarea.prompt-textarea, textarea'
+          );
+          if (composer) {
+            const cTag = (composer.tagName || '').toUpperCase();
+            const raw = cTag === 'TEXTAREA' || cTag === 'INPUT'
+              ? String(composer.value || '')
+              : String(composer.innerText || composer.textContent || '');
+            if (raw.replace(/[\u200B-\u200D\uFEFF]/g, '').trim().length === 0) {
+              return { clicked: false, reason: 'already_sent' };
+            }
+          }
+        } catch (_) {}
       } else if (kind === 'continue') {
         // Guard against double-submitting a persistent FollowUp / Continue button when the isolated-world
         // click already triggered generation or appended a <user-query> after this button.
@@ -473,14 +508,40 @@
 
       let sent = false;
       try {
+        // Never auto-send if generation has already started (visible Stop button present)
+        const stopCandidates = [];
+        collectAllMatches(
+          document,
+          'button.stop-button, button.stop, .send-button.stop, button[aria-label*="Stop" i], button[aria-label*="停止"]',
+          stopCandidates,
+          new Set(),
+          0
+        );
+        for (let i = 0; i < stopCandidates.length; i++) {
+          const sb = stopCandidates[i];
+          if (!sb || sb.disabled === true || !isDisplayedEl(sb)) continue;
+          if (typeof window.getComputedStyle === 'function') {
+            const sst = window.getComputedStyle(sb);
+            if (sst) {
+              const op = parseFloat(sst.opacity);
+              if (sst.opacity !== '' && Number.isFinite(op) && op === 0) continue;
+            }
+          }
+          return { filled: filledOk, sent: false, reason: 'already_generating' };
+        }
+
         const sendSelectors = [
           'button.send-button',
+          'button.submit',
           'button[aria-label*="Send" i]',
+          'button[aria-label*="Submit" i]',
+          'button[aria-label*="提交"]',
           'button[aria-label*="发送"]',
           'button[aria-label*="發送"]',
           'button[aria-label*="傳送"]',
           'button[aria-label*="送信"]',
-          'button[data-test-id*="send"]'
+          'button[data-test-id*="send"]',
+          'button[data-test-id*="submit"]'
         ];
         let sendBtn = null;
         for (const s of sendSelectors) {
@@ -502,6 +563,38 @@
           }
           if (sendBtn) break;
         }
+        if (!sendBtn) {
+          const icons = [];
+          collectAllMatches(
+            document,
+            'mat-icon[fonticon="send"], mat-icon[data-mat-icon-name="send"], mat-icon[fonticon="arrow_upward"], mat-icon[data-mat-icon-name="arrow_upward"], mat-icon[fonticon="north"], mat-icon[data-mat-icon-name="north"], .send-icon',
+            icons,
+            new Set(),
+            0
+          );
+          for (let i = 0; i < icons.length; i++) {
+            let cur = icons[i];
+            let depth = 0;
+            while (cur && cur.nodeType === 1 && depth++ < 12) {
+              const t = (cur.tagName || '').toUpperCase();
+              const r = (cur.getAttribute && cur.getAttribute('role') || '').toLowerCase();
+              if (t === 'BUTTON' || r === 'button') {
+                if (
+                  !cur.disabled &&
+                  !(cur.getAttribute && cur.getAttribute('aria-disabled') === 'true') &&
+                  !isStopBtn(cur) &&
+                  !isIgnoredOrModalNode(cur) &&
+                  isDisplayedEl(cur)
+                ) {
+                  sendBtn = cur;
+                }
+                break;
+              }
+              cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+            }
+            if (sendBtn) break;
+          }
+        }
         if (sendBtn) {
           try {
             if (typeof sendBtn.focus === 'function') sendBtn.focus({ preventScroll: true });
@@ -517,6 +610,13 @@
           } catch (_) {}
           if (typeof sendBtn.click === 'function') sendBtn.click();
           sent = true;
+          // If clicking Send in MAIN world didn't synchronously clear the composer, also nudge with Enter
+          if (readText(el) === cleanText && typeof window.KeyboardEvent === 'function') {
+            const keyOpts = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, composed: true };
+            for (const kt of ['keydown', 'keypress', 'keyup']) {
+              try { el.dispatchEvent(new window.KeyboardEvent(kt, keyOpts)); } catch (_) {}
+            }
+          }
         } else if (typeof window.KeyboardEvent === 'function') {
           const keyOpts = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, composed: true };
           for (const kt of ['keydown', 'keypress', 'keyup']) {

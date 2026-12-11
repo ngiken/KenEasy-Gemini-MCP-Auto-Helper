@@ -986,6 +986,10 @@
       const effectiveScope = state.isNonChatPage ? 'global' : editScope;
       const view = effectiveScope === 'global' ? g : s;
       const stats = state.stats;
+      const pageAllowCount =
+        typeof state.pageAllowCount === 'number' ? state.pageAllowCount : (stats ? stats.allowCount : 0);
+      const pageContinueCount =
+        typeof state.pageContinueCount === 'number' ? state.pageContinueCount : (stats ? stats.continueCount : 0);
       const cbState = state.circuitBreaker;
       const lang = getLang();
 
@@ -1036,8 +1040,8 @@
         s.stallAutoRecoverPrompt || '',
         s.maxContinuesPerTask,
         s.dailyContinueLimit,
-        stats.allowCount,
-        stats.continueCount,
+        pageAllowCount,
+        pageContinueCount,
         state.taskContinueCount,
         state.isGenerating ? 1 : 0,
         state.isNonChatPage ? 1 : 0,
@@ -1299,13 +1303,13 @@
         els.btnEmergency.title = tr('chatEmergencyBtn');
       }
 
-      // Status text
+      // Status text (strictly scoped to THIS current page/conversation, never other tabs)
       const dailyCapLabel = s.dailyContinueLimit > 0 ? String(s.dailyContinueLimit) : '∞';
       const countsText = tr('hudCounts', {
-        allow: stats.allowCount,
+        allow: pageAllowCount,
         task: state.taskContinueCount,
         max: s.maxContinuesPerTask,
-        daily: stats.continueCount,
+        daily: pageContinueCount,
         cap: dailyCapLabel
       });
       if (cbState.tripped) {

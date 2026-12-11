@@ -1454,14 +1454,15 @@ function runTests(test) {
     assert.strictEqual(res.action, 'clicked_continue');
     assert.strictEqual(engine.stats.continueCount, 151);
 
-    // HUD displays ∞ when dailyContinueLimit === 0
+    // HUD displays ∞ when dailyContinueLimit === 0, and shows strictly current-page counts (isolated from global stats)
     const prevDoc = global.document;
     global.document = doc;
     try {
       const hud = createHud();
       const rootEl = hud.mount();
       hud.update(engine.getState());
-      assert.ok(rootEl.textContent.includes('今日 151/∞'));
+      assert.ok(rootEl.textContent.includes('本页继续 1/∞'));
+      assert.ok(!rootEl.textContent.includes('151'));
       hud.unmount();
     } finally {
       global.document = prevDoc;

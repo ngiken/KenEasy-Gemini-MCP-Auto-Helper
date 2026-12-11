@@ -248,17 +248,22 @@
 
   const SEND_BUTTON_SELECTORS = [
     'button.send-button',
+    'button.submit',
     'button[aria-label="Send message" i]',
     'button[aria-label="Send prompt" i]',
     'button[aria-label="Send" i]',
     'button[aria-label*="Send message" i]',
     'button[aria-label*="Send prompt" i]',
+    'button[aria-label*="Send" i]',
     'button[aria-label="Submit" i]',
+    'button[aria-label*="Submit" i]',
     'button[aria-label="提交"]',
+    'button[aria-label*="提交"]',
     'button[aria-label="发送"]',
     'button[aria-label="发送消息"]',
     'button[aria-label="发送提示"]',
     'button[aria-label*="发送"]',
+    'button[aria-label*="發送"]',
     'button[aria-label="傳送"]',
     'button[aria-label="傳送訊息"]',
     'button[aria-label*="傳送"]',
@@ -266,8 +271,12 @@
     'button[aria-label*="送信"]',
     'button[data-test-id*="send-button"]',
     'button[data-test-id*="send_button"]',
+    'button[data-test-id*="submit"]',
     '[role="button"][aria-label*="Send" i]',
+    '[role="button"][aria-label*="Submit" i]',
+    '[role="button"][aria-label*="提交"]',
     '[role="button"][aria-label*="发送"]',
+    '[role="button"][aria-label*="發送"]',
     '[role="button"][aria-label*="傳送"]',
     '[role="button"][aria-label*="送信"]',
     '.send-button'
@@ -1908,25 +1917,59 @@
   }
 
   const SEND_ICON_SELECTOR =
-    'mat-icon[fonticon="send"],mat-icon[data-mat-icon-name="send"],.send-icon';
+    'mat-icon[fonticon="send"],mat-icon[data-mat-icon-name="send"],mat-icon[fonticon="arrow_upward"],mat-icon[data-mat-icon-name="arrow_upward"],mat-icon[fonticon="arrow_upward_alt"],mat-icon[data-mat-icon-name="arrow_upward_alt"],mat-icon[fonticon="north"],mat-icon[data-mat-icon-name="north"],.send-icon';
+
+  const SEND_ICON_TEXT_SET = new Set(['send', 'arrow_upward', 'arrow_upward_alt', 'north']);
+
+  function isExcludedFromMainSend(el) {
+    if (!el) return true;
+    if (isIgnoredAncestor(el) || isStopButtonElement(el)) return true;
+    if (isInsideModalDialog(el)) return true;
+    if (hasAncestorRoleOrTag(el, [], ['USER-QUERY'])) return true;
+    return false;
+  }
 
   function findSendButton(doc, win, searchRoots) {
     if (!doc) return null;
     const roots = Array.isArray(searchRoots) ? searchRoots : collectSearchRoots(doc.body || doc, []);
+    let fallback = null;
     for (const sel of SEND_BUTTON_SELECTORS) {
       const nodes = queryAllFromRoots(roots, sel, []);
       for (const n of nodes) {
-        if (!n || isIgnoredAncestor(n)) continue;
-        if (isStopButtonElement(n)) continue;
+        if (!n || isExcludedFromMainSend(n)) continue;
         if (!isElementVisible(n, win, doc, { relaxHiddenLayout: true })) continue;
-        return n;
+        if (isInsideRichTextareaOrInputArea(n)) return n;
+        if (!fallback) fallback = n;
       }
+      if (fallback) return fallback;
     }
     const iconNodes = queryAllFromRoots(roots, SEND_ICON_SELECTOR, []);
     for (const icon of iconNodes) {
       if (!icon || isIgnoredAncestor(icon)) continue;
       const btn = findClosestButtonAncestor(icon);
-      if (btn && !isIgnoredAncestor(btn) && !isStopButtonElement(btn) && isElementVisible(btn, win, doc, { relaxHiddenLayout: true })) {
+      if (btn && !isExcludedFromMainSend(btn) && isElementVisible(btn, win, doc, { relaxHiddenLayout: true })) {
+        if (isInsideRichTextareaOrInputArea(btn)) return btn;
+        if (!fallback) fallback = btn;
+      }
+    }
+    if (fallback) return fallback;
+    // Fallback for Gemini 4 upward-arrow / send ligature icons inside the composer area
+    const genericIcons = queryAllFromRoots(
+      roots,
+      'mat-icon, .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .google-symbols',
+      []
+    );
+    for (const icon of genericIcons) {
+      if (!icon || isIgnoredAncestor(icon)) continue;
+      const iconText = D.normalizeText(icon.textContent || '');
+      if (!SEND_ICON_TEXT_SET.has(iconText)) continue;
+      const btn = findClosestButtonAncestor(icon);
+      if (
+        btn &&
+        !isExcludedFromMainSend(btn) &&
+        isInsideRichTextareaOrInputArea(btn) &&
+        isElementVisible(btn, win, doc, { relaxHiddenLayout: true })
+      ) {
         return btn;
       }
     }
@@ -4089,6 +4132,11 @@
       this.initialStaleTurnFp = null;
       this.handledFallbackTurnFps = new Set();
       this.missingChipContinue = null;
+      this.pendingPromptSendVerify = null;
+
+      // Per-page / per-conversation isolated counters (never polluted by other Gemini tabs)
+      this.pageAllowCount = 0;
+      this.pageContinueCount = 0;
 
       // Transient UI / server / MCP error auto-recovery & optional >10 auto-branch state
       this.consecutiveErrorCount = 0;
@@ -4235,6 +4283,12 @@
       }
       if (!Number.isFinite(this.manualStopAt) || this.manualStopAt > now) {
         this.manualStopAt = 0;
+      }
+      if (
+        this.pendingPromptSendVerify &&
+        (!Number.isFinite(this.pendingPromptSendVerify.sentAt) || this.pendingPromptSendVerify.sentAt > now)
+      ) {
+        this.pendingPromptSendVerify.sentAt = now;
       }
       if (!Number.isFinite(this.modelUnavailableCooldownUntil) || this.modelUnavailableCooldownUntil > now + 120000) {
         this.modelUnavailableCooldownUntil = 0;
@@ -4429,6 +4483,8 @@
             (this.circuitBreaker.tripped && this.circuitBreaker.reasonCode === 'emergency_stop')
         ),
         stats: this.stats,
+        pageAllowCount: this.pageAllowCount,
+        pageContinueCount: this.pageContinueCount,
         taskContinueCount: this.taskContinueCount,
         isGenerating: this.isGenerating,
         isNonChatPage: this.isNonChatPage,
@@ -4915,6 +4971,7 @@
       this.manualStopAt = 0;
       this.manualStopTurnFp = null;
       this.manualStopUserQueryCount = 0;
+      this.pendingPromptSendVerify = null;
       this.setStatus('hudStatusMonitoring');
       this.addLog(logMsg || '✅ 已解除熔断并重置本次任务计数');
       if (this.onBreakerClear) {
@@ -4937,6 +4994,7 @@
       }
       this.lastUserInteractionAt = now;
       this.missingChipContinue = null;
+      this.pendingPromptSendVerify = null;
       this.resetStallMonitor(true);
       this.clickAttempts.clear();
       if (this.modelGuard && !this.modelGuard.manual) {
@@ -4951,6 +5009,7 @@
       this.manualStopAt = 0;
       this.manualStopTurnFp = null;
       this.manualStopUserQueryCount = 0;
+      this.pendingPromptSendVerify = null;
       this.resetStallMonitor(true);
       this.stallRecoveryCount = 0;
       this.stallRecoveryBaselineFp = null;
@@ -5040,6 +5099,7 @@
         this.ignoreStaleInitialContinue && !isFreshChatCreation ? this.now() + 2000 : 0;
       this.initialStaleTurnFp = null;
       this.missingChipContinue = null;
+      this.pendingPromptSendVerify = null;
       this.consecutiveErrorCount = 0;
       this.errorBranchCount = 0;
       this.lastErrorRecoverAt = 0;
@@ -5054,6 +5114,16 @@
       this.lastContinueFingerprint = null;
       this.lastContinueContentFingerprint = null;
       this.clickAttempts.clear();
+      if (!isFreshChatCreation) {
+        this.pageAllowCount = 0;
+        this.pageContinueCount = 0;
+        this.isGenerating = false;
+        this.detectedModel = '';
+        this.detectedThinkingLevel = '';
+        this.lastThinkingLevelVerifiedAt = 0;
+        this.logs = [];
+        this.setStatus('hudStatusMonitoring');
+      }
 
       const nextOverride = this.getCurrentChatOverride();
       if (nextOverride && nextOverride.emergencyStopped === true) {
@@ -5650,13 +5720,13 @@
 
           if (sendBtn) {
             this.clickFn(sendBtn, this.win, 1, this.randomFn);
-            if (isBackgroundOrUnfocused(this.doc, this.win) && (!inputEl || readPromptInputText(inputEl).length > 0)) {
+            if (!inputEl || readPromptInputText(inputEl).length > 0) {
               this.triggerMainWorldClick(sendBtn, 2, 'send', 'Send');
             }
             method = 'button';
             targetEl = sendBtn;
           } else if (sinceFill < fallbackDeadlineMs) {
-            if (isBackgroundOrUnfocused(this.doc, this.win) && inputEl && !sr.bgFillRetried) {
+            if (inputEl && !sr.bgFillRetried) {
               sr.bgFillRetried = true;
               this.triggerMainWorldFillPrompt(inputEl, sr.promptText, false);
             }
@@ -5668,7 +5738,7 @@
             };
           } else if (inputEl) {
             dispatchEnterKey(inputEl, this.win);
-            if (isBackgroundOrUnfocused(this.doc, this.win)) {
+            if (isBackgroundOrUnfocused(this.doc, this.win) || readPromptInputText(inputEl).length > 0) {
               this.triggerMainWorldFillPrompt(inputEl, sr.promptText, true);
             }
             method = 'enter';
@@ -5681,6 +5751,7 @@
           const baselineFp = sr.baselineFp;
           const hadStopButton = sr.hadStopButton;
           const wasManual = Boolean(sr.manual);
+          const stallQueries = getUserQueries(this.doc, searchRoots);
           if (!wasManual) {
             this.stallRecoveryCount += 1;
             this.stallRecoveryBaselineFp = baselineFp;
@@ -5693,6 +5764,20 @@
           this.stallFingerprint = null;
           this.stallRecoveryBlockedFp = null;
           this.lastMutationAt = now;
+          const textRemainsAfterStallSend = Boolean(inputEl && readPromptInputText(inputEl).length > 0);
+          if (textRemainsAfterStallSend) {
+            this.pendingPromptSendVerify = {
+              promptText,
+              inputEl,
+              sentAt: now,
+              attempts: 0,
+              prevQueryCount: stallQueries.length,
+              fp: computeResponseFingerprint(turns),
+              source: 'stall_recover'
+            };
+          } else {
+            this.pendingPromptSendVerify = null;
+          }
 
           if (this.stallAlertActive) {
             this.stallAlertActive = false;
@@ -7538,13 +7623,13 @@
 
         if (sendBtn) {
           this.clickFn(sendBtn, this.win, 1, this.randomFn);
-          if (isBgNow && (!inputEl || readPromptInputText(inputEl).length > 0)) {
+          if (!inputEl || readPromptInputText(inputEl).length > 0) {
             this.triggerMainWorldClick(sendBtn, 2, 'send', 'Send');
           }
           method = 'button';
           targetEl = sendBtn;
         } else if (sinceFill < settleMs + STALL_SEND_FALLBACK_MS) {
-          if (isBgNow && inputEl && !ef.bgFillRetried) {
+          if (inputEl && !ef.bgFillRetried) {
             ef.bgFillRetried = true;
             this.triggerMainWorldFillPrompt(inputEl, ef.promptText, false);
           }
@@ -7556,7 +7641,7 @@
           };
         } else if (inputEl) {
           dispatchEnterKey(inputEl, this.win);
-          if (isBgNow) {
+          if (isBgNow || readPromptInputText(inputEl).length > 0) {
             this.triggerMainWorldFillPrompt(inputEl, ef.promptText, true);
           }
           method = 'enter';
@@ -7568,10 +7653,24 @@
 
         const isBranchFallback = Boolean(ef.isBranchFallback);
         const promptText = ef.promptText;
+        const errQueries = getUserQueries(this.doc, searchRoots);
         this.errorContinueFlow = null;
         this.lastErrorRecoverAt = now;
         this.lastMutationAt = now;
         this.recordAutomatedAction(now);
+        if (inputEl && readPromptInputText(inputEl).length > 0) {
+          this.pendingPromptSendVerify = {
+            promptText,
+            inputEl,
+            sentAt: now,
+            attempts: 0,
+            prevQueryCount: errQueries.length,
+            fp: computeResponseFingerprint(turns),
+            source: 'error_recover'
+          };
+        } else {
+          this.pendingPromptSendVerify = null;
+        }
 
         if (isBranchFallback) {
           this.errorBranchCount += 1;
@@ -8160,13 +8259,13 @@
 
         if (sendBtn) {
           this.clickFn(sendBtn, this.win, 1, this.randomFn);
-          if (isBgNow && (!inputEl || readPromptInputText(inputEl).length > 0)) {
+          if (!inputEl || readPromptInputText(inputEl).length > 0) {
             this.triggerMainWorldClick(sendBtn, 2, 'send', 'Send');
           }
           method = 'button';
           targetEl = sendBtn;
         } else if (sinceFill < settleMs + STALL_SEND_FALLBACK_MS) {
-          if (isBgNow && inputEl && !mc.bgFillRetried) {
+          if (inputEl && !mc.bgFillRetried) {
             mc.bgFillRetried = true;
             this.triggerMainWorldFillPrompt(inputEl, mc.promptText, false);
           }
@@ -8178,7 +8277,7 @@
           };
         } else if (inputEl) {
           dispatchEnterKey(inputEl, this.win);
-          if (isBgNow) {
+          if (isBgNow || readPromptInputText(inputEl).length > 0) {
             this.triggerMainWorldFillPrompt(inputEl, mc.promptText, true);
           }
           method = 'enter';
@@ -8197,9 +8296,24 @@
         this.lastContinueFingerprint = fp;
         this.lastContinueContentFingerprint = contentFp;
         this.taskContinueCount += 1;
+        this.pageContinueCount += 1;
         this.stats.continueCount += 1;
         this.resetStallMonitor(true);
         this.lastMutationAt = now;
+        const textRemainsAfterSend = Boolean(inputEl && readPromptInputText(inputEl).length > 0);
+        if (textRemainsAfterSend) {
+          this.pendingPromptSendVerify = {
+            promptText,
+            inputEl,
+            sentAt: now,
+            attempts: 0,
+            prevQueryCount: queries.length,
+            fp,
+            source: 'missing_chip'
+          };
+        } else {
+          this.pendingPromptSendVerify = null;
+        }
         if (this.onStatsSave) this.onStatsSave(this.stats, { continue: 1 });
 
         this.setStatus('hudStatusMissingChipSent', {
@@ -8221,7 +8335,8 @@
           method,
           element: targetEl,
           taskContinueCount: this.taskContinueCount,
-          dailyContinueCount: this.stats.continueCount
+          dailyContinueCount: this.stats.continueCount,
+          pendingRetryInMs: textRemainsAfterSend ? 1300 : 0
         };
       }
 
@@ -8409,6 +8524,93 @@
     }
 
     /**
+     * Post-send 1.2s verification & retry: if an automated prompt ("继续" / stall recover / error recover)
+     * is still sitting unsent inside the composer after 1.2s (no generation, no new <user-query>,
+     * and the exact same prompt remains in the box), re-trigger Send + MAIN-world atomic fill+send
+     * up to 2 times without double-counting stats.
+     */
+    stepPendingPromptSendVerify(now, turns, searchRoots, userQueries) {
+      const v = this.pendingPromptSendVerify;
+      if (!v) return null;
+      if (!this.settings.enabled || this.circuitBreaker.tripped) {
+        this.pendingPromptSendVerify = null;
+        return null;
+      }
+      const queries = Array.isArray(userQueries) ? userQueries : [];
+      const currentFp = computeResponseFingerprint(turns);
+      if (
+        this.isGenerating ||
+        this.manualStopBlocked ||
+        hasPendingUserQueryAfterLatestTurn(turns, queries) ||
+        queries.length > v.prevQueryCount ||
+        (v.fp && currentFp && currentFp !== v.fp) ||
+        hasUserStoppedResponseNotice(this.doc, this.win, searchRoots, turns, queries)
+      ) {
+        this.pendingPromptSendVerify = null;
+        return null;
+      }
+
+      const inputEl =
+        v.inputEl && v.inputEl.isConnected
+          ? v.inputEl
+          : findPromptInput(this.doc, this.win, searchRoots);
+      if (!inputEl) {
+        this.pendingPromptSendVerify = null;
+        return null;
+      }
+
+      const curText = readPromptInputText(inputEl);
+      const normCur = D.normalizeText(curText);
+      const normPrompt = D.normalizeText(v.promptText);
+      if (!normCur || normCur !== normPrompt) {
+        // Composer was cleared (sent!) or user edited the draft -> stop verifying
+        this.pendingPromptSendVerify = null;
+        return null;
+      }
+
+      const elapsed = now - v.sentAt;
+      if (elapsed < 1200) {
+        return null;
+      }
+
+      if (v.attempts >= 2) {
+        this.pendingPromptSendVerify = null;
+        return null;
+      }
+
+      v.attempts += 1;
+      v.sentAt = now;
+      v.inputEl = inputEl;
+
+      const sendBtn = findSendButton(this.doc, this.win, searchRoots);
+      let method = 'enter';
+      let targetEl = inputEl;
+      if (sendBtn) {
+        this.clickFn(sendBtn, this.win, v.attempts + 1, this.randomFn);
+        method = 'button';
+        targetEl = sendBtn;
+      } else {
+        dispatchEnterKey(inputEl, this.win);
+      }
+
+      if (readPromptInputText(inputEl).length > 0) {
+        this.triggerMainWorldFillPrompt(inputEl, v.promptText, true);
+      }
+      this.lastMutationAt = now;
+      this.addLog(`🔁 检测到「${v.promptText}」滞留在输入框，自动补发 (${v.attempts}/2)`);
+      this.emitState();
+      return {
+        action: 'prompt_send_retry',
+        prompt: v.promptText,
+        method,
+        attempt: v.attempts,
+        max: 2,
+        element: targetEl,
+        pendingRetryInMs: v.attempts < 2 ? 1300 : 0
+      };
+    }
+
+    /**
      * Single scan tick. Returns an action descriptor for deterministic testing & debugging.
      */
     scanOnce() {
@@ -8457,6 +8659,7 @@
         this.suppressInitialContinueUntil = 0;
         this.initialStaleTurnFp = null;
         this.missingChipContinue = null;
+        this.pendingPromptSendVerify = null;
       }
 
       // Emergency stop & hard model-unavailable error block EVERYTHING (Allow, Continue & Recovery)
@@ -8542,6 +8745,7 @@
             this.lastAllowClickAt = now;
             this.recordAutomatedAction(now);
             this.nextAllowCooldownMs = this.computeEffectiveAllowCooldownMs(now);
+            this.pageAllowCount += 1;
             this.stats.allowCount += 1;
             this.resetStallMonitor(true);
             if (this.onStatsSave) this.onStatsSave(this.stats, { allow: 1 });
@@ -8634,6 +8838,14 @@
       if (findCancelGenerationDialog(this.doc, this.win, searchRoots)) {
         this.emitState();
         return { action: 'wait', reason: 'cancel_dialog_open', retryInMs: 800 };
+      }
+
+      // Post-send 1.2s verification: if an automated prompt ("继续" etc.) is still sitting unsent in composer, retry send cleanly
+      if (!isWaiting && this.pendingPromptSendVerify) {
+        const sendRetryRes = this.stepPendingPromptSendVerify(now, turns, searchRoots, userQueries);
+        if (sendRetryRes) {
+          return sendRetryRes;
+        }
       }
 
       // If a model switch verification is actively in progress, advance it first so
@@ -8750,6 +8962,14 @@
           retryInMs: 800,
           pendingRetryInMs: this.getNextBgRetryDelayMs(visibleSet, now)
         };
+      }
+      // Advance an in-progress missing-chip send BEFORE idleSettleMs so composer DOM mutations
+      // caused by filling "继续" never stall or reset our own send step.
+      if (this.missingChipContinue && this.missingChipContinue.phase === 'sending') {
+        const sendingRes = this.stepMissingChipContinue(now, turns, searchRoots, userQueries);
+        if (sendingRes) {
+          return sendingRes;
+        }
       }
       if (this.lastMutationAt > 0 && now - this.lastMutationAt < this.settings.idleSettleMs) {
         this.emitState();
@@ -8950,6 +9170,7 @@
       this.lastContinueFingerprint = fp;
       this.lastContinueContentFingerprint = contentFp;
       this.taskContinueCount += 1;
+      this.pageContinueCount += 1;
       this.stats.continueCount += 1;
       this.resetStallMonitor(true);
       if (this.onStatsSave) this.onStatsSave(this.stats, { continue: 1 });
@@ -9511,6 +9732,7 @@
 
         chrome.storage.onChanged.addListener((changes, area) => {
           if (!isContextAlive() || area !== 'local') return;
+          let uiStateChanged = false;
           if (changes[D.STORAGE_KEY] && changes[D.STORAGE_KEY].newValue) {
             const oldAlert = engine.settings ? engine.settings.stallAlertEnabled : true;
             engine.globalSettings = D.mergeSettings(changes[D.STORAGE_KEY].newValue);
@@ -9520,10 +9742,12 @@
               sendToBackground({ type: 'GMAH_CLEAR_ALL_STALL_NOTIFICATIONS' });
             }
             syncBackgroundKeepaliveLock();
+            uiStateChanged = true;
           }
           if (changes[chatOverridesKey]) {
             engine.setChatOverridesMap(changes[chatOverridesKey].newValue || {});
             syncBackgroundKeepaliveLock();
+            uiStateChanged = true;
           }
           if (changes.gmah_hud_position && hud) {
             if (changes.gmah_hud_position.newValue && typeof hud.setPosition === 'function') {
@@ -9536,12 +9760,15 @@
             }
           }
           if (changes[D.STATS_KEY] && changes[D.STATS_KEY].newValue) {
+            // Sync global daily stats for dailyContinueLimit enforcement ONLY; never pollute this page's HUD monitor
             engine.stats = D.normalizeStats(changes[D.STATS_KEY].newValue);
           }
           if (engine.reconcileBreakerWithSettings()) {
             return;
           }
-          engine.emitState();
+          if (uiStateChanged) {
+            engine.emitState();
+          }
         });
       } catch (_) {
         teardownStaleContext();
@@ -9737,7 +9964,8 @@
               res.action.startsWith('model_switch_') ||
               res.action.startsWith('missing_chip_') ||
               res.action.startsWith('error_recover_') ||
-              res.action.startsWith('error_branch_'))) ||
+              res.action.startsWith('error_branch_') ||
+              res.action === 'prompt_send_retry')) ||
           (typeof res.reason === 'string' &&
             (res.reason.startsWith('stall_recover_') ||
               res.reason.startsWith('model_switch_') ||
