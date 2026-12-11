@@ -328,12 +328,23 @@
     '请确认',
     '确认后继续',
     '确认后我将',
+    '确认后我',
+    '确认后直接',
     '确认无误后',
     '如果没问题',
     '如无异议',
+    '是否现在执行',
+    '要现在执行吗',
+    '是否立即执行',
+    '需要我立即',
+    '要我立即',
     '需要我执行',
     '需要我修改',
     '需要我更新',
+    '可以开始了吗',
+    '开始执行吗',
+    '继续执行吗',
+    '下一轮直接',
     '回复继续',
     '回复「继续」',
     '回复 「继续」',
@@ -1313,6 +1324,7 @@
     for (let i = candidates.length - 1; i >= 0; i--) {
       const n = candidates[i];
       if (!n || isIgnoredAncestor(n)) continue;
+      if (hasAncestorRoleOrTag(n, [], ['USER-QUERY'])) continue;
       if (Array.isArray(turns) && turns.length > 0 && isInsideOlderTurn(n, turns)) continue;
       if (Array.isArray(userQueries) && userQueries.length > 0 && isBeforeLatestUserQuery(n, userQueries)) continue;
       if (latestTurn && !containsDeep(latestTurn, n) && isNodeBefore(n, latestTurn)) continue;
@@ -1405,13 +1417,24 @@
         cur = null;
       }
     }
-    while (cur && cur.nodeType === 1 && depth++ < 4) {
+    while (cur && cur.nodeType === 1 && depth++ < 8) {
       if (visited.has(cur)) break;
       visited.add(cur);
       try {
         if (isIconOrDecorativeNode(cur)) return true;
         const tag = (cur.tagName || '').toUpperCase();
-        if (tag === 'MAT-PROGRESS-SPINNER' || tag === 'MAT-PROGRESS-BAR') return true;
+        if (
+          tag === 'MAT-PROGRESS-SPINNER' ||
+          tag === 'MAT-PROGRESS-BAR' ||
+          tag === 'CANVAS' ||
+          tag === 'PATH' ||
+          tag === 'CIRCLE' ||
+          tag === 'RECT' ||
+          tag === 'BARD-AVATAR' ||
+          tag === 'LOTTIE-ANIMATION'
+        ) {
+          return true;
+        }
         const role = cur.getAttribute ? (cur.getAttribute('role') || '').toLowerCase() : '';
         if (role === 'tooltip' || role === 'progressbar' || role === 'status') return true;
         const cls =
@@ -1419,7 +1442,7 @@
             ? cur.className
             : (cur.getAttribute && cur.getAttribute('class')) || '';
         if (
-          /\b(mat-ripple|mat-mdc-ripple-element|mat-ripple-element|cdk-overlay-backdrop|mdc-tooltip|mat-mdc-tooltip|streaming-indicator|loading-text)\b/i.test(
+          /\b(mat-ripple|mat-mdc-ripple-element|mat-ripple-element|mat-mdc-button-ripple|mdc-button__ripple|cdk-overlay-backdrop|cdk-visually-hidden|mdc-tooltip|mat-mdc-tooltip|streaming-indicator|loading-text)\b/i.test(
             cls
           )
         ) {
@@ -5000,6 +5023,7 @@
       if (this.modelGuard && !this.modelGuard.manual) {
         this.modelGuard = null;
       }
+      this.addLog('⏹️ 检测到用户手动停止，已暂停本轮自动继续（发送新消息后恢复）');
       this.emitState();
     }
 
@@ -5147,14 +5171,18 @@
       }
     }
 
-    detectLoadingIndicator(searchRoots) {
+    detectLoadingIndicator(searchRoots, turns, userQueries) {
       if (!this.doc) return false;
       const roots = Array.isArray(searchRoots)
         ? searchRoots
         : collectSearchRoots(this.doc.body || this.doc, []);
+      const queries = Array.isArray(userQueries) ? userQueries : [];
       const loadingNodes = queryAllFromRoots(roots, LOADING_COMBINED_SELECTOR, []);
       for (const n of loadingNodes) {
-        if (!isIgnoredAncestor(n) && isElementVisible(n, this.win, this.doc)) {
+        if (!n || isIgnoredAncestor(n)) continue;
+        if (Array.isArray(turns) && turns.length > 0 && isInsideOlderTurn(n, turns)) continue;
+        if (queries.length > 0 && isBeforeLatestUserQuery(n, queries)) continue;
+        if (isElementVisible(n, this.win, this.doc)) {
           return true;
         }
       }
@@ -5171,21 +5199,30 @@
         this.bgNoStopTurnFp = null;
         return true;
       }
-      if (!this.detectLoadingIndicator(roots)) {
+      if (!this.detectLoadingIndicator(roots, turns, userQueries)) {
         this.bgNoStopSinceAt = 0;
         this.bgNoStopTurnFp = null;
         return false;
       }
-      // In background tabs or unfocused/occluded windows, Chrome pauses CSS/Angular leave animations,
-      // which can leave a finished response's spinner/streaming-indicator stuck in DOM with opacity:1
-      // after the Stop button is already gone. Once no Stop button and no new text arrive for >= 2.2s,
-      // treat the lingering spinner as frozen UI rather than active generation so Auto-Continue runs in BG!
-      // Keep grace timer active for MCP connectingText/tools/thinking, with a 45s safety cap if stalled.
-      if (isBackgroundOrUnfocused(this.doc, this.win) && typeof now === 'number') {
+      // If Gemini is showing the "Cancel generating response?" confirmation modal while hiding the Stop button,
+      // the active loading indicator is genuinely live — never bypass it as a lingering animation.
+      if (findCancelGenerationDialog(this.doc, this.win, roots)) {
+        this.bgNoStopSinceAt = 0;
+        this.bgNoStopTurnFp = null;
+        return true;
+      }
+      // Once the Stop button is gone, a lingering spinner / [aria-busy="true"] can remain in DOM
+      // (paused leave-animations in background tabs OR stuck Angular loading attribute in foreground).
+      // Wait a short grace period with unchanged output before safely unblocking, while protecting
+      // genuinely active MCP connecting / tool / thinking states up to a 45s safety cap.
+      if (typeof now === 'number') {
+        const isBg = isBackgroundOrUnfocused(this.doc, this.win);
         const turnFp = computeResponseFingerprint(turns) || '';
         const hasConnecting = Boolean(this.detectConnectingStatus(roots, turns, userQueries));
         const hasToolOrThinking = hasActiveToolOrThinking(this.doc, this.win, roots, turns);
-        const graceMs = Math.max(2200, this.settings.idleSettleMs);
+        const graceMs = isBg
+          ? Math.max(2200, this.settings.idleSettleMs)
+          : Math.max(2800, this.settings.idleSettleMs + 800);
 
         if (this.bgNoStopSinceAt === 0 || turnFp !== this.bgNoStopTurnFp) {
           this.bgNoStopSinceAt = now;
@@ -5211,6 +5248,8 @@
         ? searchRoots
         : collectSearchRoots(this.doc.body || this.doc, []);
       const queries = Array.isArray(userQueries) ? userQueries : getUserQueries(this.doc, roots);
+      const pendingQuery = hasPendingUserQueryAfterLatestTurn(turns, queries);
+      const hasLiveStop = Boolean(findStopButton(this.doc, this.win, roots, false));
       const nodes = queryAllFromRoots(roots, CONNECTING_STATUS_COMBINED_SELECTOR, []);
       for (const n of nodes) {
         if (isIgnoredAncestor(n) || !isElementVisible(n, this.win, this.doc)) continue;
@@ -5218,9 +5257,36 @@
         if (queries.length > 0 && isBeforeLatestUserQuery(n, queries)) continue;
         const txt = (n.innerText || n.textContent || '').replace(/\s+/g, ' ').trim();
         if (!txt || txt.length > 140) continue;
-        if (D.containsKeyword(txt, CONNECTING_KEYWORDS)) {
-          return txt;
+        if (!D.containsKeyword(txt, CONNECTING_KEYWORDS)) continue;
+        // Completed tool/expansion panels inside a finished turn (no Stop button & no pending query)
+        // must NOT freeze Auto-Continue unless the node itself is an explicit live status/progress element
+        // or still hosts an active spinner/progressbar.
+        if (!hasLiveStop && !pendingQuery) {
+          const role = (n.getAttribute && (n.getAttribute('role') || '').toLowerCase()) || '';
+          const ariaBusy = n.getAttribute && n.getAttribute('aria-busy') === 'true';
+          const cls =
+            typeof n.className === 'string'
+              ? n.className
+              : (n.getAttribute && n.getAttribute('class')) || '';
+          const isExplicitLiveStatus =
+            role === 'status' ||
+            role === 'progressbar' ||
+            ariaBusy ||
+            /\b(connecting|loading-text|mcp-status|tool-execution|thinking-indicator)\b/i.test(cls);
+          if (!isExplicitLiveStatus) {
+            let hasLiveSpinner = false;
+            try {
+              if (
+                typeof n.querySelector === 'function' &&
+                n.querySelector('[aria-busy="true"], mat-progress-spinner, mat-progress-bar, [role="progressbar"], .streaming-indicator')
+              ) {
+                hasLiveSpinner = true;
+              }
+            } catch (_) {}
+            if (!hasLiveSpinner) continue;
+          }
         }
+        return txt;
       }
       // Fallback 1: when Gemini is actively generating/waiting, scan short visible labels inside the latest turn
       // so MCP tool connection cards (e.g. "正在连接 Desktop Commander...") are caught even without role="status"
@@ -8368,14 +8434,18 @@
         this.settings.customCompletionCueKeywords || []
       );
       const truncCue = D.containsKeyword(tail, effectiveTruncKws) || turnToolLimitCue;
-      const politeClosing = !truncCue && Boolean(D.containsKeyword(tail, POLITE_CLOSING_EXCLUSION_CUES));
+      const explicitReplyContinue = Boolean(MISSING_CHIP_CONTINUE_RE.test(tail));
+      const politeClosing =
+        !truncCue &&
+        !explicitReplyContinue &&
+        Boolean(D.containsKeyword(tail, POLITE_CLOSING_EXCLUSION_CUES));
       if (politeClosing) {
         this.missingChipContinue = null;
         return null;
       }
       const promptCue =
         D.containsKeyword(tail, MISSING_CHIP_CONTINUE_CUES) ||
-        (MISSING_CHIP_CONTINUE_RE.test(tail) ? 'reply_continue' : null);
+        (explicitReplyContinue ? 'reply_continue' : null);
       if (!truncCue && !promptCue) {
         this.missingChipContinue = null;
         return null;
@@ -8386,17 +8456,33 @@
         const doneCue = D.containsKeyword(tail, effectiveCompletionKws);
         const hasStrongOverride = Boolean(
           truncCue ||
+            explicitReplyContinue ||
             D.containsKeyword(tail, [
               '是否继续',
               '要我继续',
               '继续下一步',
+              '回复继续',
+              '回复「继续」',
+              '回我继续',
+              '回我「继续」',
+              '请直接回复',
+              '请确认',
+              '确认后继续',
+              '确认后我',
+              '是否现在执行',
+              '需要我立即',
               '是否繼續',
               '要我繼續',
               '繼續下一步',
+              '回覆繼續',
+              '回覆「繼續」',
+              '回我繼續',
+              '回我「繼續」',
               'would you like me to continue',
               'shall i proceed',
               'should i continue',
-              'ready for the next step'
+              'ready for the next step',
+              'reply "continue"'
             ])
         );
         if (doneCue && !hasStrongOverride) {
@@ -9909,19 +9995,44 @@
       }
       if (!btn || isIgnoredAncestor(btn)) return;
       const lbl = D.normalizeText(getElementLabel(btn));
+      const aria = D.normalizeText((btn.getAttribute && btn.getAttribute('aria-label')) || '');
       const testId = (btn.getAttribute && btn.getAttribute('data-test-id') || '').toLowerCase();
       const cls = typeof btn.className === 'string' ? btn.className : '';
-      // Never mistake the "Stop generating" toggle (e.g. `.send-button.stop`) for sending a new prompt
-      if (
-        /\bstop\b/i.test(cls) ||
+      const inComposerArea = isInsideRichTextareaOrInputArea(btn);
+      const exactStopLabel =
+        lbl === 'stop' ||
+        lbl === 'stop generating' ||
+        lbl === 'stop response' ||
+        lbl === '停止' ||
+        lbl === '停止生成' ||
+        lbl === '停止回复' ||
+        lbl === '停止回覆' ||
+        lbl === '取消生成' ||
+        aria === 'stop' ||
+        aria === 'stop generating' ||
+        aria === 'stop response' ||
+        aria === '停止' ||
+        aria === '停止生成' ||
+        aria === '停止回复' ||
+        aria === '取消生成';
+      const isExplicitStopBtn =
+        /\bstop(?:-button)?\b/i.test(cls) ||
         testId.includes('stop') ||
-        lbl.includes('stop') ||
-        lbl.includes('停止') ||
-        lbl.includes('取消生成')
-      ) {
+        (typeof btn.querySelector === 'function' && Boolean(btn.querySelector(STOP_ICON_SELECTOR)));
+      // Only treat genuine Stop-generating buttons as manual stop — never ordinary chips/buttons whose text mentions "stop"/"停止"
+      if (isExplicitStopBtn || (exactStopLabel && (inComposerArea || engine.isGenerating))) {
         engine.onUserManualStop();
         return;
       }
+      const hasSendIcon = (() => {
+        if (typeof btn.querySelector !== 'function') return false;
+        try {
+          if (btn.querySelector(SEND_ICON_SELECTOR)) return true;
+          const ic = btn.querySelector('mat-icon, .material-symbols-outlined, .material-symbols-rounded, .google-symbols');
+          if (ic && SEND_ICON_TEXT_SET.has(D.normalizeText(ic.textContent || ''))) return true;
+        } catch (_) {}
+        return false;
+      })();
       if (
         lbl === 'send' ||
         lbl === 'send message' ||
@@ -9930,13 +10041,25 @@
         lbl === '发送' ||
         lbl === '发送消息' ||
         lbl === '发送提示' ||
+        lbl === '發送' ||
+        lbl === '發送訊息' ||
         lbl === '傳送' ||
         lbl === '傳送訊息' ||
         lbl === '提交' ||
         lbl === '送信' ||
         lbl === 'メッセージを送信' ||
+        aria.includes('send') ||
+        aria.includes('submit') ||
+        aria.includes('发送') ||
+        aria.includes('發送') ||
+        aria.includes('傳送') ||
+        aria.includes('提交') ||
+        aria.includes('送信') ||
         testId.includes('send') ||
-        /\bsend-button\b/i.test(cls)
+        testId.includes('submit') ||
+        /\b(send-button|submit)\b/i.test(cls) ||
+        (inComposerArea && hasSendIcon) ||
+        isFollowUpChipElement(btn, lbl)
       ) {
         engine.onUserManualPrompt();
       }
@@ -10263,6 +10386,26 @@
           if (m.target && !isIgnoredAncestor(m.target) && !isNoisyMutationTarget(m.target)) {
             if (m.type === 'attributes') {
               relevantAttr = true;
+            } else if (m.type === 'childList') {
+              // Ignore body/container childList mutations that ONLY add/remove HUD, tooltip, backdrop, or ripple nodes
+              const added = m.addedNodes || [];
+              const removed = m.removedNodes || [];
+              let hasSubstantiveNode = added.length === 0 && removed.length === 0;
+              for (let i = 0; !hasSubstantiveNode && i < added.length; i++) {
+                const n = added[i];
+                if (n && !isIgnoredAncestor(n) && !isNoisyMutationTarget(n)) {
+                  hasSubstantiveNode = true;
+                }
+              }
+              for (let i = 0; !hasSubstantiveNode && i < removed.length; i++) {
+                const n = removed[i];
+                if (n && !isIgnoredAncestor(n) && !isNoisyMutationTarget(n)) {
+                  hasSubstantiveNode = true;
+                }
+              }
+              if (hasSubstantiveNode) {
+                relevantContent = true;
+              }
             } else {
               relevantContent = true;
             }

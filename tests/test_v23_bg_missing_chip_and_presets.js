@@ -2394,6 +2394,124 @@ function runTests(test) {
       }
     }
   });
+
+  test('v3.1.0 deep stall-audit fixes: foreground lingering spinner unblocks, completed MCP tool panels never lock connecting, completion cues never override explicit reply-continue, and <user-query> stop quotes never false-block', () => {
+    const ORIGIN = 'https://' + 'gemini.google.com';
+
+    // 1) Foreground lingering spinner without Stop button (plus old-turn [aria-busy="true"]) must NOT freeze Auto-Continue forever
+    {
+      const { doc, win } = createEnv(`${ORIGIN}/app/fg-lingering-spinner`, { hidden: false, focused: true });
+      let now = 3200000;
+
+      const oldTurn = doc.createElement('model-response', { text: '旧回合已完成。' });
+      oldTurn.appendChild(doc.createElement('div', { attrs: { 'aria-busy': 'true' } }));
+      doc.body.appendChild(oldTurn);
+
+      const newTurn = doc.createElement('model-response', { text: '本轮重构已完成，请点击继续。' });
+      const contBtn = doc.createElement('button', { text: '继续' });
+      newTurn.appendChild(contBtn);
+      doc.body.appendChild(newTurn);
+
+      const engine = new GmahEngine({ doc, win, now: () => now, settings: { idleSettleMs: 1800 } });
+      // Old-turn [aria-busy="true"] is immediately ignored -> clicks Continue on tick 1!
+      const rOldBusy = engine.scanOnce();
+      assert.strictEqual(rOldBusy.action, 'clicked_continue', 'Old turn [aria-busy="true"] must NOT block latest turn continue');
+      assert.strictEqual(contBtn.clickCount, 1);
+
+      // Now add a lingering foreground mat-progress-spinner on a new turn with NO Stop button
+      const turn3 = doc.createElement('model-response', { text: '下一阶段就绪，点击继续。' });
+      const contBtn3 = doc.createElement('button', { text: '继续' });
+      turn3.appendChild(contBtn3);
+      doc.body.appendChild(turn3);
+      const fgSpinner = doc.createElement('mat-progress-spinner', { rect: { width: 24, height: 24 } });
+      doc.body.appendChild(fgSpinner);
+
+      now += 5000;
+      const rWait = engine.scanOnce();
+      assert.strictEqual(rWait.action, 'wait');
+      assert.strictEqual(rWait.reason, 'generating');
+      assert.strictEqual(contBtn3.clickCount, 0);
+
+      // After foreground grace (idleSettleMs + 800 = 2600 -> max(2800, 2600) = 2800ms), lingering spinner safely unblocks!
+      now += 2900;
+      const rUnblocked = engine.scanOnce();
+      assert.strictEqual(rUnblocked.action, 'clicked_continue', 'Foreground lingering spinner without Stop must unblock after grace');
+      assert.strictEqual(contBtn3.clickCount, 1);
+    }
+
+    // 2) Completed collapsed MCP tool expansion panel inside a finished turn (no Stop, no spinner) must NOT lock connecting
+    {
+      const { doc, win } = createEnv(`${ORIGIN}/app/completed-mcp-panel`, { hidden: false, focused: true });
+      let now = 3300000;
+      const turn = doc.createElement('model-response', { text: '文件修改完成，点击继续运行打包。' });
+      const completedToolPanel = doc.createElement('mat-expansion-panel-header', {
+        text: 'Calling tool Desktop Commander'
+      });
+      const contBtn = doc.createElement('button', { text: '继续' });
+      turn.appendChild(completedToolPanel);
+      turn.appendChild(contBtn);
+      doc.body.appendChild(turn);
+
+      const engine = new GmahEngine({ doc, win, now: () => now });
+      const res = engine.scanOnce();
+      assert.strictEqual(res.action, 'clicked_continue', 'Static completed tool expansion panel without Stop/spinner must NOT freeze Auto-Continue');
+      assert.strictEqual(contBtn.clickCount, 1);
+    }
+
+    // 3) Completion cues ("全部测试通过" / "全部完成") MUST NOT suppress explicit reply-continue ("回复「继续」" / "回我「继续」")
+    {
+      const { doc, win } = createEnv(`${ORIGIN}/app/completion-with-continue`, { hidden: false, focused: true });
+      let now = 3400000;
+      const turn = doc.createElement('model-response', {
+        text: '全部代码修复已完成，全部测试通过！还差最后一步打包推送，请直接回复「继续」或随时告诉我。'
+      });
+      doc.body.appendChild(turn);
+      const { editor, sendBtn } = addComposer(doc);
+
+      const engine = new GmahEngine({
+        doc,
+        win,
+        now: () => now,
+        settings: {
+          autoContinue: true,
+          autoTypeContinueWhenNoChip: true,
+          stopOnCompletionCues: true,
+          missingChipContinueDelayMs: 2000,
+          humanPacingEnabled: false
+        }
+      });
+
+      const r1 = engine.scanOnce();
+      assert.strictEqual(r1.action, 'wait');
+      assert.strictEqual(r1.reason, 'missing_chip_grace', 'Explicit 回复「继续」 must override completion cues and polite closing');
+      now += 2100;
+      const r2 = engine.scanOnce();
+      assert.strictEqual(r2.action, 'missing_chip_fill');
+      assert.strictEqual(editor.textContent, '继续');
+      now += 350;
+      const r3 = engine.scanOnce();
+      assert.strictEqual(r3.action, 'missing_chip_sent');
+      assert.strictEqual(sendBtn.clickCount, 1);
+    }
+
+    // 4) Quoting "You stopped this response" inside a <user-query> must NEVER false-trigger user_stopped_response
+    {
+      const { doc, win } = createEnv(`${ORIGIN}/app/quoted-stop-in-query`);
+      const uq = doc.createElement('user-query');
+      uq.appendChild(doc.createElement('p', { text: 'You stopped this response' }));
+      doc.body.appendChild(uq);
+
+      const turn = doc.createElement('model-response', { text: '已经修好该问题，点击继续测试。' });
+      const contBtn = doc.createElement('button', { text: '继续' });
+      turn.appendChild(contBtn);
+      doc.body.appendChild(turn);
+
+      const engine = new GmahEngine({ doc, win, now: () => 3500000 });
+      const res = engine.scanOnce();
+      assert.strictEqual(res.action, 'clicked_continue', 'Quoted stop notice inside <user-query> must NOT block auto-continue');
+      assert.strictEqual(contBtn.clickCount, 1);
+    }
+  });
 }
 
 module.exports = { runTests };
