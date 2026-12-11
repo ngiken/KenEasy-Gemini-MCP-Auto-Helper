@@ -18,7 +18,11 @@ const {
   isBackgroundOrUnfocused,
   hasActiveToolOrThinking
 } = require('../content.js');
-const { createBackgroundController, PORT_ROTATE_MS } = require('../background.js');
+const {
+  createBackgroundController,
+  mainWorldInstallOrFlushHiddenRafBridge,
+  PORT_ROTATE_MS
+} = require('../background.js');
 const { createHud } = require('../hud.js');
 const { createPopupController } = require('../popup.js');
 
@@ -1860,6 +1864,106 @@ function runTests(test) {
     assert.deepStrictEqual(bg2.getScheduledTickTabIds(), [102]);
     assert.strictEqual(sessionStore.gmah_scheduled_ticks.length, 1);
     assert.strictEqual(sessionStore.gmah_scheduled_ticks[0][0], 102);
+  });
+
+  // 19. Hidden-tab MAIN-world rAF bridge & stale fade-out Stop button unblock
+  test('v3.1.0 background hidden-tab rAF bridge flushes stalled callbacks once and ignores stale opacity:0 Stop button when Send is visible', () => {
+    // Part A: mainWorldInstallOrFlushHiddenRafBridge passes through when visible and flushes once when hidden + bgActive
+    const origWin = global.window;
+    const origDoc = global.document;
+    try {
+      const nativeCallbacks = new Map();
+      let nativeSeq = 1;
+      const fakeTimers = new Map();
+      let timerSeq = 1;
+      const mockDoc = {
+        hidden: false,
+        documentElement: { dataset: { gmahBgActive: '1' } }
+      };
+      const mockWin = {
+        performance: { now: () => 1234 },
+        requestAnimationFrame(cb) {
+          const id = nativeSeq++;
+          nativeCallbacks.set(id, cb);
+          return id;
+        },
+        cancelAnimationFrame(id) {
+          nativeCallbacks.delete(id);
+        },
+        setTimeout(fn) {
+          const id = timerSeq++;
+          fakeTimers.set(id, fn);
+          return id;
+        },
+        clearTimeout(id) {
+          fakeTimers.delete(id);
+        }
+      };
+      global.window = mockWin;
+      global.document = mockDoc;
+
+      const rInstall = mainWorldInstallOrFlushHiddenRafBridge();
+      assert.strictEqual(rInstall.installed, true);
+      assert.strictEqual(rInstall.flushed, 0);
+
+      // Visible tab: direct pass-through to native rAF without timer fallback
+      let visibleRuns = 0;
+      mockWin.requestAnimationFrame(() => { visibleRuns += 1; });
+      assert.strictEqual(nativeCallbacks.size, 1);
+      assert.strictEqual(fakeTimers.size, 0);
+      assert.strictEqual(mainWorldInstallOrFlushHiddenRafBridge().flushed, 0);
+      assert.strictEqual(visibleRuns, 0);
+
+      // Hidden tab: queued rAF callbacks are flushed on SW wake and each runs strictly once
+      mockDoc.hidden = true;
+      let hiddenRuns = 0;
+      let chainedRuns = 0;
+      mockWin.requestAnimationFrame(() => {
+        hiddenRuns += 1;
+        // Re-scheduling inside callback must defer to NEXT flush (no infinite loop!)
+        mockWin.requestAnimationFrame(() => { chainedRuns += 1; });
+      });
+      const rFlush1 = mainWorldInstallOrFlushHiddenRafBridge();
+      assert.strictEqual(rFlush1.flushed, 1);
+      assert.strictEqual(hiddenRuns, 1);
+      assert.strictEqual(chainedRuns, 0);
+
+      // Second flush runs the chained frame once, then drains to 0
+      const rFlush2 = mainWorldInstallOrFlushHiddenRafBridge();
+      assert.strictEqual(rFlush2.flushed, 1);
+      assert.strictEqual(chainedRuns, 1);
+      assert.strictEqual(mainWorldInstallOrFlushHiddenRafBridge().flushed, 0);
+    } finally {
+      global.window = origWin;
+      global.document = origDoc;
+    }
+
+    // Part B: Unfocused window or hidden tab with visible Send button ignores opacity:0 stale Stop button
+    const { doc, win } = createEnv(GEMINI_ORIGIN + '/app/bg-stale-stop');
+    doc.hidden = true;
+    doc._focused = false;
+    const staleStop = doc.createElement('button', {
+      className: 'stop-button',
+      attrs: { 'aria-label': 'Stop generating' },
+      style: { opacity: '0' },
+      rect: { width: 32, height: 32 }
+    });
+    const liveSend = doc.createElement('button', {
+      className: 'send-button',
+      attrs: { 'aria-label': 'Send message' },
+      style: { opacity: '1' },
+      rect: { width: 36, height: 36 }
+    });
+    doc.body.appendChild(staleStop);
+    doc.body.appendChild(liveSend);
+
+    const contBtn = doc.createElement('button', { text: '继续' });
+    addTurn(doc, '阶段任务已完成，点击继续。', [contBtn]);
+
+    const engine = new GmahEngine({ doc, win, now: () => 600000 });
+    const res = engine.scanOnce();
+    assert.strictEqual(res.action, 'clicked_continue', 'Stale opacity:0 Stop remnant must NOT block continue when live Send is visible');
+    assert.strictEqual(contBtn.clickCount, 1);
   });
 }
 

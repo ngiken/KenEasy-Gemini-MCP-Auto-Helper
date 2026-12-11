@@ -84,9 +84,17 @@
           for (let i = 0; i < stopCandidates.length; i++) {
             const sb = stopCandidates[i];
             if (!sb || sb.hidden === true || sb.disabled === true) continue;
+            if (sb.getAttribute && (sb.getAttribute('aria-hidden') === 'true' || sb.getAttribute('aria-disabled') === 'true')) {
+              continue;
+            }
             if (typeof window.getComputedStyle === 'function') {
               const sst = window.getComputedStyle(sb);
-              if (sst && (sst.display === 'none' || sst.visibility === 'hidden')) continue;
+              if (sst) {
+                if (sst.display === 'none' || sst.visibility === 'hidden' || sst.pointerEvents === 'none') continue;
+                const op = parseFloat(sst.opacity);
+                if (sst.opacity !== '' && Number.isFinite(op) && op === 0) continue;
+                if (sst.width === '0px' && sst.height === '0px') continue;
+              }
             }
             return { clicked: false, reason: 'already_generating' };
           }
@@ -366,6 +374,11 @@
           fireEvent(el, 'beforeinput', { inputType: 'insertText', data: cleanText });
           fireEvent(el, 'input', { inputType: 'insertText', data: cleanText });
           fireEvent(el, 'compositionend');
+          if (typeof window.KeyboardEvent === 'function') {
+            try {
+              el.dispatchEvent(new window.KeyboardEvent('keyup', { key: cleanText.slice(-1) || ' ', bubbles: true, composed: true }));
+            } catch (_) {}
+          }
           fireEvent(el, 'change');
         }
       }
@@ -516,6 +529,119 @@
       return { filled: filledOk, sent };
     } catch (err) {
       return { filled: false, sent: false, reason: String(err && err.message || 'exception') };
+    }
+  }
+
+  /**
+   * Installs (once) and flushes a lightweight MAIN-world hidden-tab requestAnimationFrame bridge.
+   * Chrome suspends native rAF (0 FPS) in hidden/minimized tabs, which stalls Angular/Gemini UI mounts
+   * (MCP Allow dialogs, Continue chips, Stop-button removal) until the user focuses the tab.
+   * When document.hidden && dataset.gmahBgActive === '1', queued rAF callbacks run via timer fallback
+   * AND via SW executeScript flushes — each callback runs at most once, with zero overhead when visible.
+   */
+  function mainWorldInstallOrFlushHiddenRafBridge() {
+    try {
+      const w = window;
+      const d = document;
+      if (!w || !d || typeof w.requestAnimationFrame !== 'function') {
+        return { installed: false, flushed: 0 };
+      }
+
+      const isBgBridgeEnabled = () => {
+        try {
+          return Boolean(
+            d.hidden === true &&
+              d.documentElement &&
+              d.documentElement.dataset &&
+              d.documentElement.dataset.gmahBgActive === '1'
+          );
+        } catch (_) {
+          return false;
+        }
+      };
+
+      let bridge = w.__GMAH_RAF_BRIDGE__;
+      if (!bridge) {
+        const origRaf = w.requestAnimationFrame.bind(w);
+        const origCancel =
+          typeof w.cancelAnimationFrame === 'function' ? w.cancelAnimationFrame.bind(w) : () => {};
+        let seq = 1;
+        const pending = new Map(); // id -> { cb, nativeId, timerId }
+
+        const runOne = (id) => {
+          const entry = pending.get(id);
+          if (!entry) return false;
+          pending.delete(id);
+          if (entry.nativeId !== null) {
+            try { origCancel(entry.nativeId); } catch (_) {}
+          }
+          if (entry.timerId !== null) {
+            try { w.clearTimeout(entry.timerId); } catch (_) {}
+          }
+          try {
+            const ts = w.performance && typeof w.performance.now === 'function' ? w.performance.now() : Date.now();
+            entry.cb(ts);
+          } catch (_) {}
+          return true;
+        };
+
+        const flush = () => {
+          if (!isBgBridgeEnabled() || pending.size === 0) return 0;
+          // Snapshot current IDs so callbacks that re-schedule rAF run on the NEXT flush (never infinite loop)
+          const batch = Array.from(pending.keys()).slice(0, 64);
+          let ran = 0;
+          for (let i = 0; i < batch.length; i++) {
+            if (runOne(batch[i])) ran += 1;
+          }
+          return ran;
+        };
+
+        w.requestAnimationFrame = function gmahRequestAnimationFrame(cb) {
+          if (typeof cb !== 'function') return origRaf(cb);
+          if (!isBgBridgeEnabled()) return origRaf(cb);
+          const id = seq++;
+          const entry = { cb, nativeId: null, timerId: null };
+          pending.set(id, entry);
+          try {
+            entry.nativeId = origRaf(() => {
+              runOne(id);
+            });
+          } catch (_) {
+            entry.nativeId = null;
+          }
+          try {
+            entry.timerId = w.setTimeout(() => {
+              runOne(id);
+            }, 350);
+          } catch (_) {
+            entry.timerId = null;
+          }
+          return id;
+        };
+
+        w.cancelAnimationFrame = function gmahCancelAnimationFrame(id) {
+          const entry = pending.get(id);
+          if (entry) {
+            pending.delete(id);
+            if (entry.nativeId !== null) {
+              try { origCancel(entry.nativeId); } catch (_) {}
+            }
+            if (entry.timerId !== null) {
+              try { w.clearTimeout(entry.timerId); } catch (_) {}
+            }
+            return;
+          }
+          return origCancel(id);
+        };
+
+        bridge = { flush, pendingCount: () => pending.size };
+        w.__GMAH_RAF_BRIDGE__ = bridge;
+      }
+
+      const flushed = typeof bridge.flush === 'function' ? bridge.flush() : 0;
+      return { installed: true, flushed, hidden: Boolean(d.hidden) };
+    } catch (err) {
+      return { installed: false, flushed: 0, reason: String((err && err.message) || 'exception') };
     }
   }
 
@@ -914,7 +1040,7 @@
           {
             target: { tabId },
             world: 'MAIN',
-            func: () => Date.now()
+            func: mainWorldInstallOrFlushHiddenRafBridge
           },
           () => {
             void (api.runtime && api.runtime.lastError);
@@ -1167,7 +1293,8 @@
             portMeta.delete(tabId);
           }
         }
-        // Zombie-port watchdog: if tab hasn't returned PONG in >= 8s, wake renderer + poke via tabs.sendMessage
+        // Zombie-port watchdog: if tab hasn't returned PONG in >= 5s, wake renderer + poke via tabs.sendMessage
+        let wokeThisTick = false;
         if (
           meta &&
           now - meta.lastPongAt >= PONG_TIMEOUT_MS &&
@@ -1175,6 +1302,7 @@
         ) {
           meta.lastRecoveryAt = now;
           wakeTabRenderer(tabId);
+          wokeThisTick = true;
           if (api && api.tabs && typeof api.tabs.sendMessage === 'function') {
             try {
               const res = api.tabs.sendMessage(
@@ -1192,6 +1320,11 @@
               if (res && typeof res.catch === 'function') res.catch(() => {});
             } catch (_) {}
           }
+        }
+        // For hidden tabs with backgroundMode active, flush the MAIN-world hidden-rAF bridge every ~3s
+        // so Chrome's 0-FPS rAF pause & 5-min intensive timer throttling cannot stall Gemini UI mounting.
+        if (!wokeThisTick && meta && meta.hidden === true && heartbeatTickCount % 2 === 0) {
+          wakeTabRenderer(tabId);
         }
         pingTab(tabId, 'heartbeat');
       }
@@ -1679,7 +1812,7 @@
       ports.set(tabId, port);
       const connectedNow = nowFn();
       const senderUrl = port.sender && port.sender.tab && port.sender.tab.url ? port.sender.tab.url : '';
-      portMeta.set(tabId, { connectedAt: connectedNow, lastPongAt: connectedNow, rotateSent: false, url: senderUrl });
+      portMeta.set(tabId, { connectedAt: connectedNow, lastPongAt: connectedNow, rotateSent: false, url: senderUrl, hidden: false });
 
       port.onMessage.addListener((msg) => {
         if (!msg || typeof msg !== 'object') return;
@@ -1687,6 +1820,9 @@
           const meta = portMeta.get(tabId);
           if (meta && typeof msg.url === 'string' && msg.url) {
             meta.url = msg.url;
+          }
+          if (meta && typeof msg.hidden === 'boolean') {
+            meta.hidden = msg.hidden;
           }
           if (!msg.stallAlertActive) {
             clearStallNotification(tabId);
@@ -1699,12 +1835,18 @@
           }
           withLoadedSettings(() => {
             applyDiscardProtection(tabId, msg.url);
+            if (msg.hidden === true && isTabBackgroundActive(msg.url)) {
+              wakeTabRenderer(tabId);
+            }
             pingTab(tabId, 'hello_ack');
           });
         } else if (msg.type === 'GMAH_TAB_PONG') {
           // Two-way port traffic keeps the MV3 service worker awake while monitoring in background
           const meta = portMeta.get(tabId);
-          if (meta) meta.lastPongAt = nowFn();
+          if (meta) {
+            meta.lastPongAt = nowFn();
+            if (typeof msg.hidden === 'boolean') meta.hidden = msg.hidden;
+          }
           void msg.ts;
         } else if (msg.type === 'GMAH_SCHEDULE_TICK') {
           withLoadedSettings(() => {
@@ -1929,6 +2071,7 @@
     createBackgroundController,
     mainWorldClickByToken,
     mainWorldFillPromptByToken,
+    mainWorldInstallOrFlushHiddenRafBridge,
     isGeminiUrl,
     ALARM_NAME,
     PORT_ROTATE_MS

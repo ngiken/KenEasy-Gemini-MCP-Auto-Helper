@@ -68,6 +68,10 @@
     'create video',
     'temporary chat',
     'canvas',
+    'thinking level',
+    'thinking effort',
+    'reasoning level',
+    'reasoning effort',
     '深度分析',
     '深度研究',
     '日常帮助',
@@ -78,7 +82,12 @@
     '複雜任務',
     '快速全能',
     '临时对话',
-    '臨時對話'
+    '臨時對話',
+    '思考等级',
+    '思考等級',
+    '思考程度',
+    '思考深度',
+    '思考レベル'
   ];
 
   const REMOVED_PHANTOM_MODELS = new Set([
@@ -2449,22 +2458,35 @@
           } else if (titleBare && targetBare && hasWordBoundaryMatch(titleBare, targetBare)) {
             // 5. Title contains target with word boundary (e.g. target "2.5 Pro", title "Gemini 2.5 Pro Preview")
             baseScore = 70;
-          } else if (!titleNorm && fullNorm) {
-            // 6. Fallback against full text ONLY when title is empty (e.g. icon-only button with aria-label)
+          } else if ((!titleNorm || isNonModelDescriptionText(titleNorm)) && fullNorm) {
+            // 6. Fallback against full text when title is empty OR when Gemini puts a usage description
+            //    on line 1 and the real model name on line 2 (e.g. "Deeper analysis" / "4 Neon").
             if (fullNorm === targetNorm) {
               baseScore = 95;
             } else {
               const fullBare = stripGeminiBrandPrefix(fullNorm);
-              if (targetGroup >= 0) {
-                for (const alias of MODEL_ALIAS_GROUPS[targetGroup]) {
-                  if (hasWordBoundaryMatch(fullBare, alias)) {
-                    baseScore = 65;
+              let conflictingElementModel = false;
+              if (targetGroup >= 4) {
+                for (let g = 4; g < MODEL_ALIAS_GROUPS.length; g++) {
+                  if (g === targetGroup) continue;
+                  if (MODEL_ALIAS_GROUPS[g].some((a) => hasWordBoundaryMatch(fullBare, a))) {
+                    conflictingElementModel = true;
                     break;
                   }
                 }
               }
-              if (!baseScore && targetBare && hasWordBoundaryMatch(fullBare, targetBare)) {
-                baseScore = 60;
+              if (!conflictingElementModel) {
+                if (targetGroup >= 0) {
+                  for (const alias of MODEL_ALIAS_GROUPS[targetGroup]) {
+                    if (hasWordBoundaryMatch(fullBare, alias)) {
+                      baseScore = titleNorm ? 86 : 65;
+                      break;
+                    }
+                  }
+                }
+                if (!baseScore && targetBare && hasWordBoundaryMatch(fullBare, targetBare)) {
+                  baseScore = titleNorm ? 75 : 60;
+                }
               }
             }
           }
@@ -2931,10 +2953,14 @@
     '单轮工具调用次数已达上限',
     '工具调用次数已达上限',
     '本轮工具调用已达上限',
+    '本轮工具额度已用完',
+    '本轮工具调用额度已用完',
+    '工具调用额度已用完',
     '本輪工具調用次數已達上限',
     '單輪工具調用次數已達上限',
     '工具調用次數已達上限',
     '本輪工具呼叫次數已達上限',
+    '本輪工具額度已用完',
     'tool call limit reached for this turn',
     'tool call limit for this turn',
     'maximum tool calls reached for this turn',
@@ -2944,7 +2970,7 @@
   ];
 
   const TURN_TOOL_LIMIT_CONTINUE_RE =
-    /(?:(?:本轮|单轮|此轮|当前轮次?|本回合|本輪|單輪|此輪|當前輪次?)?\s*(?:工具调用|工具呼叫|工具調用|函数调用|函數調用|mcp\s*(?:工具)?调用|mcp\s*(?:工具)?調用)\s*(?:次数|次數)?\s*(?:已达|已達到|达到|達到|超出|超过|超過)\s*(?:上限|限制)|(?:tool\s*(?:call|invocation|use|execution)s?|function\s*calls?|mcp\s*tools?)\s*(?:limit|cap|maximum)\s*(?:reached|exceeded)?\s*(?:for\s+(?:this|the\s+current)\s+(?:turn|round|step|message))?|(?:このターン|本ターン|現在のターン)?の?\s*(?:ツール呼び出し|ツール実行|関数呼び出し)\s*(?:回数)?の?\s*上限に達しました)/i;
+    /(?:(?:本轮|单轮|此轮|当前轮次?|本回合|本輪|單輪|此輪|當前輪次?)?\s*(?:工具调用|工具呼叫|工具調用|函数调用|函數調用|mcp\s*(?:工具)?调用|mcp\s*(?:工具)?調用)\s*(?:次数|次數|额度|額度|配额|配額)?\s*(?:已达|已達到|达到|達到|超出|超过|超過)\s*(?:上限|限制)|(?:本轮|单轮|此轮|当前轮次?|本回合|本輪|單輪|此輪|當前輪次?)\s*(?:工具|工具调用|工具呼叫|工具調用|mcp\s*(?:工具)?)\s*(?:调用|呼叫|調用)?\s*(?:次数|次數|额度|額度|配额|配額|预算|預算)[^。！？\n]{0,20}(?:用完|耗尽|耗盡|已达上限|已達上限|达到上限|達到上限)|(?:tool\s*(?:call|invocation|use|execution)s?|function\s*calls?|mcp\s*tools?)\s*(?:limit|cap|maximum|budget)\s*(?:reached|exceeded|exhausted|used\s+up)?\s*(?:for\s+(?:this|the\s+current)\s+(?:turn|round|step|message))?|(?:このターン|本ターン|現在のターン)?の?\s*(?:ツール呼び出し|ツール実行|関数呼び出し)\s*(?:回数)?の?\s*上限に達しました)/i;
 
   function isTurnToolLimitContinuePrompt(rawText) {
     const norm = normalizeText(rawText);

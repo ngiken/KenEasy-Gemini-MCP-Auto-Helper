@@ -1493,9 +1493,8 @@ function runTests(test) {
       initialModel: '4 Hydrogen',
       models: [
         { title: '4 Hydrogen', desc: 'Fast everyday Gemini 4 model', disabled: false },
-        { title: '4 Carbon', desc: 'Deepest Gemini 4 reasoning', disabled: false },
-        { title: 'High', desc: 'High thinking level', disabled: false },
-        { title: 'Low', desc: 'Low thinking level', disabled: false }
+        { title: '4 Carbon (High)', desc: 'Deepest Gemini 4 reasoning', disabled: false },
+        { title: '4 Carbon (Low)', desc: 'Fast Gemini 4 reasoning', disabled: false }
       ]
     });
     const turn = doc.createElement('model-response', { text: 'Step 1 done.' });
@@ -1520,10 +1519,10 @@ function runTests(test) {
     now += 400;
     const rSel = engine.scanOnce();
     assert.strictEqual(rSel.action, 'model_switch_select');
-    assert.strictEqual(rSel.model, '4 Carbon');
+    assert.strictEqual(rSel.model, '4 Carbon (High)');
     now += 600;
     assert.strictEqual(engine.scanOnce().action, 'model_switched');
-    assert.strictEqual(ui.getActiveModel(), '4 Carbon');
+    assert.strictEqual(ui.getActiveModel(), '4 Carbon (High)');
 
     // 4. Visual keyword manager: disable, re-enable, delete default, add custom, and restore defaults
     const pEnv = createEnv();
@@ -1745,6 +1744,167 @@ function runTests(test) {
       assert.strictEqual(engine.stallElapsedMs, 0, 'Collapsed thinking progress must reset stall timer');
       assert.strictEqual(stopBtn.clickCount, 0, 'Must NOT click Stop button while collapsed thinking is progressing');
     }
+  });
+
+  // =========================================================================
+  // 16. Real Gemini 4 Two-Line Menu + Nested "Thinking level ▸" Submenu Switching
+  // =========================================================================
+  test('v3.1.0 Gemini 4 two-line menu ("Deeper analysis / 4 Neon") & nested "Thinking level ▸" submenu switch model and thinking level accurately', () => {
+    const { doc, win } = createEnv();
+    let activeModel = 'Hydrogen';
+    let activeLevel = 'High';
+    let mainMenu = null;
+    let subMenu = null;
+
+    const switcherWrap = doc.createElement('bard-mode-switcher');
+    const triggerBtn = doc.createElement('button', {
+      attrs: { 'data-test-id': 'bard-mode-menu-button', 'aria-haspopup': 'menu' },
+      text: `${activeModel} ${activeLevel}`
+    });
+    switcherWrap.appendChild(triggerBtn);
+    doc.body.appendChild(switcherWrap);
+
+    const updateTriggerText = () => {
+      triggerBtn.textContent = activeModel === 'Auto' ? 'Auto' : `${activeModel} ${activeLevel}`;
+    };
+
+    const closeAllMenus = () => {
+      if (subMenu && subMenu.parentNode) subMenu.remove();
+      if (mainMenu && mainMenu.parentNode) mainMenu.remove();
+      subMenu = null;
+      mainMenu = null;
+      triggerBtn.setAttribute('aria-expanded', 'false');
+    };
+
+    const openThinkingSubmenu = (subTriggerBtn) => {
+      if (subMenu && subMenu.parentNode) subMenu.remove();
+      subMenu = doc.createElement('div', {
+        id: 'thinking-submenu-panel',
+        className: 'mat-mdc-menu-panel',
+        attrs: { role: 'menu' }
+      });
+      subTriggerBtn.setAttribute('aria-controls', 'thinking-submenu-panel');
+      for (const lvl of ['Low', 'Medium', 'High', 'XHigh']) {
+        const optBtn = doc.createElement('button', {
+          className: 'mat-mdc-menu-item',
+          attrs: { role: 'menuitemradio', 'aria-checked': lvl === activeLevel ? 'true' : 'false' },
+          text: lvl
+        });
+        optBtn.addEventListener('click', () => {
+          activeLevel = lvl;
+          updateTriggerText();
+          closeAllMenus();
+        });
+        subMenu.appendChild(optBtn);
+      }
+      doc.body.appendChild(subMenu);
+    };
+
+    const openMainMenu = () => {
+      closeAllMenus();
+      triggerBtn.setAttribute('aria-expanded', 'true');
+      mainMenu = doc.createElement('bard-mode-switcher-menu', {
+        className: 'mat-mdc-menu-panel',
+        attrs: { role: 'menu' }
+      });
+      const items = [
+        { desc: 'Auto', name: 'Adapts to your needs', key: 'Auto', locked: false },
+        { desc: 'Everyday help', name: '4 Hydrogen', key: 'Hydrogen', locked: false },
+        { desc: 'Deeper analysis', name: '4 Neon', key: 'Neon', locked: false },
+        { desc: 'Code & complex work', name: '4 Carbon', key: 'Carbon', locked: true }
+      ];
+      for (const item of items) {
+        const btn = doc.createElement('button', {
+          className: 'mat-mdc-menu-item bard-mode-list-button',
+          attrs: { role: 'menuitemradio', 'aria-checked': item.key === activeModel ? 'true' : 'false' }
+        });
+        btn.appendChild(doc.createElement('div', { className: 'mode-title', text: item.desc }));
+        btn.appendChild(doc.createElement('div', { className: 'mode-desc', text: item.name }));
+        if (item.locked) {
+          btn.appendChild(doc.createElement('mat-icon', { attrs: { fonticon: 'lock' } }));
+        }
+        btn.addEventListener('click', () => {
+          if (item.locked) return;
+          activeModel = item.key;
+          updateTriggerText();
+          closeAllMenus();
+        });
+        mainMenu.appendChild(btn);
+      }
+      const subTrigger = doc.createElement('button', {
+        className: 'mat-mdc-menu-item mat-mdc-menu-item-submenu-trigger',
+        attrs: { role: 'menuitem', 'aria-haspopup': 'menu' },
+        text: 'Thinking level'
+      });
+      subTrigger.addEventListener('click', () => openThinkingSubmenu(subTrigger));
+      mainMenu.appendChild(subTrigger);
+      doc.body.appendChild(mainMenu);
+    };
+
+    triggerBtn.addEventListener('click', () => {
+      if (mainMenu) closeAllMenus();
+      else openMainMenu();
+    });
+
+    doc.body.appendChild(doc.createElement('model-response', { text: 'Initial response.' }));
+
+    let now = 500000;
+    const engine = new GmahEngine({
+      doc,
+      win,
+      now: () => now,
+      settings: {
+        enabled: true,
+        autoContinue: false,
+        humanPacingEnabled: false,
+        modelLockEnabled: true,
+        preferredModel: '4 Neon',
+        preferredThinkingLevel: 'XHigh'
+      }
+    });
+
+    // Phase 1: Switch Hydrogen High -> Neon High (two-line item "Deeper analysis" / "4 Neon")
+    assert.strictEqual(engine.scanOnce().action, 'model_switch_open');
+    now += 400;
+    const rPickModel = engine.scanOnce();
+    assert.strictEqual(rPickModel.action, 'model_switch_select');
+    assert.strictEqual(rPickModel.model, '4 Neon', 'Two-line option must promote "4 Neon" over "Deeper analysis"');
+    assert.strictEqual(activeModel, 'Neon');
+
+    // Phase 2: Main menu auto-closed -> re-open menu -> click "Thinking level ▸" -> select XHigh -> verify "Neon XHigh"
+    now += 600;
+    const rReopen = engine.scanOnce();
+    assert.strictEqual(rReopen.action, 'model_switch_open');
+    assert.strictEqual(rReopen.forThinkingLevel, 'XHigh');
+
+    now += 400;
+    const rSubOpen = engine.scanOnce();
+    assert.strictEqual(rSubOpen.action, 'model_switch_thinking_open');
+    assert.ok(subMenu && subMenu.isConnected, 'Thinking level submenu must open');
+
+    now += 400;
+    const rPickLvl = engine.scanOnce();
+    assert.strictEqual(rPickLvl.action, 'model_switch_thinking_level');
+    assert.strictEqual(rPickLvl.thinkingLevel, 'XHigh');
+    assert.strictEqual(activeLevel, 'XHigh');
+    assert.strictEqual(triggerBtn.textContent, 'Neon XHigh');
+
+    now += 600;
+    const rDone = engine.scanOnce();
+    assert.strictEqual(rDone.action, 'model_switched');
+    assert.strictEqual(rDone.thinkingLevel, 'XHigh');
+
+    // Phase 3: Model is already Neon, user changes only thinking level to Low -> forceModelCheckOrSwitch adjusts level!
+    engine.updateSettings({ preferredThinkingLevel: 'Low' });
+    now += 1000;
+    const rForceOpen = engine.forceModelCheckOrSwitch({ inspectOnly: false });
+    assert.strictEqual(rForceOpen.action, 'model_switch_open', 'Force switch must open menu when model matches but thinking level differs');
+    now += 400;
+    assert.strictEqual(engine.scanOnce().action, 'model_switch_thinking_open');
+    now += 400;
+    assert.strictEqual(engine.scanOnce().action, 'model_switch_thinking_level');
+    assert.strictEqual(activeLevel, 'Low');
+    assert.strictEqual(triggerBtn.textContent, 'Neon Low');
   });
 }
 
