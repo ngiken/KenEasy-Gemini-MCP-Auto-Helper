@@ -839,17 +839,21 @@
 
     function queryTabsAndSend(ordered, message, onDone) {
       const results = new Array(ordered.length).fill(null);
+      const responses = new Array(ordered.length).fill(null);
       let pending = ordered.length;
       ordered.forEach((tab, idx) => {
         api.tabs.sendMessage(tab.id, message, (resp) => {
           void (api.runtime && api.runtime.lastError);
           if (resp && resp.ok) {
             results[idx] = resp.state || null;
+            responses[idx] = resp;
           }
           pending -= 1;
           if (pending === 0) {
-            const best = results.find((s) => s !== null) || null;
-            onDone(best);
+            const bestIdx = results.findIndex((s) => s !== null);
+            const best = bestIdx >= 0 ? results[bestIdx] : null;
+            const bestResp = bestIdx >= 0 ? responses[bestIdx] : null;
+            onDone(best, bestResp);
           }
         });
       });
@@ -892,9 +896,9 @@
           });
           const targets = activeOnly ? ordered.slice(0, 1) : ordered;
 
-          queryTabsAndSend(targets, message, (best) => {
+          queryTabsAndSend(targets, message, (best, bestResp) => {
             if (best) {
-              if (cb) cb(best, { reason: 'ok', tabCount: ordered.length });
+              if (cb) cb(best, { reason: 'ok', tabCount: ordered.length, result: bestResp && bestResp.result });
               return;
             }
             // Gemini tab is open but content script isn't injected yet (e.g., tab was open before install/reload)
@@ -903,9 +907,9 @@
                 if (cb) cb(null, { reason: 'needs_reload', tabCount: ordered.length });
                 return;
               }
-              queryTabsAndSend(targets, message, (retryBest) => {
+              queryTabsAndSend(targets, message, (retryBest, retryResp) => {
                 if (retryBest) {
-                  if (cb) cb(retryBest, { reason: 'ok', injected: true, tabCount: ordered.length });
+                  if (cb) cb(retryBest, { reason: 'ok', injected: true, tabCount: ordered.length, result: retryResp && retryResp.result });
                 } else if (cb) {
                   cb(null, { reason: 'needs_reload', tabCount: ordered.length });
                 }
@@ -1137,7 +1141,14 @@
           sendToActiveGeminiTab({ type: 'GMAH_FORCE_MODEL_SWITCH', model: target }, (state, meta) => {
             renderLiveStatus(state, meta);
             if (state) {
-              showToast(tr('toastModelSwitchTriggered', { model: target }));
+              if (
+                (meta && meta.result && meta.result.reason === 'model_switcher_hidden_narrow') ||
+                state.modelDeferredNarrow
+              ) {
+                showToast(tr('toastModelNarrowHidden'), true);
+              } else {
+                showToast(tr('toastModelSwitchTriggered', { model: target }));
+              }
             } else if (meta && meta.reason === 'needs_reload') {
               showToast(tr('toastNeedsReload'), true);
             } else {

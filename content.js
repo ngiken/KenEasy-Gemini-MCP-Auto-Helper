@@ -2315,18 +2315,32 @@
 
   const NON_MODEL_TRIGGER_KEYWORDS = [
     'send',
+    'submit',
     'stop',
     'upload',
     'attach',
     'add file',
+    'add files',
+    'add photo',
+    'add image',
     'microphone',
+    'use microphone',
     'voice',
+    'dictate',
     'settings',
     'account',
+    'google account',
     'profile',
+    'avatar',
     'sign out',
     'log out',
     'new chat',
+    'sidebar',
+    'side panel',
+    'navigation',
+    'main menu',
+    'collapse menu',
+    'expand menu',
     'feedback',
     'help',
     'upgrade',
@@ -2336,15 +2350,36 @@
     'share',
     'tools',
     'extensions',
+    'more options',
+    'more actions',
     '发送',
+    '發送',
     '傳送',
+    '提交',
     '停止',
     '上传',
     '上傳',
+    '附件',
+    '添加文件',
+    '新增檔案',
     '麦克风',
     '麥克風',
+    '语音',
+    '語音',
     '设置',
     '設定',
+    '账号',
+    '帳號',
+    '账户',
+    '帳戶',
+    '头像',
+    '頭像',
+    '侧边栏',
+    '側邊欄',
+    '主菜单',
+    '主選單',
+    '更多选项',
+    '更多選項',
     '新对话',
     '新對話',
     '升级',
@@ -2355,7 +2390,11 @@
     '複製',
     '工具',
     '送信',
-    '新しいチャット'
+    'マイク',
+    '新しいチャット',
+    'サイドバー',
+    'アカウント',
+    'その他'
   ];
 
   const GENERIC_MODEL_TRIGGER_LABELS = new Set([
@@ -2410,8 +2449,85 @@
     '思考モード'
   ];
 
-  const MODEL_DROPDOWN_ICON_SELECTOR =
-    'mat-icon[fonticon="keyboard_arrow_down"],mat-icon[fonticon="expand_more"],mat-icon[fonticon="arrow_drop_down"],mat-icon[data-mat-icon-name="keyboard_arrow_down"],mat-icon[data-mat-icon-name="expand_more"],mat-icon[data-mat-icon-name="arrow_drop_down"]';
+  const MODEL_DROPDOWN_ICON_NAMES = new Set([
+    'keyboard_arrow_down',
+    'expand_more',
+    'arrow_drop_down',
+    'chevron_down',
+    'unfold_more',
+    'stat_minus_1',
+    'keyboard_arrow_up',
+    'expand_less',
+    'arrow_drop_up',
+    'chevron_up',
+    'stat_1'
+  ]);
+
+  const MODEL_DROPDOWN_ICON_SELECTOR = [
+    'mat-icon[fonticon="keyboard_arrow_down"]',
+    'mat-icon[fonticon="expand_more"]',
+    'mat-icon[fonticon="arrow_drop_down"]',
+    'mat-icon[fonticon="chevron_down"]',
+    'mat-icon[fonticon="unfold_more"]',
+    'mat-icon[fonticon="stat_minus_1"]',
+    'mat-icon[fonticon="keyboard_arrow_up"]',
+    'mat-icon[fonticon="expand_less"]',
+    'mat-icon[fonticon="arrow_drop_up"]',
+    'mat-icon[fonticon="chevron_up"]',
+    'mat-icon[fonticon="stat_1"]',
+    'mat-icon[data-mat-icon-name="keyboard_arrow_down"]',
+    'mat-icon[data-mat-icon-name="expand_more"]',
+    'mat-icon[data-mat-icon-name="arrow_drop_down"]',
+    'mat-icon[data-mat-icon-name="chevron_down"]',
+    'mat-icon[data-mat-icon-name="unfold_more"]',
+    'mat-icon[data-mat-icon-name="stat_minus_1"]',
+    'mat-icon[data-mat-icon-name="keyboard_arrow_up"]',
+    'mat-icon[data-mat-icon-name="expand_less"]',
+    'mat-icon[data-mat-icon-name="arrow_drop_up"]',
+    'mat-icon[data-mat-icon-name="chevron_up"]',
+    'mat-icon[data-mat-icon-name="stat_1"]'
+  ].join(',');
+
+  const DISALLOWED_TRIGGER_ICON_NAMES = new Set([
+    'send',
+    'arrow_upward',
+    'arrow_upward_alt',
+    'north',
+    'stop',
+    'stop_circle',
+    'square',
+    'mic',
+    'mic_none',
+    'mic_off',
+    'keyboard_voice',
+    'graphic_eq',
+    'add',
+    'add_circle',
+    'add_circle_outline',
+    'add_photo_alternate',
+    'attach_file',
+    'upload',
+    'upload_file',
+    'cloud_upload',
+    'image',
+    'tune',
+    'build',
+    'extension',
+    'menu',
+    'menu_open',
+    'dock_to_right',
+    'side_navigation',
+    'account_circle',
+    'person',
+    'more_vert',
+    'more_horiz',
+    'refresh',
+    'replay',
+    'autorenew',
+    'content_copy',
+    'thumb_up',
+    'thumb_down'
+  ]);
 
   const MODEL_CHECK_ICON_SELECTOR =
     'mat-icon[fonticon="check"],mat-icon[fonticon="done"],mat-icon[fonticon="check_circle"],mat-icon[fonticon="radio_button_checked"],mat-icon[data-mat-icon-name="check"],mat-icon[data-mat-icon-name="done"],mat-icon[data-mat-icon-name="check_circle"]';
@@ -2427,6 +2543,8 @@
   const MODEL_REVERT_WINDOW_MS = 90000;
   const MODEL_UNAVAILABLE_SOFT_COOLDOWN_MS = 30000;
   const USER_MODEL_INTERACTION_GRACE_MS = 4000;
+  const NARROW_VIEWPORT_WIDTH_PX = 960;
+  const VIEWPORT_RESIZE_GRACE_MS = 5000;
 
   function getDeepActiveElement(doc) {
     if (!doc) return null;
@@ -2637,7 +2755,7 @@
   }
 
   const ICON_LIGATURE_TOKEN_RE =
-    /\b(?:keyboard_arrow_down|keyboard_arrow_up|expand_more|expand_less|arrow_drop_down|arrow_drop_up|unfold_more|check_circle|radio_button_checked|radio_button_unchecked|auto_awesome|spark|sparkles|bolt|psychology|diamond|lock_outline|chevron_right|chevron_down|chevron_left|more_vert|more_horiz|check|done|lock|close)\b/gi;
+    /\b(?:keyboard_arrow_down|keyboard_arrow_up|expand_more|expand_less|arrow_drop_down|arrow_drop_up|unfold_more|unfold_less|stat_1|stat_minus_1|check_circle|radio_button_checked|radio_button_unchecked|auto_awesome|spark|sparkles|bolt|psychology|diamond|lock_outline|chevron_right|chevron_down|chevron_up|chevron_left|more_vert|more_horiz|check|done|lock|close)\b/gi;
 
   function stripIconGlyphsAndLigatures(raw) {
     if (typeof raw !== 'string') return '';
@@ -2661,10 +2779,15 @@
     return false;
   }
 
+  function isTruncatedModelText(raw) {
+    if (typeof raw !== 'string') return false;
+    return /(?:\.\.\.|…)\s*$/.test(raw.trim());
+  }
+
   function cleanModelTriggerText(raw) {
     if (typeof raw !== 'string') return '';
     let s = stripIconGlyphsAndLigatures(raw)
-      .replace(/[▾▼⌄›>]+$/g, '')
+      .replace(/[▾▼⌄›>^⌃▴▲]+$/g, '')
       .trim();
     if (!s) return '';
 
@@ -2697,6 +2820,76 @@
     return s;
   }
 
+  function isPureIconElement(node) {
+    if (!node || node.nodeType !== 1) return false;
+    const tag = (node.tagName || '').toUpperCase();
+    if (tag === 'MAT-ICON' || tag === 'SVG' || tag === 'IMG' || tag === 'SCRIPT' || tag === 'STYLE') {
+      return true;
+    }
+    const cls =
+      typeof node.className === 'string'
+        ? node.className
+        : (node.getAttribute && node.getAttribute('class')) || '';
+    if (
+      /\b(mat-icon|material-icons|material-symbols(?:-outlined|-rounded|-sharp)?|google-symbols|mat-mdc-button-touch-target|mat-ripple)\b/i.test(
+        cls
+      )
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Reads text inside a model trigger including spans hidden via responsive CSS (display: none /
+   * visibility: hidden / hidden / visually-hidden), while still skipping pure icon/decorative nodes.
+   */
+  function extractHiddenChildText(node, depth, seen) {
+    if (!node) return '';
+    const d = typeof depth === 'number' ? depth : 0;
+    if (d > 20) return '';
+    const visited = seen || new Set();
+    if (visited.has(node)) return '';
+    visited.add(node);
+
+    try {
+      if (node.nodeType === 1 && d > 0 && isPureIconElement(node)) return '';
+
+      if (node.childNodes && typeof node.childNodes.length === 'number' && node.childNodes.length > 0) {
+        let out = '';
+        for (let i = 0; i < node.childNodes.length; i++) {
+          const child = node.childNodes[i];
+          if (!child) continue;
+          if (child.nodeType === 3) {
+            out = appendLabelChunk(out, child.nodeValue || child.textContent || '');
+          } else if (child.nodeType === 1 && !isPureIconElement(child)) {
+            out = appendLabelChunk(out, extractHiddenChildText(child, d + 1, visited));
+          }
+        }
+        const cleaned = out.replace(/\s+/g, ' ').trim();
+        if (cleaned) return cleaned;
+        return node.shadowRoot ? extractHiddenChildText(node.shadowRoot, d + 1, visited) : '';
+      }
+
+      if (node.children && node.children.length > 0) {
+        let out = typeof node._ownText === 'string' ? node._ownText : '';
+        for (let i = 0; i < node.children.length; i++) {
+          const child = node.children[i];
+          if (!child || isPureIconElement(child)) continue;
+          out = appendLabelChunk(out, extractHiddenChildText(child, d + 1, visited));
+        }
+        const cleaned = out.replace(/\s+/g, ' ').trim();
+        if (cleaned) return cleaned;
+        return node.shadowRoot ? extractHiddenChildText(node.shadowRoot, d + 1, visited) : '';
+      }
+
+      const direct = (node.textContent || node.innerText || '').replace(/\s+/g, ' ').trim();
+      if (direct) return direct;
+      if (node.shadowRoot) return extractHiddenChildText(node.shadowRoot, d + 1, visited);
+    } catch (_) {}
+    return '';
+  }
+
   function extractModelLabelFromTrigger(el) {
     if (!el) return { label: '', isGeneric: true };
     let visibleText = '';
@@ -2704,12 +2897,19 @@
       visibleText = cleanModelTriggerText(extractVisibleLabelText(el, true));
     } catch (_) {}
 
+    const visTruncated = isTruncatedModelText(visibleText);
     const normVis = D.normalizeModelName(visibleText);
-    if (visibleText && visibleText.length <= 48 && normVis && !GENERIC_MODEL_TRIGGER_LABELS.has(normVis)) {
+    if (
+      visibleText &&
+      !visTruncated &&
+      visibleText.length <= 48 &&
+      normVis &&
+      !GENERIC_MODEL_TRIGGER_LABELS.has(normVis)
+    ) {
       return { label: visibleText, isGeneric: false };
     }
 
-    // Fallback for narrow / mobile / icon-only viewports: inspect aria-label / title / data attributes
+    // Fallback 1 for narrow / mobile / icon-only / truncated triggers: inspect aria-label / title / data attributes
     const attrSources = [];
     try {
       if (el.getAttribute) {
@@ -2723,33 +2923,61 @@
     for (const rawAttr of attrSources) {
       const cleaned = cleanModelTriggerText(rawAttr);
       const normAttr = D.normalizeModelName(cleaned);
-      if (cleaned && cleaned.length <= 48 && normAttr && !GENERIC_MODEL_TRIGGER_LABELS.has(normAttr)) {
+      if (
+        cleaned &&
+        !isTruncatedModelText(cleaned) &&
+        cleaned.length <= 48 &&
+        normAttr &&
+        !GENERIC_MODEL_TRIGGER_LABELS.has(normAttr)
+      ) {
         return { label: cleaned, isGeneric: false };
       }
     }
 
-    return { label: visibleText || '', isGeneric: true };
+    // Fallback 2: read text nodes inside button that were hidden by responsive CSS (e.g. display: none span)
+    try {
+      const hiddenRaw = extractHiddenChildText(el, 0);
+      const hiddenCleaned = cleanModelTriggerText(hiddenRaw);
+      const normHidden = D.normalizeModelName(hiddenCleaned);
+      if (
+        hiddenCleaned &&
+        !isTruncatedModelText(hiddenCleaned) &&
+        hiddenCleaned.length <= 48 &&
+        normHidden &&
+        !GENERIC_MODEL_TRIGGER_LABELS.has(normHidden)
+      ) {
+        return { label: hiddenCleaned, isGeneric: false };
+      }
+    } catch (_) {}
+
+    return { label: visTruncated ? '' : (visibleText || ''), isGeneric: true };
+  }
+
+  function hasExplicitDropdownArrowIcon(el) {
+    if (!el || typeof el.querySelector !== 'function') return false;
+    try {
+      if (el.querySelector(MODEL_DROPDOWN_ICON_SELECTOR)) return true;
+      const icons = el.querySelectorAll(
+        'mat-icon, .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons, .google-symbols'
+      );
+      for (let i = 0; i < icons.length; i++) {
+        const fi =
+          (icons[i].getAttribute &&
+            (icons[i].getAttribute('fonticon') || icons[i].getAttribute('data-mat-icon-name'))) ||
+          '';
+        const txt = D.normalizeText(fi || icons[i].textContent || '');
+        if (MODEL_DROPDOWN_ICON_NAMES.has(txt)) {
+          return true;
+        }
+      }
+    } catch (_) {}
+    return false;
   }
 
   function hasDropdownArrowIcon(el) {
     if (!el || typeof el.querySelector !== 'function') return false;
+    if (hasExplicitDropdownArrowIcon(el)) return true;
     try {
-      if (el.querySelector(MODEL_DROPDOWN_ICON_SELECTOR)) return true;
-      const icons = el.querySelectorAll('mat-icon, .material-symbols-outlined, .material-symbols-rounded, .google-symbols');
-      for (let i = 0; i < icons.length; i++) {
-        const fi = (icons[i].getAttribute && (icons[i].getAttribute('fonticon') || icons[i].getAttribute('data-mat-icon-name'))) || '';
-        const txt = D.normalizeText(fi || icons[i].textContent || '');
-        if (
-          txt === 'keyboard_arrow_down' ||
-          txt === 'expand_more' ||
-          txt === 'arrow_drop_down' ||
-          txt === 'unfold_more' ||
-          txt === 'stat_minus_1' ||
-          txt === 'chevron_down'
-        ) {
-          return true;
-        }
-      }
       if (el.querySelector('svg')) return true;
     } catch (_) {}
     return false;
@@ -2820,19 +3048,129 @@
     '重新生成'
   ];
 
+  function hasDisallowedTriggerIcon(el) {
+    if (!el || typeof el.querySelectorAll !== 'function') return false;
+    try {
+      if (el.querySelector(SEND_ICON_SELECTOR) || el.querySelector(STOP_ICON_SELECTOR)) {
+        return true;
+      }
+      const icons = el.querySelectorAll(
+        'mat-icon, .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons, .google-symbols'
+      );
+      for (let i = 0; i < icons.length; i++) {
+        const fi =
+          (icons[i].getAttribute &&
+            (icons[i].getAttribute('fonticon') || icons[i].getAttribute('data-mat-icon-name'))) ||
+          '';
+        const txt = D.normalizeText(fi || icons[i].textContent || '');
+        if (txt && DISALLOWED_TRIGGER_ICON_NAMES.has(txt)) {
+          return true;
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function isExplicitModelSwitcherIdentity(el) {
+    if (!el || el.nodeType !== 1) return false;
+    try {
+      const testId = (el.getAttribute && el.getAttribute('data-test-id') || '').toLowerCase();
+      if (
+        testId === 'bard-mode-menu-button' ||
+        testId.includes('bard-mode') ||
+        testId.includes('model-switcher') ||
+        testId.includes('model-selector') ||
+        testId.includes('mode-switcher') ||
+        testId.includes('model-picker')
+      ) {
+        return true;
+      }
+      const cls =
+        typeof el.className === 'string'
+          ? el.className
+          : (el.getAttribute && el.getAttribute('class')) || '';
+      if (/\b(gds-mode-switch-button|input-area-switch|model-picker-button|model-selector-button)\b/i.test(cls)) {
+        return true;
+      }
+      const aria = D.normalizeText((el.getAttribute && el.getAttribute('aria-label')) || '');
+      if (
+        aria.includes('switch model') ||
+        aria.includes('choose model') ||
+        aria.includes('select model') ||
+        aria.includes('model picker') ||
+        aria.includes('model switcher') ||
+        aria.includes('mode picker') ||
+        aria.includes('切换模型') ||
+        aria.includes('切換模型') ||
+        aria.includes('选择模型') ||
+        aria.includes('選擇模型') ||
+        aria.includes('模式选择') ||
+        aria.includes('模式選擇') ||
+        aria.includes('モデルを選択') ||
+        aria.includes('モードを選択')
+      ) {
+        return true;
+      }
+      let cur = el.parentElement || (el.getRootNode && el.getRootNode().host) || null;
+      let depth = 0;
+      const visited = new Set();
+      while (cur && cur.nodeType === 1 && depth++ < 6 && !visited.has(cur)) {
+        visited.add(cur);
+        const tag = (cur.tagName || '').toUpperCase();
+        if (tag === 'BARD-MODE-SWITCHER' || tag === 'MODEL-PICKER' || tag === 'MODEL-SWITCHER') {
+          return true;
+        }
+        cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+      }
+    } catch (_) {}
+    return false;
+  }
+
   function isDisallowedModelTrigger(el) {
     if (!el) return true;
     if (isIgnoredForModelSwitcher(el)) return true;
     if (isInsideMenu(el) || isStopButtonElement(el)) return true;
     const tag = (el.tagName || '').toUpperCase();
     if (tag === 'A' && el.getAttribute && el.getAttribute('href')) return true;
+
+    const cls =
+      typeof el.className === 'string'
+        ? el.className
+        : (el.getAttribute && el.getAttribute('class')) || '';
+    const testId = (el.getAttribute && el.getAttribute('data-test-id') || '').toLowerCase();
+    if (
+      /\b(send-button|stop-button|submit-button|mic-button|upload-button|account-button|avatar-button|sidenav-toggle|menu-toggle)\b/i.test(
+        cls
+      ) ||
+      testId.includes('send-button') ||
+      testId.includes('send_button') ||
+      testId.includes('stop-button') ||
+      testId.includes('upload') ||
+      testId.includes('microphone') ||
+      testId.includes('account') ||
+      testId.includes('sidebar') ||
+      testId.includes('tools')
+    ) {
+      return true;
+    }
+
+    const rawVis = (extractVisibleLabelText(el, true) || '').trim();
+    if (rawVis === '+' || rawVis === '＋' || rawVis === '↑' || rawVis === '⬆' || rawVis === '×' || rawVis === '✕') {
+      return true;
+    }
+
     const aria = D.normalizeText((el.getAttribute && el.getAttribute('aria-label')) || '');
     const titleAttr = D.normalizeText((el.getAttribute && el.getAttribute('title')) || '');
-    const vis = D.normalizeText(extractVisibleLabelText(el, true));
+    const vis = D.normalizeText(rawVis);
     const combined = `${vis} ${aria} ${titleAttr}`.trim();
     if (combined && D.containsKeyword(combined, HARD_DISALLOWED_MODEL_TRIGGER_KEYWORDS)) {
       return true;
     }
+
+    if (hasDisallowedTriggerIcon(el)) {
+      return true;
+    }
+
     if (combined && D.containsKeyword(combined, NON_MODEL_TRIGGER_KEYWORDS)) {
       // Allow triggers whose aria explicitly says "switch model" even if it contains a generic word
       const explicitlyModel =
@@ -2855,6 +3193,111 @@
     return false;
   }
 
+  function getEffectiveViewportWidth(win) {
+    if (!win) return 0;
+    let innerW = 0;
+    let vvW = 0;
+    try {
+      if (typeof win.innerWidth === 'number' && Number.isFinite(win.innerWidth) && win.innerWidth > 0) {
+        innerW = win.innerWidth;
+      }
+      if (
+        win.visualViewport &&
+        typeof win.visualViewport.width === 'number' &&
+        Number.isFinite(win.visualViewport.width) &&
+        win.visualViewport.width > 0
+      ) {
+        vvW = win.visualViewport.width;
+      }
+    } catch (_) {}
+    if (innerW > 0 && vvW > 0) return Math.min(innerW, vvW);
+    return vvW || innerW || 0;
+  }
+
+  function isViewportNarrow(win, doc) {
+    if (!win) return false;
+    // Minimized window reports 0x0 with doc.hidden === true; never confuse with narrow split-screen
+    if (doc && doc.hidden === true && (!win.innerWidth || win.innerWidth === 0)) {
+      return false;
+    }
+    const w = getEffectiveViewportWidth(win);
+    return w > 0 && w <= NARROW_VIEWPORT_WIDTH_PX;
+  }
+
+  function isElementOffscreen(el, win, doc) {
+    if (!el || typeof el.getBoundingClientRect !== 'function') return false;
+    // Never reject background/minimized elements on viewport geometry
+    if (doc && isBackgroundOrUnfocused(doc, win)) return false;
+    try {
+      const rect = el.getBoundingClientRect();
+      if (!rect) return false;
+      const w = Number(rect.width);
+      const h = Number(rect.height);
+      const l = Number(rect.left);
+      const t = Number(rect.top);
+      if (!Number.isFinite(w) || !Number.isFinite(h) || !Number.isFinite(l) || !Number.isFinite(t)) {
+        return false;
+      }
+      if (w <= 0 || h <= 0) return true;
+      if (l + w <= 0 || t + h <= -50) return true;
+      const vw = getEffectiveViewportWidth(win);
+      if (vw > 0 && l >= vw) return true;
+    } catch (_) {}
+    return false;
+  }
+
+  const MODEL_SWITCHER_DOM_PRESENCE_SELECTORS = [
+    'bard-mode-switcher',
+    'bard-mode-switcher button',
+    'bard-mode-switcher [role="button"]',
+    '[data-test-id="bard-mode-menu-button"]',
+    '[data-test-id*="bard-mode-menu"]',
+    '[data-test-id*="model-selector"]',
+    '[data-test-id*="model-switcher"]',
+    '[data-test-id*="mode-switcher"]',
+    'button.gds-mode-switch-button',
+    'button.input-area-switch',
+    'model-picker',
+    'model-picker button',
+    'model-switcher',
+    'model-switcher button',
+    '.model-picker-button',
+    '.model-selector-button',
+    'button[aria-label*="switch model" i]',
+    'button[aria-label*="choose model" i]',
+    'button[aria-label*="select model" i]',
+    'button[aria-label*="open mode picker" i]',
+    'button[aria-label*="mode picker" i]',
+    'button[aria-label*="切换模型"]',
+    'button[aria-label*="切換模型"]',
+    'button[aria-label*="选择模型"]',
+    'button[aria-label*="選擇模型"]',
+    'button[aria-label*="モデルを選択"]'
+  ];
+
+  function hasHiddenModelSwitcherInDom(doc, win, searchRoots) {
+    if (!doc) return false;
+    const roots = Array.isArray(searchRoots) ? searchRoots : collectSearchRoots(doc.body || doc, []);
+    const seen = new Set();
+    for (let i = 0; i < MODEL_SWITCHER_DOM_PRESENCE_SELECTORS.length; i++) {
+      const nodes = queryAllFromRoots(roots, MODEL_SWITCHER_DOM_PRESENCE_SELECTORS[i], []);
+      for (const n of nodes) {
+        if (!n || seen.has(n)) continue;
+        seen.add(n);
+        if (isIgnoredForModelSwitcher(n)) continue;
+        const tag = (n.tagName || '').toUpperCase();
+        const isContainer = tag === 'BARD-MODE-SWITCHER' || tag === 'MODEL-PICKER' || tag === 'MODEL-SWITCHER';
+        if (!isContainer && isDisallowedModelTrigger(n)) continue;
+        const displayed = isNodeDisplayed(n, win, doc, { relaxHiddenLayout: false });
+        const offscreen = displayed && isElementOffscreen(n, win, doc);
+        if (!displayed || offscreen) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   function findModelSwitcherButton(doc, win, searchRoots, preferredModel) {
     if (!doc) return null;
     const roots = Array.isArray(searchRoots) ? searchRoots : collectSearchRoots(doc.body || doc, []);
@@ -2862,7 +3305,7 @@
 
     // Pass 1: Explicit Gemini model switcher selectors (covers desktop header, composer bar, narrow/mobile layouts).
     // Prioritize genuine bard-mode-switcher / mode-switcher / model-picker selectors over broad aria-label*="model" matches
-    // so stray buttons mentioning "model" never hijack the real model selector.
+    // and strictly prefer currently visible & enabled triggers when desktop + mobile switchers coexist.
     let bestExplicit = null;
     for (let sIdx = 0; sIdx < MODEL_SWITCHER_SELECTORS.length; sIdx++) {
       const sel = MODEL_SWITCHER_SELECTORS[sIdx];
@@ -2872,8 +3315,9 @@
         if (!n || seen.has(n)) continue;
         seen.add(n);
         if (isDisallowedModelTrigger(n)) continue;
-        const strictVis = isNodeDisplayed(n, win, doc, { relaxHiddenLayout: false });
-        if (!strictVis && !isNodeDisplayed(n, win, doc, { relaxHiddenLayout: true })) continue;
+        const offscreen = isElementOffscreen(n, win, doc);
+        const strictVis = !offscreen && isNodeDisplayed(n, win, doc, { relaxHiddenLayout: false });
+        if (!strictVis && (offscreen || !isNodeDisplayed(n, win, doc, { relaxHiddenLayout: true }))) continue;
         const info = extractModelLabelFromTrigger(n);
         const disabled = isNodeDisabled(n);
         const inZone = isInsideHeaderOrComposer(n);
@@ -2889,13 +3333,13 @@
         // For broad fallback aria-label*="model" selectors, require popup/chevron, header/composer zone, or recognized model label
         if (!isStrongSelector && !inZone && !hasPopupOrChevron && !labelMatchesKnown) continue;
         const score =
-          (strictVis ? 100 : 10) +
+          (strictVis ? 120 : 10) +
+          (!disabled ? 25 : 0) +
           (isStrongSelector ? 40 : 0) +
           (inZone ? 15 : 0) +
           (hasPopupOrChevron ? 10 : 0) +
           (labelMatchesKnown ? 15 : 0) +
-          (!info.isGeneric ? 20 : 0) +
-          (!disabled ? 5 : 0);
+          (!info.isGeneric ? 20 : 0);
         if (!bestExplicit || score > bestExplicit.score) {
           bestExplicit = {
             el: n,
@@ -2910,46 +3354,83 @@
     }
     if (bestExplicit) return bestExplicit;
 
-    // Pass 2: Heuristic fallback for unknown/new responsive layouts (buttons with aria-haspopup or dropdown chevron
-    // inside header or composer whose label matches a known model hint or the user's preferredModel)
+    // Pass 2: Heuristic fallback for unknown/new responsive layouts (buttons inside header or composer
+    // with model label, OR icon-only/minimal pill buttons with popup/expanded/explicit dropdown arrow)
     const buttons = queryAllFromRoots(roots, 'button, [role="button"]', []);
     let bestHeuristic = null;
     for (const btn of buttons) {
       if (!btn || seen.has(btn)) continue;
       seen.add(btn);
       if (isDisallowedModelTrigger(btn)) continue;
-      if (!isNodeDisplayed(btn, win, doc, { relaxHiddenLayout: true })) continue;
+      const offscreen = isElementOffscreen(btn, win, doc);
+      const strictVis = !offscreen && isNodeDisplayed(btn, win, doc, { relaxHiddenLayout: false });
+      if (!strictVis && (offscreen || !isNodeDisplayed(btn, win, doc, { relaxHiddenLayout: true }))) continue;
       if (!isInsideHeaderOrComposer(btn)) continue;
 
-      const hasPopup = Boolean(
-        btn.getAttribute &&
-          (btn.getAttribute('aria-haspopup') === 'menu' ||
-            btn.getAttribute('aria-haspopup') === 'listbox' ||
-            btn.getAttribute('aria-haspopup') === 'dialog' ||
-            btn.getAttribute('aria-haspopup') === 'true')
-      );
-      const hasChevron = hasDropdownArrowIcon(btn);
+      const hasPopupAttr = (btn.getAttribute && btn.getAttribute('aria-haspopup')) || '';
+      const hasPopup =
+        hasPopupAttr === 'menu' ||
+        hasPopupAttr === 'listbox' ||
+        hasPopupAttr === 'dialog' ||
+        hasPopupAttr === 'true';
+      const hasExpandedAttr = Boolean(btn.getAttribute && btn.getAttribute('aria-expanded') !== null);
+      const hasExplicitArrow = hasExplicitDropdownArrowIcon(btn);
+      const hasChevron = hasExplicitArrow || hasDropdownArrowIcon(btn);
       const info = extractModelLabelFromTrigger(btn);
-      if (!info.label || info.label.length > 40) continue;
+      const disabled = isNodeDisabled(btn);
 
-      const matchesTarget = Boolean(preferredModel && D.isModelNameMatch(info.label, preferredModel));
-      const matchesHint = Boolean(D.containsKeyword(info.label, KNOWN_MODEL_NAME_HINTS));
-      const matchesPresetExact = Boolean(
-        Array.isArray(D.MODEL_PRESETS) && D.MODEL_PRESETS.some((p) => D.isModelNameMatch(info.label, p))
+      if (info.label && info.label.length <= 40 && !info.isGeneric) {
+        const matchesTarget = Boolean(preferredModel && D.isModelNameMatch(info.label, preferredModel));
+        const matchesHint = Boolean(D.containsKeyword(info.label, KNOWN_MODEL_NAME_HINTS));
+        const matchesPresetExact = Boolean(
+          Array.isArray(D.MODEL_PRESETS) && D.MODEL_PRESETS.some((p) => D.isModelNameMatch(info.label, p))
+        );
+        if ((hasPopup || hasChevron || matchesPresetExact) && (matchesTarget || matchesHint)) {
+          const score =
+            (strictVis ? 100 : 10) +
+            (!disabled ? 25 : 0) +
+            (matchesTarget ? 25 : 15) +
+            (hasPopup ? 6 : 0) +
+            (hasChevron ? 4 : 0);
+          if (!bestHeuristic || score > bestHeuristic.score) {
+            bestHeuristic = {
+              el: btn,
+              label: info.label,
+              isGeneric: false,
+              disabled,
+              source: 'heuristic',
+              score
+            };
+          }
+          continue;
+        }
+      }
+
+      // Narrow/compact icon-only or empty-text model pill inside header or composer:
+      // Must carry explicit model identity OR (explicit up/down dropdown arrow) OR (menu/listbox/expanded popup + chevron)
+      const explicitModelId = isExplicitModelSwitcherIdentity(btn);
+      const isMenuOrListboxPopup = hasPopupAttr === 'menu' || hasPopupAttr === 'listbox';
+      const isCompactArrowMenuPill = Boolean(
+        (!info.label || info.isGeneric) &&
+          (hasExplicitArrow || ((isMenuOrListboxPopup || hasExpandedAttr) && hasChevron))
       );
-      if (!hasPopup && !hasChevron && !matchesPresetExact) continue;
-      if (!matchesTarget && !matchesHint) continue;
-
-      const score = (matchesTarget ? 20 : 10) + (hasPopup ? 5 : 0) + (hasChevron ? 3 : 0);
-      if (!bestHeuristic || score > bestHeuristic.score) {
-        bestHeuristic = {
-          el: btn,
-          label: info.label,
-          isGeneric: info.isGeneric,
-          disabled: isNodeDisabled(btn),
-          source: 'heuristic',
-          score
-        };
+      if (explicitModelId || isCompactArrowMenuPill) {
+        const score =
+          (strictVis ? 100 : 10) +
+          (!disabled ? 25 : 0) +
+          (explicitModelId ? 20 : 8) +
+          (isMenuOrListboxPopup ? 6 : hasPopup ? 4 : 0) +
+          (hasExplicitArrow ? 6 : 0);
+        if (!bestHeuristic || score > bestHeuristic.score) {
+          bestHeuristic = {
+            el: btn,
+            label: info.label || '',
+            isGeneric: true,
+            disabled,
+            source: 'heuristic_icon',
+            score
+          };
+        }
       }
     }
 
@@ -3750,6 +4231,24 @@
         else if (typeof triggerEl.click === 'function') triggerEl.click();
       }
     } catch (_) {}
+
+    // Fallback for narrow-screen Bottom Sheet / Dialog containers with an explicit Close button
+    try {
+      if (
+        menuContainer &&
+        menuContainer.isConnected !== false &&
+        typeof menuContainer.querySelector === 'function' &&
+        isNodeDisplayed(menuContainer, w, doc, { relaxHiddenLayout: true })
+      ) {
+        const closeBtn = menuContainer.querySelector(
+          'button[aria-label*="Close" i], button[aria-label*="Dismiss" i], button[aria-label*="关闭"], button[aria-label*="關閉"], button[aria-label*="閉じる"]'
+        );
+        if (closeBtn && isNodeDisplayed(closeBtn, w, doc, { relaxHiddenLayout: true })) {
+          if (typeof clickFn === 'function') clickFn(closeBtn, w, 1);
+          else if (typeof closeBtn.click === 'function') closeBtn.click();
+        }
+      }
+    } catch (_) {}
   }
 
   // ---------------------------------------------------------------------------
@@ -4212,6 +4711,9 @@
       this.lastThinkingLevelVerifiedAt = 0;
       this.modelUnavailableCooldownUntil = 0;
       this.modelMismatchActive = false;
+      this.modelDeferredNarrow = false;
+      this.lastViewportResizeAt = 0;
+      this.lastNarrowDeferLogAt = 0;
       this.lastModelSuccessTurnFp = null;
       this.lastUserInteractionAt = 0;
       this.manualStopBlocked = false;
@@ -4303,6 +4805,12 @@
       }
       if (!Number.isFinite(this.lastUserInteractionAt) || this.lastUserInteractionAt > now) {
         this.lastUserInteractionAt = 0;
+      }
+      if (!Number.isFinite(this.lastViewportResizeAt) || this.lastViewportResizeAt > now) {
+        this.lastViewportResizeAt = 0;
+      }
+      if (!Number.isFinite(this.lastNarrowDeferLogAt) || this.lastNarrowDeferLogAt > now) {
+        this.lastNarrowDeferLogAt = 0;
       }
       if (!Number.isFinite(this.manualStopAt) || this.manualStopAt > now) {
         this.manualStopAt = 0;
@@ -4520,6 +5028,7 @@
         availableModels: Array.isArray(this.availableModels) ? this.availableModels.slice() : [],
         modelMismatchActive: Boolean(this.modelMismatchActive),
         modelSwitchingActive: Boolean(this.modelGuard),
+        modelDeferredNarrow: Boolean(this.modelDeferredNarrow),
         modelSwitchFailures: this.modelSwitchFailures,
         consecutiveErrorCount: this.consecutiveErrorCount,
         errorBranchCount: this.errorBranchCount,
@@ -4990,6 +5499,7 @@
       this.recentModelSwitchTimestamps = [];
       this.modelUnavailableCooldownUntil = 0;
       this.modelMismatchActive = false;
+      this.modelDeferredNarrow = false;
       this.manualStopBlocked = false;
       this.manualStopAt = 0;
       this.manualStopTurnFp = null;
@@ -5085,6 +5595,7 @@
       this.recentModelSwitchTimestamps = [];
       this.modelUnavailableCooldownUntil = 0;
       this.modelMismatchActive = false;
+      this.modelDeferredNarrow = false;
       this.lastModelSuccessTurnFp = null;
       this.manualStopBlocked = false;
       this.manualStopAt = 0;
@@ -6107,6 +6618,65 @@
     }
 
     /**
+     * Records a window / visualViewport resize event so responsive hiding or layout reflow
+     * never causes false model_unavailable failures or interrupts in-flight switches with errors.
+     */
+    recordViewportResize() {
+      const now = this.safeNow();
+      this.lastViewportResizeAt = now;
+      if (this.modelGuard && !this.modelGuard.manual) {
+        const searchRoots = this.doc ? collectSearchRoots(this.doc.body || this.doc, []) : [];
+        const switcher = this.doc
+          ? findModelSwitcherButton(this.doc, this.win, searchRoots, this.settings.preferredModel)
+          : null;
+        const openMenu = this.doc
+          ? findOpenModelMenu(
+              this.doc,
+              this.win,
+              searchRoots,
+              switcher ? switcher.el : (this.modelGuard.triggerEl || null),
+              this.modelGuard.targetModel
+            )
+          : null;
+        if (
+          !switcher ||
+          (!openMenu && (this.modelGuard.phase === 'selecting' || this.modelGuard.phase === 'selecting_thinking')) ||
+          (this.modelGuard.phase === 'verifying' && !openMenu && !switcher)
+        ) {
+          this.modelGuard = null;
+          this.modelSwitchFailures = 0;
+          this.modelUnavailableCooldownUntil = 0;
+          if (!switcher) {
+            this.modelDeferredNarrow = true;
+          }
+          if (
+            this.statusKey === 'hudStatusModelSwitching' ||
+            this.statusKey === 'hudStatusModelChecking' ||
+            this.statusKey === 'hudStatusThinkingSwitching'
+          ) {
+            this.setStatus(this.modelDeferredNarrow ? 'hudStatusModelDeferredNarrow' : 'hudStatusMonitoring');
+          }
+          this.emitState();
+        }
+      }
+    }
+
+    isViewportNarrowOrResizing(now) {
+      const ts = typeof now === 'number' && Number.isFinite(now) ? now : this.safeNow();
+      if (isViewportNarrow(this.win, this.doc)) return true;
+      if (this.lastViewportResizeAt > 0 && ts - this.lastViewportResizeAt < VIEWPORT_RESIZE_GRACE_MS) {
+        return true;
+      }
+      return false;
+    }
+
+    isModelSwitcherHiddenByResponsiveLayout(now, searchRoots) {
+      if (this.isViewportNarrowOrResizing(now)) return true;
+      if (hasHiddenModelSwitcherInDom(this.doc, this.win, searchRoots)) return true;
+      return false;
+    }
+
+    /**
      * Automatically records a model manually chosen by the user in Gemini's native UI
      * so Model Lock remembers it and switches back if Gemini later changes to another model.
      */
@@ -6129,6 +6699,7 @@
       this.recentModelSwitchTimestamps = [];
       this.modelUnavailableCooldownUntil = 0;
       this.modelMismatchActive = false;
+      this.modelDeferredNarrow = false;
       this.lastModelSwitchAt = now;
       this.lastModelVerifiedAt = now;
 
@@ -6343,6 +6914,16 @@
         this.settings.enabled && this.settings.modelLockEnabled && targetModel
       );
 
+      if (switcher && this.modelDeferredNarrow) {
+        this.modelDeferredNarrow = false;
+        if (
+          this.statusKey === 'hudStatusModelDeferredNarrow' ||
+          this.statusKey === 'hudStatusModelManualNarrowHidden'
+        ) {
+          this.setStatus('hudStatusMonitoring');
+        }
+      }
+
       if (!isManualActive && !lockActive) {
         this.modelMismatchActive = Boolean(
           targetModel && this.detectedModel && !D.isModelNameMatch(this.detectedModel, targetModel)
@@ -6399,6 +6980,31 @@
             findOpenModelMenu(this.doc, this.win, searchRoots, triggerEl, mg.targetModel);
 
           if (!openMenu) {
+            // If window was narrowed / resized mid-switch and hid the model button or menu,
+            // abort cleanly with zero failure count instead of tripping model_unavailable.
+            if (!switcher && this.isModelSwitcherHiddenByResponsiveLayout(now, searchRoots)) {
+              this.modelGuard = null;
+              this.modelSwitchFailures = 0;
+              this.modelUnavailableCooldownUntil = 0;
+              this.modelDeferredNarrow = true;
+              if (mg.inspectOnly) {
+                this.emitState();
+                return { action: 'model_detect_failed', reason: 'model_switcher_hidden_narrow', models: this.availableModels.slice() };
+              }
+              if (mg.manual) {
+                this.setStatus('hudStatusModelManualNarrowHidden');
+                this.addLog(this.tr('logModelManualNarrowHidden', { model: mg.targetModel }));
+                this.emitState();
+                return { action: 'noop', reason: 'model_switcher_hidden_narrow', model: mg.targetModel };
+              }
+              if (now - this.lastNarrowDeferLogAt >= 60000) {
+                this.lastNarrowDeferLogAt = now;
+                this.addLog(this.tr('logModelDeferredNarrow'));
+              }
+              this.setStatus('hudStatusModelDeferredNarrow');
+              this.emitState();
+              return null;
+            }
             const elapsed = now - mg.phaseAt;
             if (elapsed >= 700 && mg.openAttempts < 2 && triggerEl && !isNodeDisabled(triggerEl)) {
               mg.openAttempts += 1;
@@ -6428,6 +7034,18 @@
               this.modelGuard = null;
               this.emitState();
               return { action: 'model_detect_failed', models: this.availableModels.slice() };
+            }
+            if (
+              (!switcher && this.isModelSwitcherHiddenByResponsiveLayout(now, searchRoots)) ||
+              (this.lastViewportResizeAt >= mg.startedAt && this.isViewportNarrowOrResizing(now))
+            ) {
+              this.modelGuard = null;
+              this.modelSwitchFailures = 0;
+              this.modelUnavailableCooldownUntil = 0;
+              if (!switcher) this.modelDeferredNarrow = true;
+              this.setStatus(this.modelDeferredNarrow ? 'hudStatusModelDeferredNarrow' : 'hudStatusMonitoring');
+              this.emitState();
+              return null;
             }
             return this.handleModelUnavailableFailure(
               now,
@@ -6791,6 +7409,35 @@
             !info.openMenu &&
             elapsed >= MODEL_SWITCH_VERIFY_SETTLE_MS
           ) {
+            if (
+              targetThinkingLevel &&
+              !mg.thinkingLevelApplied &&
+              !mg.reopenedForThinking &&
+              triggerEl &&
+              !isNodeDisabled(triggerEl)
+            ) {
+              this.clickFn(triggerEl, this.win, 1, this.randomFn);
+              if (
+                isBackgroundOrUnfocused(this.doc, this.win) &&
+                !(triggerEl.getAttribute && triggerEl.getAttribute('aria-expanded') === 'true') &&
+                !findOpenModelMenu(this.doc, this.win, null, triggerEl, mg.targetModel)
+              ) {
+                this.triggerMainWorldClick(triggerEl, 1, 'model_trigger', 'Model');
+              }
+              mg.phase = 'selecting';
+              mg.reopenedForThinking = true;
+              mg.openAttempts = 1;
+              mg.phaseAt = now;
+              this.setStatus('hudStatusThinkingSwitching', { level: targetThinkingLevel });
+              this.emitState();
+              return {
+                action: 'model_switch_open',
+                model: mg.targetModel,
+                forThinkingLevel: targetThinkingLevel,
+                element: triggerEl,
+                retryInMs: MODEL_SWITCH_OPEN_SETTLE_MS
+              };
+            }
             const resolvedModel = mg.chosenTitle || mg.targetModel;
             this.detectedModel = resolvedModel;
             this.modelGuard = null;
@@ -6798,6 +7445,9 @@
             this.modelMismatchActive = false;
             this.lastModelSwitchAt = now;
             this.lastModelVerifiedAt = now;
+            if (targetThinkingLevel) {
+              this.lastThinkingLevelVerifiedAt = now;
+            }
             this.lastModelSuccessTurnFp = curTurnFp;
             this.recentModelSwitchTimestamps.push(now);
             this.setStatus('hudStatusModelSwitched', { model: resolvedModel });
@@ -6809,6 +7459,23 @@
               targetModel: mg.targetModel,
               retryInMs: 250
             };
+          }
+
+          // If window was narrowed / resized mid-verify and hid the switcher + menu, abort cleanly without failure
+          if (!switcher && !info.openMenu && this.isModelSwitcherHiddenByResponsiveLayout(now, searchRoots)) {
+            this.modelGuard = null;
+            this.modelSwitchFailures = 0;
+            this.modelUnavailableCooldownUntil = 0;
+            this.modelDeferredNarrow = true;
+            if (mg.manual) {
+              this.setStatus('hudStatusModelManualNarrowHidden');
+              this.addLog(this.tr('logModelManualNarrowHidden', { model: mg.targetModel }));
+              this.emitState();
+              return { action: 'noop', reason: 'model_switcher_hidden_narrow', model: mg.targetModel };
+            }
+            this.setStatus('hudStatusModelDeferredNarrow');
+            this.emitState();
+            return null;
           }
 
           if (elapsed < verifyTimeoutMs) {
@@ -6823,6 +7490,18 @@
 
           if (info.openMenu) {
             dismissModelMenu(this.doc, this.win, triggerEl, info.openMenu.container, this.clickFn);
+          }
+          if (
+            (!switcher && this.isModelSwitcherHiddenByResponsiveLayout(now, searchRoots)) ||
+            (this.lastViewportResizeAt >= mg.startedAt && this.isViewportNarrowOrResizing(now))
+          ) {
+            this.modelGuard = null;
+            this.modelSwitchFailures = 0;
+            this.modelUnavailableCooldownUntil = 0;
+            if (!switcher) this.modelDeferredNarrow = true;
+            this.setStatus(this.modelDeferredNarrow ? 'hudStatusModelDeferredNarrow' : 'hudStatusMonitoring');
+            this.emitState();
+            return null;
           }
           return this.handleModelUnavailableFailure(
             now,
@@ -6849,6 +7528,15 @@
           );
 
           if (!subMenu) {
+            if (!switcher && !info.openMenu && this.isModelSwitcherHiddenByResponsiveLayout(now, searchRoots)) {
+              this.modelGuard = null;
+              this.modelSwitchFailures = 0;
+              this.modelUnavailableCooldownUntil = 0;
+              this.modelDeferredNarrow = true;
+              this.setStatus('hudStatusModelDeferredNarrow');
+              this.emitState();
+              return null;
+            }
             const elapsed = now - mg.phaseAt;
             const liveSubTrigger =
               mg.submenuTriggerEl && mg.submenuTriggerEl.isConnected
@@ -7121,6 +7809,28 @@
       }
 
       if (!switcher) {
+        // Narrow viewport, recent resize reflow, or a responsive-hidden model switcher present in DOM:
+        // NEVER increment failures, NEVER trip model_unavailable, and NEVER block Auto-Allow/Auto-Continue!
+        if (this.isModelSwitcherHiddenByResponsiveLayout(now, searchRoots)) {
+          const newlyDeferred = !this.modelDeferredNarrow;
+          this.modelSwitchFailures = 0;
+          this.modelUnavailableCooldownUntil = 0;
+          this.modelDeferredNarrow = true;
+          if (newlyDeferred || now - this.lastNarrowDeferLogAt >= 60000) {
+            this.lastNarrowDeferLogAt = now;
+            this.addLog(this.tr('logModelDeferredNarrow'));
+          }
+          if (
+            this.statusKey === 'hudStatusMonitoring' ||
+            this.statusKey === 'hudStatusModelSwitching' ||
+            this.statusKey === 'hudStatusModelChecking' ||
+            this.statusKey === 'hudStatusThinkingSwitching'
+          ) {
+            this.setStatus('hudStatusModelDeferredNarrow');
+          }
+          this.emitState();
+          return null;
+        }
         if (this.lastMutationAt > 0 && now - this.lastMutationAt < 2500) {
           this.emitState();
           return {
@@ -7416,6 +8126,21 @@
       }
 
       if (!info.switcher) {
+        // Manual "Switch Now" on narrow viewport where the model button is hidden by responsive CSS:
+        // show a gentle localized hint instead of tripping the red ERR model_unavailable breaker.
+        if (this.isModelSwitcherHiddenByResponsiveLayout(now, searchRoots)) {
+          this.modelSwitchFailures = 0;
+          this.modelUnavailableCooldownUntil = 0;
+          this.modelDeferredNarrow = true;
+          this.setStatus('hudStatusModelManualNarrowHidden');
+          this.addLog(this.tr('logModelManualNarrowHidden', { model: targetModel }));
+          this.emitState();
+          return {
+            action: 'noop',
+            reason: 'model_switcher_hidden_narrow',
+            model: targetModel
+          };
+        }
         return this.handleModelUnavailableFailure(
           now,
           targetModel,
@@ -7425,6 +8150,7 @@
           false
         );
       }
+      this.modelDeferredNarrow = false;
       if (info.switcher.disabled) {
         return this.handleModelUnavailableFailure(
           now,
@@ -9336,6 +10062,10 @@
     isGarbledModelText,
     cleanModelTriggerText,
     extractModelLabelFromTrigger,
+    hasDropdownArrowIcon,
+    isDisallowedModelTrigger,
+    hasHiddenModelSwitcherInDom,
+    isViewportNarrow,
     findModelSwitcherButton,
     findOpenModelMenu,
     findThinkingLevelSubmenuTrigger,
@@ -10245,6 +10975,14 @@
       }
     }
 
+    function handleViewportResize() {
+      if (!isContextAlive()) return;
+      engine.recordViewportResize();
+      if (canRunScanInCurrentVisibility()) {
+        scheduleScan(450);
+      }
+    }
+
     function teardownStaleContext() {
       if (contextInvalidated) return;
       contextInvalidated = true;
@@ -10283,6 +11021,10 @@
         document.removeEventListener('resume', handlePageResume);
         window.removeEventListener('blur', handleWindowBlur);
         window.removeEventListener('focus', handleWindowFocus);
+        window.removeEventListener('resize', handleViewportResize);
+        if (window.visualViewport && typeof window.visualViewport.removeEventListener === 'function') {
+          window.visualViewport.removeEventListener('resize', handleViewportResize);
+        }
         window.removeEventListener('pagehide', handlePageFreeze);
         window.removeEventListener('beforeunload', handlePageFreeze);
       } catch (_) {}
@@ -10542,6 +11284,10 @@
     document.addEventListener('resume', handlePageResume);
     window.addEventListener('blur', handleWindowBlur);
     window.addEventListener('focus', handleWindowFocus);
+    window.addEventListener('resize', handleViewportResize);
+    if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
+      window.visualViewport.addEventListener('resize', handleViewportResize);
+    }
     window.addEventListener('pagehide', handlePageFreeze);
     window.addEventListener('beforeunload', handlePageFreeze);
 

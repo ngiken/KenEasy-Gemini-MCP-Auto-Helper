@@ -11,7 +11,12 @@ const {
   GmahEngine,
   findModelSwitcherButton,
   findOpenModelMenu,
-  cleanModelTriggerText
+  cleanModelTriggerText,
+  extractModelLabelFromTrigger,
+  hasDropdownArrowIcon,
+  isDisallowedModelTrigger,
+  hasHiddenModelSwitcherInDom,
+  isViewportNarrow
 } = require('../content.js');
 const { createBackgroundController, mainWorldClickByToken } = require('../background.js');
 const { createHud } = require('../hud.js');
@@ -1905,6 +1910,359 @@ function runTests(test) {
     assert.strictEqual(engine.scanOnce().action, 'model_switch_thinking_level');
     assert.strictEqual(activeLevel, 'Low');
     assert.strictEqual(triggerBtn.textContent, 'Neon Low');
+  });
+
+  // =========================================================================
+  // 17. Narrow / Split-Screen / Zoom Responsive Switcher Hardening (All 9 Cases)
+  // =========================================================================
+  test('v3.1.0 narrow viewport & responsive-hidden switcher: never trips model_unavailable, never blocks Allow/Continue, auto-recovers on widen', () => {
+    // 1. Switcher hidden via display:none inside narrow split-screen (720px) + Shadow DOM hidden switcher
+    const { doc, win } = createEnv(null, { innerWidth: 720, innerHeight: 800 });
+    const ui = mountGeminiModelSwitcher(doc, {
+      layout: 'composer',
+      initialModel: '4 Hydrogen',
+      models: [
+        { title: 'Auto', desc: 'Adapts to your needs', disabled: false },
+        { title: '4 Hydrogen', desc: 'Everyday help', disabled: false },
+        { title: '4 Neon', desc: 'Deeper analysis', disabled: false }
+      ]
+    });
+    // Hide switcher via responsive CSS (display: none)
+    ui.triggerBtn.style.display = 'none';
+
+    const turn = doc.createElement('model-response', { text: 'Step 1 done. Would you like me to continue?' });
+    doc.body.appendChild(turn);
+    const allowBtn = doc.createElement('button', { text: '始终允许' });
+    doc.body.appendChild(allowBtn);
+    const contBtn = doc.createElement('button', { className: 'follow-up-chip', text: '继续' });
+    doc.body.appendChild(contBtn);
+
+    let now = 100000;
+    const engine = new GmahEngine({
+      doc,
+      win,
+      now: () => now,
+      settings: {
+        enabled: true,
+        autoAllow: true,
+        autoContinue: true,
+        idleSettleMs: 1000,
+        humanPacingEnabled: false,
+        modelLockEnabled: true,
+        preferredModel: '4 Neon',
+        maxModelSwitchRetries: 1,
+        stopOnModelUnavailable: true
+      }
+    });
+
+    assert.strictEqual(isViewportNarrow(win, doc), true);
+    assert.strictEqual(hasHiddenModelSwitcherInDom(doc, win), true);
+
+    // Even with maxModelSwitchRetries=1, multiple scans MUST NOT fail or trip breaker,
+    // and Auto-Allow + Auto-Continue MUST continue working normally!
+    const rAllow = engine.scanOnce();
+    assert.strictEqual(rAllow.action, 'clicked_allow', 'Auto-Allow must NOT be blocked when model button is hidden on narrow screen');
+    assert.strictEqual(engine.circuitBreaker.tripped, false);
+    assert.strictEqual(engine.modelSwitchFailures, 0);
+
+    allowBtn.remove();
+    now += 2000;
+    const rCont = engine.scanOnce();
+    assert.strictEqual(rCont.action, 'clicked_continue', 'Auto-Continue must NOT be blocked when model button is hidden on narrow screen');
+    assert.strictEqual(engine.circuitBreaker.tripped, false);
+    assert.strictEqual(engine.modelSwitchFailures, 0);
+    assert.strictEqual(engine.modelDeferredNarrow, true);
+
+    // Also test offscreen / 0x0 / visibility:hidden switcher inside Shadow DOM on wide viewport -> still recognized as responsive-hidden
+    {
+      const envShadow = createEnv(null, { innerWidth: 1440, innerHeight: 900 });
+      const host = envShadow.doc.createElement('bard-mode-switcher');
+      const sr = host.attachShadow();
+      const hiddenShadowBtn = envShadow.doc.createElement('button', {
+        attrs: { 'data-test-id': 'bard-mode-menu-button' },
+        style: { visibility: 'hidden' },
+        text: '4 Hydrogen'
+      });
+      sr.appendChild(hiddenShadowBtn);
+      envShadow.doc.body.appendChild(host);
+      assert.strictEqual(hasHiddenModelSwitcherInDom(envShadow.doc, envShadow.win), true);
+
+      let tS = 50000;
+      const engS = new GmahEngine({
+        doc: envShadow.doc,
+        win: envShadow.win,
+        now: () => tS,
+        settings: { modelLockEnabled: true, preferredModel: '4 Neon', maxModelSwitchRetries: 1, stopOnModelUnavailable: true }
+      });
+      engS.scanOnce();
+      tS += 5000;
+      engS.scanOnce();
+      assert.strictEqual(engS.circuitBreaker.tripped, false, 'Hidden Shadow DOM switcher must defer instead of tripping model_unavailable');
+      assert.strictEqual(engS.modelDeferredNarrow, true);
+      assert.strictEqual(engS.modelSwitchFailures, 0);
+    }
+
+    // Widen window back to desktop & unhide switcher -> Model Lock automatically recovers & switches 4 Hydrogen -> 4 Neon!
+    win.innerWidth = 1440;
+    win.visualViewport.width = 1440;
+    ui.triggerBtn.style.display = 'inline-flex';
+    now += 6000;
+    const rOpen = engine.scanOnce();
+    assert.strictEqual(rOpen.action, 'model_switch_open', 'Widening window must automatically resume model lock switch');
+    assert.strictEqual(engine.modelDeferredNarrow, false);
+    now += 400;
+    assert.strictEqual(engine.scanOnce().action, 'model_switch_select');
+    now += 600;
+    assert.strictEqual(engine.scanOnce().action, 'model_switched');
+    assert.strictEqual(ui.getActiveModel(), '4 Neon');
+  });
+
+  test('v3.1.0 upward arrows (^), icon-only / hidden-span / truncated triggers & strict non-model button exclusion', () => {
+    const { doc, win } = createEnv(null, { innerWidth: 820, innerHeight: 700 });
+
+    // 1. Upward & downward dropdown arrow icons all supported
+    for (const iconName of [
+      'keyboard_arrow_up', 'expand_less', 'arrow_drop_up', 'chevron_up', 'stat_1',
+      'keyboard_arrow_down', 'expand_more', 'arrow_drop_down', 'chevron_down', 'unfold_more', 'stat_minus_1'
+    ]) {
+      const btn = doc.createElement('button');
+      btn.appendChild(doc.createElement('mat-icon', { attrs: { fonticon: iconName } }));
+      assert.strictEqual(hasDropdownArrowIcon(btn), true, `hasDropdownArrowIcon must accept ${iconName}`);
+    }
+
+    // 2. Strictly reject Send (↑ arrow_upward / north), Stop, Mic, Upload/+, Tools, Sidebar, Account, Show thinking, Regenerate
+    const disallowedSamples = [
+      doc.createElement('button', { className: 'send-button', attrs: { 'aria-label': 'Send message' } }),
+      (() => {
+        const b = doc.createElement('button', { attrs: { 'aria-label': 'Submit' } });
+        b.appendChild(doc.createElement('mat-icon', { attrs: { fonticon: 'arrow_upward' }, text: 'arrow_upward' }));
+        return b;
+      })(),
+      (() => {
+        const b = doc.createElement('button');
+        b.appendChild(doc.createElement('mat-icon', { attrs: { fonticon: 'north' }, text: 'north' }));
+        return b;
+      })(),
+      doc.createElement('button', { text: '+' }),
+      (() => {
+        const b = doc.createElement('button', { attrs: { 'aria-label': 'Upload file' } });
+        b.appendChild(doc.createElement('mat-icon', { attrs: { fonticon: 'add' } }));
+        return b;
+      })(),
+      (() => {
+        const b = doc.createElement('button', { attrs: { 'aria-label': 'Use microphone' } });
+        b.appendChild(doc.createElement('mat-icon', { attrs: { fonticon: 'mic' } }));
+        return b;
+      })(),
+      doc.createElement('button', { attrs: { 'aria-haspopup': 'menu', 'aria-label': 'Tools' }, text: 'Tools' }),
+      doc.createElement('button', { attrs: { 'aria-label': 'Main menu' } }),
+      doc.createElement('button', { attrs: { 'aria-label': 'Google Account' } }),
+      doc.createElement('button', { text: 'Show thinking' }),
+      doc.createElement('button', { text: 'Show model thoughts' }),
+      doc.createElement('button', { text: '模型思考过程' }),
+      doc.createElement('button', { text: '模型信息' }),
+      doc.createElement('button', { text: '重新生成' })
+    ];
+    for (const bad of disallowedSamples) {
+      assert.strictEqual(isDisallowedModelTrigger(bad), true, `Must reject non-model trigger: ${bad.textContent || bad.getAttribute('aria-label')}`);
+    }
+
+    // 3. Label extraction fallback chain: CSS-hidden span inside button + truncated "Neo..." pill
+    {
+      const hiddenSpanBtn = doc.createElement('button', { attrs: { 'aria-haspopup': 'menu' } });
+      hiddenSpanBtn.appendChild(doc.createElement('span', { style: { display: 'none' }, text: '4 Neon' }));
+      hiddenSpanBtn.appendChild(doc.createElement('mat-icon', { attrs: { fonticon: 'keyboard_arrow_up' } }));
+      const extracted = extractModelLabelFromTrigger(hiddenSpanBtn);
+      assert.strictEqual(extracted.isGeneric, false, 'Must read CSS-hidden label span when visible text is empty');
+      assert.strictEqual(extracted.label, '4 Neon');
+
+      const truncBtn = doc.createElement('button', { attrs: { 'aria-haspopup': 'menu' }, text: 'Neo...' });
+      truncBtn.appendChild(doc.createElement('mat-icon', { attrs: { fonticon: 'keyboard_arrow_up' } }));
+      const extractedTrunc = extractModelLabelFromTrigger(truncBtn);
+      assert.strictEqual(extractedTrunc.isGeneric, true, 'Truncated "Neo..." without full aria-label must be treated as generic, not mismatch');
+    }
+
+    // 4. Composer bar containing Send (↑), Mic, +, Tools, AND a pure icon-only model pill (keyboard_arrow_up + aria-haspopup="menu")
+    const inputArea = doc.createElement('input-area-v2', { className: 'input-area-container' });
+    for (const bad of disallowedSamples.slice(0, 7)) inputArea.appendChild(bad);
+
+    const iconPill = doc.createElement('button', {
+      attrs: { 'aria-haspopup': 'menu', 'aria-expanded': 'false' }
+    });
+    iconPill.appendChild(doc.createElement('mat-icon', { attrs: { fonticon: 'keyboard_arrow_up' } }));
+    inputArea.appendChild(iconPill);
+    doc.body.appendChild(inputArea);
+
+    const found = findModelSwitcherButton(doc, win, null, '4 Neon');
+    assert.ok(found && found.el === iconPill, 'Must pick icon-only upward-arrow pill and ignore Send/Mic/+/Tools');
+    assert.strictEqual(found.isGeneric, true);
+  });
+
+  test('v3.1.0 dual responsive switchers, narrow bottom-sheet Gemini 4 submenu, mid-switch resize, manual Switch Now hint & strict real-error trips', () => {
+    // 1. Desktop (hidden) + compact (visible & enabled) dual switchers -> picks visible compact switcher
+    {
+      const { doc, win } = createEnv(null, { innerWidth: 780, innerHeight: 700 });
+      const desktopHidden = doc.createElement('button', {
+        className: 'gds-mode-switch-button',
+        style: { display: 'none' },
+        attrs: { 'data-test-id': 'bard-mode-menu-button' },
+        text: '4 Hydrogen'
+      });
+      const compactVisible = doc.createElement('button', {
+        className: 'input-area-switch',
+        attrs: { 'data-test-id': 'bard-mode-menu-button', 'aria-haspopup': 'menu' },
+        text: 'Neon High'
+      });
+      compactVisible.appendChild(doc.createElement('mat-icon', { attrs: { fonticon: 'keyboard_arrow_up' } }));
+      doc.body.appendChild(desktopHidden);
+      doc.body.appendChild(compactVisible);
+
+      const picked = findModelSwitcherButton(doc, win, null, '4 Neon');
+      assert.ok(picked && picked.el === compactVisible, 'Must pick visible responsive switcher when desktop & compact coexist');
+      assert.strictEqual(picked.label, 'Neon High');
+    }
+
+    // 2. Narrow-screen Bottom Sheet with Gemini 4 two-line items + inline thinking level option
+    {
+      const { doc, win } = createEnv(null, { innerWidth: 480, innerHeight: 720 });
+      let activeModel = 'Hydrogen';
+      let activeLevel = 'Medium';
+      let sheet = null;
+      const switcherWrap = doc.createElement('bard-mode-switcher');
+      const triggerBtn = doc.createElement('button', {
+        attrs: { 'data-test-id': 'bard-mode-menu-button', 'aria-haspopup': 'dialog', 'aria-label': '切换模型' },
+        text: ''
+      });
+      triggerBtn.appendChild(doc.createElement('mat-icon', { attrs: { fonticon: 'expand_less' } }));
+      switcherWrap.appendChild(triggerBtn);
+      doc.body.appendChild(switcherWrap);
+
+      const closeSheet = () => {
+        if (sheet && sheet.parentNode) sheet.remove();
+        sheet = null;
+        triggerBtn.setAttribute('aria-expanded', 'false');
+      };
+      triggerBtn.addEventListener('click', () => {
+        if (sheet) { closeSheet(); return; }
+        triggerBtn.setAttribute('aria-expanded', 'true');
+        sheet = doc.createElement('mat-bottom-sheet-container', {
+          className: 'mat-bottom-sheet-container',
+          attrs: { role: 'dialog' }
+        });
+        for (const item of [
+          { desc: 'Everyday help', name: '4 Hydrogen', key: 'Hydrogen' },
+          { desc: 'Deeper analysis', name: '4 Neon', key: 'Neon' }
+        ]) {
+          const btn = doc.createElement('button', {
+            className: 'bard-mode-list-button',
+            attrs: { role: 'menuitemradio', 'aria-checked': item.key === activeModel ? 'true' : 'false' }
+          });
+          btn.appendChild(doc.createElement('div', { className: 'mode-title', text: item.desc }));
+          btn.appendChild(doc.createElement('div', { className: 'mode-desc', text: item.name }));
+          btn.addEventListener('click', () => {
+            activeModel = item.key;
+            btn.setAttribute('aria-checked', 'true');
+          });
+          sheet.appendChild(btn);
+        }
+        for (const lvl of ['Low', 'Medium', 'High', 'XHigh']) {
+          const lvlBtn = doc.createElement('button', {
+            attrs: { role: 'radio', 'aria-checked': lvl === activeLevel ? 'true' : 'false' },
+            text: lvl
+          });
+          lvlBtn.addEventListener('click', () => {
+            activeLevel = lvl;
+            closeSheet();
+          });
+          sheet.appendChild(lvlBtn);
+        }
+        doc.body.appendChild(sheet);
+      });
+
+      let now = 20000;
+      const engine = new GmahEngine({
+        doc,
+        win,
+        now: () => now,
+        settings: { modelLockEnabled: true, preferredModel: '4 Neon', preferredThinkingLevel: 'XHigh' }
+      });
+      assert.strictEqual(engine.scanOnce().action, 'model_switch_open');
+      now += 400;
+      const rSel = engine.scanOnce();
+      assert.strictEqual(rSel.action, 'model_switch_select');
+      assert.strictEqual(rSel.model, '4 Neon');
+      now += 600;
+      const rLvl = engine.scanOnce();
+      assert.strictEqual(rLvl.action, 'model_switch_thinking_level');
+      assert.strictEqual(activeLevel, 'XHigh');
+      now += 600;
+      const rDone = engine.scanOnce();
+      assert.strictEqual(rDone.action, 'model_switched');
+      assert.strictEqual(sheet, null, 'Bottom sheet must close cleanly after switch');
+    }
+
+    // 3. Mid-switch resize (selecting & verifying) aborts safely with zero failure; manual Switch Now on narrow hidden gives gentle hint
+    {
+      const { doc, win } = createEnv(null, { innerWidth: 1280, innerHeight: 800 });
+      const ui = mountGeminiModelSwitcher(doc, { layout: 'composer', initialModel: 'Fast' });
+      let now = 30000;
+      const engine = new GmahEngine({
+        doc,
+        win,
+        now: () => now,
+        settings: { modelLockEnabled: true, preferredModel: 'Pro', maxModelSwitchRetries: 1, stopOnModelUnavailable: true }
+      });
+
+      // Start switching while wide
+      assert.strictEqual(engine.scanOnce().action, 'model_switch_open');
+      assert.ok(engine.modelGuard && engine.modelGuard.phase === 'selecting');
+
+      // User suddenly narrows window mid-switch, hiding button & closing menu
+      win.innerWidth = 640;
+      win.visualViewport.width = 640;
+      ui.triggerBtn.style.display = 'none';
+      ui.closeMenu();
+      engine.recordViewportResize();
+      assert.strictEqual(engine.modelGuard, null, 'Mid-switch resize must cleanly abort auto switch');
+      assert.strictEqual(engine.modelSwitchFailures, 0, 'Mid-switch resize must never increment failure count');
+      assert.strictEqual(engine.circuitBreaker.tripped, false);
+
+      // User manually clicks "🔄 立即切回" while button is hidden by narrow viewport -> gentle hint, NO red ERR breaker!
+      now += 1000;
+      const rManual = engine.forceModelCheckOrSwitch({ inspectOnly: false });
+      assert.strictEqual(rManual.action, 'noop');
+      assert.strictEqual(rManual.reason, 'model_switcher_hidden_narrow');
+      assert.strictEqual(engine.circuitBreaker.tripped, false, 'Manual Switch Now on narrow hidden screen must NOT trip ERR breaker');
+      assert.strictEqual(engine.modelDeferredNarrow, true);
+      assert.ok(
+        engine.logs.some((l) => {
+          const txt = typeof l === 'string' ? l : (l && (l.message || l.text)) || '';
+          return txt.includes('窗口过窄') || txt.includes('too narrow');
+        })
+      );
+
+      // Auto-Allow STILL works right after manual narrow hint!
+      const allowBtn = doc.createElement('button', { text: '始终允许' });
+      doc.body.appendChild(allowBtn);
+      now += 1000;
+      assert.strictEqual(engine.scanOnce().action, 'clicked_allow');
+    }
+
+    // 4. Genuine missing switcher on wide desktop page (no narrow viewport, no resize, no hidden switcher in DOM) STILL trips model_unavailable!
+    {
+      const { doc, win } = createEnv(null, { innerWidth: 1440, innerHeight: 900 });
+      let now = 80000;
+      const engine = new GmahEngine({
+        doc,
+        win,
+        now: () => now,
+        settings: { modelLockEnabled: true, preferredModel: 'Pro', maxModelSwitchRetries: 1, stopOnModelUnavailable: true }
+      });
+      const rTrip = engine.scanOnce();
+      assert.strictEqual(rTrip.action, 'tripped');
+      assert.strictEqual(rTrip.reason, 'model_unavailable');
+      assert.strictEqual(rTrip.detail, 'breakerReasonModelNoSwitcher');
+    }
   });
 }
 
