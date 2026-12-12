@@ -4,7 +4,7 @@
   const STORAGE_KEY = 'gmah_settings_v1';
   const STATS_KEY = 'gmah_stats_v1';
   const CHAT_OVERRIDES_KEY = 'gmah_chat_overrides_v1';
-  const SETTINGS_VERSION = 11;
+  const SETTINGS_VERSION = 12;
   const MAX_CHAT_OVERRIDES = 100;
 
   const CHAT_OVERRIDE_KEYS = [
@@ -72,6 +72,25 @@
     'thinking effort',
     'reasoning level',
     'reasoning effort',
+    'desktop commander',
+    'desktop composer',
+    'mcp',
+    'mcp server',
+    'google workspace',
+    'google drive',
+    'google docs',
+    'google maps',
+    'youtube',
+    'storybook',
+    'extensions',
+    'connector',
+    'connectors',
+    'tools',
+    '连接器',
+    '連接器',
+    '扩展程序',
+    '擴充功能',
+    '桌面命令',
     '深度分析',
     '深度研究',
     '日常帮助',
@@ -1003,7 +1022,44 @@
       logErrorBranchStart: '🌿 连续报错重试已超过 {max} 次，开始自动展开新分支继续...',
       logErrorBranchSuccess: '🌿 已通过「{method}」成功展开新分支继续 ({branch}/{maxBranch})',
       logErrorBranchFailed: '⚠️ 未能自动展开新分支，已安全停止并提醒',
-      breakerReasonRepeatedError: '连续报错重试超过 {max} 次仍失败，已安全熔断停止'
+      breakerReasonRepeatedError: '连续报错重试超过 {max} 次仍失败，已安全熔断停止',
+      hudToastContinueTitle: '▶️ 已自动点击继续 ({task}/{max})',
+      hudToastContinueDetail: '已点击「{label}」，正在等待 Gemini 继续输出',
+      hudToastMissingChipTitle: '✍️ 已自动发送「{prompt}」({task}/{max})',
+      hudToastMissingChipDetail: '未见推荐按钮，已自动输入并发送续接指令',
+      hudToastAllowTitle: '✅ 已自动允许 MCP 权限',
+      hudToastAllowDetail: '已自动点击「{label}」',
+      hudToastModelLockOnTitle: '🔒 已开启「默认模型锁定」',
+      hudToastModelLockOnDetail: '当前锁定「{model}」，若 Gemini 自动切换其他模型将自动切回',
+      hudToastModelLockOnUnsetDetail: '暂未指定模型；点击下方预设或在 Gemini 菜单选择后自动锁定',
+      hudToastModelLockOffTitle: '🔓 已关闭「默认模型锁定」',
+      hudToastModelLockOffDetail: '暂停自动校验模型，不再自动切回',
+      hudToastModelSetTitle: '🎯 默认模型已设为「{model}」',
+      hudToastModelSetDetail: '模型锁定已生效，后续偏离时自动切回',
+      hudToastModelAutoRecordedTitle: '🎯 已自动记住默认模型「{model}」',
+      hudToastModelAutoRecordedDetail: '若 Gemini 后续自动切走将自动切回，可在悬浮窗随时修改',
+      hudToastModelSwitchedTitle: '✅ 已自动切回默认模型「{model}」',
+      hudToastModelSwitchedDetail: '模型已对齐，自动助手继续正常运行',
+      hudToastModelNarrowTitle: '📐 窗口较窄，已暂缓模型校验',
+      hudToastModelNarrowDetail: '自动允许与自动继续不受影响，拉宽窗口后自动恢复',
+      hudToastErrorBranchOnTitle: '🌿 已开启「报错新分支」',
+      hudToastErrorBranchOnDetail: '连续报错重试超过 {max} 次后，将自动从此展开新分支继续',
+      hudToastErrorBranchOffTitle: '🌿 已关闭「报错新分支」',
+      hudToastErrorBranchOffDetail: '连续报错超过 {max} 次后将安全停止，不再自动新建分支',
+      hudToastErrorRetryTitle: '🛠️ 检测到报错，已自动重试 ({count}/{max})',
+      hudToastErrorRetryDetail: '正在重新加载并尝试恢复当前回答',
+      hudToastErrorBranchCreatedTitle: '🌿 已自动展开新分支继续 ({branch}/{maxBranch})',
+      hudToastErrorBranchCreatedDetail: '连续报错超限，已通过「{method}」开启新分支',
+      hudToastStallRecoverTitle: '🔄 连接卡顿已自动续接',
+      hudToastStallRecoverDetail: '已自动发送「{prompt}」恢复任务',
+      hudToastBreakerTitle: '🛑 已触发安全停止',
+      hudToastBreakerDetail: '{reason}',
+      hudToastToggleOnTitle: '✅ 已开启「{feature}」',
+      hudToastToggleOffTitle: '⏸️ 已关闭「{feature}」',
+      hudModelStateLockedMatch: '✓ 已锁定「{target}」· 页面当前：{current}',
+      hudModelStateLockedMismatch: '⚠️ 锁定「{target}」≠ 页面当前「{current}」',
+      hudModelStateNarrow: '📐 窄屏暂缓校验（目标：{target}）',
+      hudModelStateUnset: '未指定默认模型（点选预设或在 Gemini 中选择）'
     },
     'zh-TW': {
       langLabel: '繁體',
@@ -1360,7 +1416,44 @@
       logErrorBranchStart: '🌿 連續報錯重試已超過 {max} 次，開始自動展開新分支繼續...',
       logErrorBranchSuccess: '🌿 已透過「{method}」成功展開新分支繼續 ({branch}/{maxBranch})',
       logErrorBranchFailed: '⚠️ 未能自動展開新分支，已安全停止並提醒',
-      breakerReasonRepeatedError: '連續報錯重試超過 {max} 次仍失敗，已安全熔斷停止'
+      breakerReasonRepeatedError: '連續報錯重試超過 {max} 次仍失敗，已安全熔斷停止',
+      hudToastContinueTitle: '▶️ 已自動點擊繼續 ({task}/{max})',
+      hudToastContinueDetail: '已點擊「{label}」，正在等待 Gemini 繼續輸出',
+      hudToastMissingChipTitle: '✍️ 已自動發送「{prompt}」({task}/{max})',
+      hudToastMissingChipDetail: '未見推薦按鈕，已自動輸入並發送續接指令',
+      hudToastAllowTitle: '✅ 已自動允許 MCP 權限',
+      hudToastAllowDetail: '已自動點擊「{label}」',
+      hudToastModelLockOnTitle: '🔒 已開啟「預設模型鎖定」',
+      hudToastModelLockOnDetail: '目前鎖定「{model}」，若 Gemini 自動切換其他模型將自動切回',
+      hudToastModelLockOnUnsetDetail: '暫未指定模型；點擊下方預設或在 Gemini 選單選擇後自動鎖定',
+      hudToastModelLockOffTitle: '🔓 已關閉「預設模型鎖定」',
+      hudToastModelLockOffDetail: '暫停自動校驗模型，不再自動切回',
+      hudToastModelSetTitle: '🎯 預設模型已設為「{model}」',
+      hudToastModelSetDetail: '模型鎖定已生效，後續偏離時自動切回',
+      hudToastModelAutoRecordedTitle: '🎯 已自動記住預設模型「{model}」',
+      hudToastModelAutoRecordedDetail: '若 Gemini 後續自動切走將自動切回，可在懸浮窗隨時修改',
+      hudToastModelSwitchedTitle: '✅ 已自動切回預設模型「{model}」',
+      hudToastModelSwitchedDetail: '模型已對齊，自動助手繼續正常運行',
+      hudToastModelNarrowTitle: '📐 視窗較窄，已暫緩模型校驗',
+      hudToastModelNarrowDetail: '自動允許與自動繼續不受影響，拉寬視窗後自動恢復',
+      hudToastErrorBranchOnTitle: '🌿 已開啟「報錯新分支」',
+      hudToastErrorBranchOnDetail: '連續報錯重試超過 {max} 次後，將自動從此展開新分支繼續',
+      hudToastErrorBranchOffTitle: '🌿 已關閉「報錯新分支」',
+      hudToastErrorBranchOffDetail: '連續報錯超過 {max} 次後將安全停止，不再自動新建分支',
+      hudToastErrorRetryTitle: '🛠️ 偵測到報錯，已自動重試 ({count}/{max})',
+      hudToastErrorRetryDetail: '正在重新載入並嘗試恢復目前回答',
+      hudToastErrorBranchCreatedTitle: '🌿 已自動展開新分支繼續 ({branch}/{maxBranch})',
+      hudToastErrorBranchCreatedDetail: '連續報錯超限，已透過「{method}」開啟新分支',
+      hudToastStallRecoverTitle: '🔄 連線卡頓已自動續接',
+      hudToastStallRecoverDetail: '已自動發送「{prompt}」恢復任務',
+      hudToastBreakerTitle: '🛑 已觸發安全停止',
+      hudToastBreakerDetail: '{reason}',
+      hudToastToggleOnTitle: '✅ 已開啟「{feature}」',
+      hudToastToggleOffTitle: '⏸️ 已關閉「{feature}」',
+      hudModelStateLockedMatch: '✓ 已鎖定「{target}」· 頁面目前：{current}',
+      hudModelStateLockedMismatch: '⚠️ 鎖定「{target}」≠ 頁面目前「{current}」',
+      hudModelStateNarrow: '📐 窄窗暫緩校驗（目標：{target}）',
+      hudModelStateUnset: '未指定預設模型（點選預設或在 Gemini 中選擇）'
     },
     en: {
       langLabel: 'EN',
@@ -1717,7 +1810,44 @@
       logErrorBranchStart: '🌿 Consecutive errors exceeded {max} retries; starting a new branch...',
       logErrorBranchSuccess: '🌿 Created new branch via "{method}" ({branch}/{maxBranch})',
       logErrorBranchFailed: '⚠️ Failed to create new branch automatically; stopped safely',
-      breakerReasonRepeatedError: 'Repeated errors exceeded {max} retries; stopped safely'
+      breakerReasonRepeatedError: 'Repeated errors exceeded {max} retries; stopped safely',
+      hudToastContinueTitle: '▶️ Auto-Clicked Continue ({task}/{max})',
+      hudToastContinueDetail: 'Clicked "{label}", waiting for Gemini to continue',
+      hudToastMissingChipTitle: '✍️ Auto-Sent "{prompt}" ({task}/{max})',
+      hudToastMissingChipDetail: 'No chip appeared; typed and sent continuation prompt',
+      hudToastAllowTitle: '✅ Auto-Allowed MCP Permission',
+      hudToastAllowDetail: 'Clicked "{label}" automatically',
+      hudToastModelLockOnTitle: '🔒 Model Lock Enabled',
+      hudToastModelLockOnDetail: 'Locked to "{model}"; will auto-switch back if Gemini drifts',
+      hudToastModelLockOnUnsetDetail: 'No target yet; pick a preset below or select a model in Gemini',
+      hudToastModelLockOffTitle: '🔓 Model Lock Disabled',
+      hudToastModelLockOffDetail: 'Paused automatic model checks and switch-backs',
+      hudToastModelSetTitle: '🎯 Default Model Set to "{model}"',
+      hudToastModelSetDetail: 'Model lock is active and will restore it if changed',
+      hudToastModelAutoRecordedTitle: '🎯 Saved "{model}" as Default Model',
+      hudToastModelAutoRecordedDetail: 'Will auto-switch back if Gemini drifts; editable anytime in HUD',
+      hudToastModelSwitchedTitle: '✅ Restored Default Model "{model}"',
+      hudToastModelSwitchedDetail: 'Model matched; automation continues normally',
+      hudToastModelNarrowTitle: '📐 Narrow Window: Model Check Paused',
+      hudToastModelNarrowDetail: 'Auto-Allow & Auto-Continue stay active; resumes when widened',
+      hudToastErrorBranchOnTitle: '🌿 Auto-Branch Enabled',
+      hudToastErrorBranchOnDetail: 'After >{max} consecutive error retries, auto-forks a new branch',
+      hudToastErrorBranchOffTitle: '🌿 Auto-Branch Disabled',
+      hudToastErrorBranchOffDetail: 'Will stop safely after >{max} consecutive error retries',
+      hudToastErrorRetryTitle: '🛠️ Error Detected — Auto-Retrying ({count}/{max})',
+      hudToastErrorRetryDetail: 'Reloading response to recover automatically',
+      hudToastErrorBranchCreatedTitle: '🌿 Created New Branch ({branch}/{maxBranch})',
+      hudToastErrorBranchCreatedDetail: 'Opened a fresh branch via "{method}" after repeated errors',
+      hudToastStallRecoverTitle: '🔄 Stall Auto-Recovery Sent',
+      hudToastStallRecoverDetail: 'Automatically sent "{prompt}" to resume',
+      hudToastBreakerTitle: '🛑 Safety Stop Triggered',
+      hudToastBreakerDetail: '{reason}',
+      hudToastToggleOnTitle: '✅ Enabled "{feature}"',
+      hudToastToggleOffTitle: '⏸️ Disabled "{feature}"',
+      hudModelStateLockedMatch: '✓ Locked "{target}" · Active: {current}',
+      hudModelStateLockedMismatch: '⚠️ Locked "{target}" ≠ Active "{current}"',
+      hudModelStateNarrow: '📐 Narrow screen paused (Target: {target})',
+      hudModelStateUnset: 'No default model yet (pick a preset or select in Gemini)'
     },
     ja: {
       langLabel: '日本語',
@@ -2074,7 +2204,44 @@
       logErrorBranchStart: '🌿 連続エラーが {max} 回を超過、新しい分岐を自動作成します...',
       logErrorBranchSuccess: '🌿 「{method}」で新しい分岐を作成して続行 ({branch}/{maxBranch})',
       logErrorBranchFailed: '⚠️ 自動で新しい分岐を作成できなかったため安全停止しました',
-      breakerReasonRepeatedError: '連続エラー再試行が {max} 回を超えても回復せず安全停止しました'
+      breakerReasonRepeatedError: '連続エラー再試行が {max} 回を超えても回復せず安全停止しました',
+      hudToastContinueTitle: '▶️ 続行を自動クリック ({task}/{max})',
+      hudToastContinueDetail: '「{label}」をクリックしました。Gemini の応答を待機中',
+      hudToastMissingChipTitle: '✍️ 「{prompt}」を自動送信 ({task}/{max})',
+      hudToastMissingChipDetail: '候補チップ未表示のため続行プロンプトを自動送信しました',
+      hudToastAllowTitle: '✅ MCP 権限を自動許可',
+      hudToastAllowDetail: '「{label}」を自動クリックしました',
+      hudToastModelLockOnTitle: '🔒 既定モデル固定をオン',
+      hudToastModelLockOnDetail: '「{model}」を固定中。他モデルに変わると自動復帰します',
+      hudToastModelLockOnUnsetDetail: '未設定です。下のプリセットまたは Gemini で選択すると固定されます',
+      hudToastModelLockOffTitle: '🔓 既定モデル固定をオフ',
+      hudToastModelLockOffDetail: 'モデルの自動確認・自動復帰を一時停止します',
+      hudToastModelSetTitle: '🎯 既定モデルを「{model}」に設定',
+      hudToastModelSetDetail: 'モデル固定が有効になり、変化時に自動復帰します',
+      hudToastModelAutoRecordedTitle: '🎯 既定モデル「{model}」を自動記録',
+      hudToastModelAutoRecordedDetail: '他モデルに変わると自動復帰します（HUD でいつでも変更可）',
+      hudToastModelSwitchedTitle: '✅ 既定モデル「{model}」へ復帰',
+      hudToastModelSwitchedDetail: 'モデル一致を確認し、自動処理を継続します',
+      hudToastModelNarrowTitle: '📐 画面が狭いためモデル確認を保留',
+      hudToastModelNarrowDetail: '自動許可・自動続行は継続中。幅を広げると自動再開します',
+      hudToastErrorBranchOnTitle: '🌿 エラー新分岐をオン',
+      hudToastErrorBranchOnDetail: '連続エラー再試行が {max} 回を超えると自動で新分岐を作成します',
+      hudToastErrorBranchOffTitle: '🌿 エラー新分岐をオフ',
+      hudToastErrorBranchOffDetail: '連続エラーが {max} 回を超えると安全停止します',
+      hudToastErrorRetryTitle: '🛠️ エラー検出・自動再試行 ({count}/{max})',
+      hudToastErrorRetryDetail: '応答の再読み込みで自動回復を試みています',
+      hudToastErrorBranchCreatedTitle: '🌿 新分岐を自動作成 ({branch}/{maxBranch})',
+      hudToastErrorBranchCreatedDetail: '連続エラー超過のため「{method}」で新分岐を開始しました',
+      hudToastStallRecoverTitle: '🔄 停止から自動復旧を送信',
+      hudToastStallRecoverDetail: '「{prompt}」を自動送信して再開しました',
+      hudToastBreakerTitle: '🛑 安全停止が作動しました',
+      hudToastBreakerDetail: '{reason}',
+      hudToastToggleOnTitle: '✅ 「{feature}」をオン',
+      hudToastToggleOffTitle: '⏸️ 「{feature}」をオフ',
+      hudModelStateLockedMatch: '✓ 固定「{target}」· 現在：{current}',
+      hudModelStateLockedMismatch: '⚠️ 固定「{target}」≠ 現在「{current}」',
+      hudModelStateNarrow: '📐 狭幅のため保留中（対象：{target}）',
+      hudModelStateUnset: '既定モデル未設定（プリセットまたは Gemini で選択）'
     }
   };
 
@@ -2632,10 +2799,15 @@
       src.deletedDefaultKeywords,
       DEFAULT_SETTINGS.deletedDefaultKeywords
     );
-    const preferredModel =
+    const rawPreferredModel =
       typeof src.preferredModel === 'string'
         ? sanitizeModelName(src.preferredModel, '')
         : DEFAULT_SETTINGS.preferredModel;
+    const normPref = normalizeModelName(rawPreferredModel);
+    const preferredModel =
+      rawPreferredModel && (REMOVED_PHANTOM_MODELS.has(normPref) || isNonModelDescriptionText(rawPreferredModel))
+        ? ''
+        : rawPreferredModel;
     const rawThinkingLevel =
       typeof src.preferredThinkingLevel === 'string'
         ? sanitizeModelName(src.preferredThinkingLevel, '')
@@ -2961,6 +3133,16 @@
           const n = normalizeText(k);
           return n !== 'yes, please' && n !== 'はい、お願いします';
         });
+      }
+      if (ver < 12) {
+        const curModel12 = typeof patch.preferredModel === 'string'
+          ? patch.preferredModel
+          : (typeof raw.preferredModel === 'string' ? raw.preferredModel : '');
+        const normCur12 = normalizeModelName(curModel12);
+        if (normCur12 && (REMOVED_PHANTOM_MODELS.has(normCur12) || isNonModelDescriptionText(curModel12))) {
+          patch.preferredModel = '';
+          patch.preferredThinkingLevel = '';
+        }
       }
       const upgraded = mergeSettings(Object.assign({}, raw, patch));
       return { settings: upgraded, migrated: true };

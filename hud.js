@@ -8,8 +8,10 @@
   function createHud(callbacks) {
     const cb = callbacks || {};
     let container = null;
+    let toastStack = null;
+    const toastTimers = new Set();
     let els = {};
-    let activePanel = null; // null | 'logs' | 'inspect'
+    let activePanel = null; // null | 'logs' | 'inspect' | 'model'
     let editScope = 'chat'; // 'chat' | 'global'
     let currentState = null;
     let lastLogSignature = '';
@@ -912,11 +914,31 @@
         const s = (currentState && currentState.settings) || {};
         const prefModel = s.preferredModel || '';
         const prefLevel = s.preferredThinkingLevel || '';
+        const detected = (currentState && currentState.detectedModel) || '';
+        const isNarrowPaused = Boolean(currentState && currentState.modelDeferredNarrow);
+        const isMismatch = Boolean(s.modelLockEnabled && currentState && currentState.modelMismatchActive);
         const presets = (D && Array.isArray(D.MODEL_PRESETS) ? D.MODEL_PRESETS : ['Auto', '4 Hydrogen', '4 Neon', '4 Carbon', '4 Argon']);
         const supportedLevels =
           D && typeof D.getSupportedThinkingLevels === 'function'
             ? D.getSupportedThinkingLevels(prefModel)
             : (D && Array.isArray(D.THINKING_LEVEL_PRESETS) ? D.THINKING_LEVEL_PRESETS : ['Low', 'Medium', 'High', 'XHigh']);
+
+        // Clear status summary bar at top of model panel (locked target vs active detected model)
+        const stateText = !prefModel
+          ? tr('hudModelStateUnset')
+          : isNarrowPaused
+            ? tr('hudModelStateNarrow', { target: prefModel })
+            : isMismatch
+              ? tr('hudModelStateLockedMismatch', { target: prefModel, current: detected || '?' })
+              : tr('hudModelStateLockedMatch', { target: prefModel, current: detected || prefModel });
+        const stateBar = el(
+          'div',
+          !prefModel
+            ? 'gmah-model-state'
+            : (isMismatch || isNarrowPaused ? 'gmah-model-state warn' : 'gmah-model-state ok'),
+          stateText
+        );
+        els.panel.appendChild(stateBar);
 
         const toolbar = el('div', 'gmah-panel-toolbar');
         const hintLabel = el('span', 'gmah-panel-meta', tr('modelPanelPresetsLabel'));
@@ -1052,6 +1074,7 @@
         availModelsSig,
         state.modelMismatchActive ? 1 : 0,
         state.modelSwitchingActive ? 1 : 0,
+        state.modelDeferredNarrow ? 1 : 0,
         waitSec,
         waitLabel,
         cbState.tripped ? 1 : 0,
@@ -1072,8 +1095,10 @@
       // Apply Light/Dark theme
       if (s.theme === 'light') {
         addClass(container, 'gmah-theme-light');
+        if (toastStack) addClass(toastStack, 'gmah-theme-light');
       } else {
         removeClass(container, 'gmah-theme-light');
+        if (toastStack) removeClass(toastStack, 'gmah-theme-light');
       }
 
       // Update localized labels
@@ -1360,8 +1385,90 @@
       }
     }
 
+    function ensureToastStack() {
+      if (typeof document === 'undefined' || !document.body) return null;
+      if (toastStack && toastStack.parentNode) return toastStack;
+      const existing = document.getElementById('gmah-toast-stack');
+      if (existing) {
+        toastStack = existing;
+      } else {
+        toastStack = el('div', 'gmah-toast-stack');
+        toastStack.id = 'gmah-toast-stack';
+        toastStack.setAttribute('data-gmah-ignore', 'true');
+        toastStack.setAttribute('role', 'status');
+        toastStack.setAttribute('aria-live', 'polite');
+        document.body.appendChild(toastStack);
+      }
+      const theme = currentState && currentState.settings && currentState.settings.theme;
+      if (theme === 'light') {
+        addClass(toastStack, 'gmah-theme-light');
+      } else {
+        removeClass(toastStack, 'gmah-theme-light');
+      }
+      return toastStack;
+    }
+
+    function showToast(opts) {
+      if (!opts) return null;
+      const title = typeof opts === 'string' ? opts : String(opts.title || '');
+      const detail = typeof opts === 'object' && opts.detail ? String(opts.detail) : '';
+      if (!title && !detail) return null;
+      const stack = ensureToastStack();
+      if (!stack) return null;
+
+      const tone =
+        typeof opts === 'object' && ['info', 'success', 'warn', 'danger'].includes(opts.tone)
+          ? opts.tone
+          : 'info';
+      const durationMs =
+        typeof opts === 'object' && typeof opts.durationMs === 'number' && opts.durationMs >= 1000
+          ? Math.min(10000, opts.durationMs)
+          : 3600;
+
+      const item = el('div', `gmah-toast gmah-toast-${tone}`);
+      item.setAttribute('data-gmah-ignore', 'true');
+      if (title) {
+        item.appendChild(el('div', 'gmah-toast-title', title));
+      }
+      if (detail) {
+        item.appendChild(el('div', 'gmah-toast-detail', detail));
+      }
+      stack.appendChild(item);
+
+      // Keep at most 3 stacked toasts visible at once so the page stays uncluttered
+      while (stack.children && stack.children.length > 3) {
+        const oldest = stack.children[0];
+        if (oldest && oldest.parentNode) oldest.parentNode.removeChild(oldest);
+        else break;
+      }
+
+      const timer = setTimeout(() => {
+        toastTimers.delete(timer);
+        if (item && item.parentNode) {
+          addClass(item, 'gmah-toast-leaving');
+          const removeTimer = setTimeout(() => {
+            toastTimers.delete(removeTimer);
+            if (item && item.parentNode) {
+              item.parentNode.removeChild(item);
+            }
+          }, 220);
+          toastTimers.add(removeTimer);
+        }
+      }, durationMs);
+      toastTimers.add(timer);
+      return item;
+    }
+
     function unmount() {
       detachWinListeners();
+      for (const t of Array.from(toastTimers)) {
+        clearTimeout(t);
+      }
+      toastTimers.clear();
+      if (toastStack && toastStack.parentNode) {
+        toastStack.parentNode.removeChild(toastStack);
+      }
+      toastStack = null;
       if (docCleanup) {
         try { docCleanup(); } catch (_) {}
         docCleanup = null;
@@ -1377,6 +1484,7 @@
       mount,
       unmount,
       update,
+      showToast,
       getScope: () => editScope,
       setScope: (scope) => {
         editScope = scope === 'global' ? 'global' : 'chat';

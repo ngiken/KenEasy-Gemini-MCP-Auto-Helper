@@ -4105,12 +4105,26 @@
     const explicitMenu = isExplicitModelMenuContainer(menuContainer);
     const matchesKnown = Boolean(
       (typeof D.isRecognizedModelName === 'function' && D.isRecognizedModelName(candidate)) ||
-        D.containsKeyword(candidate, KNOWN_MODEL_NAME_HINTS) ||
         (Array.isArray(D.MODEL_PRESETS) && D.MODEL_PRESETS.some((p) => D.isModelNameMatch(candidate, p)))
     );
-    if (!explicitMenu && !matchesKnown) {
+    // Strict guard against MCP connector / Tools / extension menus (e.g. "Desktop Commander"):
+    // NEVER pass `candidate` itself into isLikelyModelPickerOptions (which caused self-matching!).
+    // Non-explicit menus (generic .cdk-overlay-pane / [role="menu"]) MUST both match a real known
+    // model name AND belong to a container whose sibling items look like a real model picker.
+    if (!explicitMenu) {
+      if (!matchesKnown) {
+        return null;
+      }
       const siblingOptions = collectModelOptionsInContainer(menuContainer, win, doc);
-      if (!isLikelyModelPickerOptions(siblingOptions, candidate)) {
+      if (!isLikelyModelPickerOptions(siblingOptions, null)) {
+        return null;
+      }
+    } else if (!matchesKnown) {
+      const siblingOptions = collectModelOptionsInContainer(menuContainer, win, doc);
+      const recognizedSiblings = siblingOptions.filter(
+        (o) => o && o.title && typeof D.isRecognizedModelName === 'function' && D.isRecognizedModelName(o.title)
+      );
+      if (recognizedSiblings.length === 0) {
         return null;
       }
     }
@@ -4632,6 +4646,7 @@
       this.onStallResolved = typeof opts.onStallResolved === 'function' ? opts.onStallResolved : null;
       this.onBreakerTrip = typeof opts.onBreakerTrip === 'function' ? opts.onBreakerTrip : null;
       this.onBreakerClear = typeof opts.onBreakerClear === 'function' ? opts.onBreakerClear : null;
+      this.onActionToast = typeof opts.onActionToast === 'function' ? opts.onActionToast : null;
 
       this.lastUrl = this.win && this.win.location ? this.win.location.href : '';
       this.conversationKey =
@@ -4709,6 +4724,7 @@
       this.lastModelVerifiedAt = 0;
       this.detectedThinkingLevel = '';
       this.lastThinkingLevelVerifiedAt = 0;
+      this.thinkingLevelCooldownUntil = 0;
       this.modelUnavailableCooldownUntil = 0;
       this.modelMismatchActive = false;
       this.modelDeferredNarrow = false;
@@ -4823,6 +4839,9 @@
       }
       if (!Number.isFinite(this.modelUnavailableCooldownUntil) || this.modelUnavailableCooldownUntil > now + 120000) {
         this.modelUnavailableCooldownUntil = 0;
+      }
+      if (!Number.isFinite(this.thinkingLevelCooldownUntil) || this.thinkingLevelCooldownUntil > now + 600000) {
+        this.thinkingLevelCooldownUntil = 0;
       }
       if (Array.isArray(this.recentModelSwitchTimestamps)) {
         this.recentModelSwitchTimestamps = this.recentModelSwitchTimestamps.filter(
@@ -5045,6 +5064,18 @@
       }
     }
 
+    emitToast(title, detail, tone, durationMs) {
+      if (!this.onActionToast || !title) return;
+      try {
+        this.onActionToast({
+          title: String(title),
+          detail: detail ? String(detail) : '',
+          tone: tone || 'info',
+          durationMs: typeof durationMs === 'number' && durationMs > 0 ? durationMs : 3600
+        });
+      } catch (_) {}
+    }
+
     resetStallMonitor(notifyIfActive, resolvedLog) {
       const wasActive = this.stallAlertActive;
       this.stallStartAt = 0;
@@ -5144,7 +5175,9 @@
         this.globalSettings.preferredThinkingLevel !== prevThinkingLevel ||
         this.globalSettings.preferredModel !== prevPreferredModel
       ) {
+        this.lastModelVerifiedAt = 0;
         this.lastThinkingLevelVerifiedAt = 0;
+        this.thinkingLevelCooldownUntil = 0;
       }
       this.recomputeEffectiveSettings();
       this.applyEffectiveSettingsSideEffects(prevStallAlert);
@@ -5423,6 +5456,12 @@
       this.statusVars = null;
       this.lastStatusText = this.tr('hudStatusBreaker', { reason: resolvedReason });
       this.addLog(`🛑 熔断触发: ${resolvedReason}`);
+      this.emitToast(
+        this.tr('hudToastBreakerTitle'),
+        this.tr('hudToastBreakerDetail', { reason: resolvedReason }),
+        'danger',
+        5200
+      );
       if (this.onBreakerTrip) {
         this.onBreakerTrip({
           reasonCode,
@@ -5594,6 +5633,9 @@
       this.consecutiveModelReverts = 0;
       this.recentModelSwitchTimestamps = [];
       this.modelUnavailableCooldownUntil = 0;
+      this.thinkingLevelCooldownUntil = 0;
+      this.lastModelVerifiedAt = 0;
+      this.lastThinkingLevelVerifiedAt = 0;
       this.modelMismatchActive = false;
       this.modelDeferredNarrow = false;
       this.lastModelSuccessTurnFp = null;
@@ -6378,6 +6420,12 @@
               })
             );
           }
+          this.emitToast(
+            this.tr('hudToastStallRecoverTitle'),
+            this.tr('hudToastStallRecoverDetail', { prompt: promptText }),
+            'info',
+            4000
+          );
           this.emitState();
           return {
             action: 'stall_recover_sent',
@@ -6596,8 +6644,11 @@
 
     resetModelGuardState(keepDetected) {
       this.modelGuard = null;
+      this.thinkingLevelCooldownUntil = 0;
       if (!keepDetected) {
         this.detectedModel = '';
+        this.lastModelVerifiedAt = 0;
+        this.lastThinkingLevelVerifiedAt = 0;
       }
     }
 
@@ -6689,6 +6740,8 @@
         typeof D.canonicalizeModelName === 'function'
           ? D.canonicalizeModelName(rawClean) || rawClean
           : rawClean;
+      if (typeof D.isNonModelDescriptionText === 'function' && D.isNonModelDescriptionText(clean)) return false;
+      if (typeof D.isRecognizedModelName === 'function' && !D.isRecognizedModelName(clean)) return false;
 
       const now = this.safeNow();
       const prevTarget = D.sanitizeModelName(this.settings.preferredModel, '');
@@ -6698,6 +6751,7 @@
       this.consecutiveModelReverts = 0;
       this.recentModelSwitchTimestamps = [];
       this.modelUnavailableCooldownUntil = 0;
+      this.thinkingLevelCooldownUntil = 0;
       this.modelMismatchActive = false;
       this.modelDeferredNarrow = false;
       this.lastModelSwitchAt = now;
@@ -6726,6 +6780,12 @@
 
       if (changedModel || !this.settings.modelLockEnabled) {
         this.addLog(this.tr('logModelAutoRecorded', { model: clean }));
+        this.emitToast(
+          this.tr('hudToastModelAutoRecordedTitle', { model: clean }),
+          this.tr('hudToastModelAutoRecordedDetail', { model: clean }),
+          'info',
+          4200
+        );
       }
       this.emitState();
       return true;
@@ -7393,6 +7453,12 @@
             this.recentModelSwitchTimestamps.push(now);
             this.setStatus('hudStatusModelSwitched', { model: resolvedModel });
             this.addLog(this.tr('logModelSwitched', { model: resolvedModel }));
+            this.emitToast(
+              this.tr('hudToastModelSwitchedTitle', { model: resolvedModel }),
+              this.tr('hudToastModelSwitchedDetail', { model: resolvedModel }),
+              'success',
+              3600
+            );
             this.emitState();
             return {
               action: 'model_switched',
@@ -7452,6 +7518,12 @@
             this.recentModelSwitchTimestamps.push(now);
             this.setStatus('hudStatusModelSwitched', { model: resolvedModel });
             this.addLog(this.tr('logModelSwitched', { model: resolvedModel }));
+            this.emitToast(
+              this.tr('hudToastModelSwitchedTitle', { model: resolvedModel }),
+              this.tr('hudToastModelSwitchedDetail', { model: resolvedModel }),
+              'success',
+              3600
+            );
             this.emitState();
             return {
               action: 'model_switched',
@@ -7586,6 +7658,7 @@
             this.modelMismatchActive = false;
             this.lastModelVerifiedAt = now;
             this.lastThinkingLevelVerifiedAt = now;
+            this.thinkingLevelCooldownUntil = now + 300000;
             this.setStatus('hudStatusMonitoring');
             this.emitState();
             return {
@@ -7604,6 +7677,7 @@
             if (fallbackHigh && !fallbackHigh.disabled) {
               chosenLvlOpt = fallbackHigh;
               appliedLevelName = 'High';
+              this.thinkingLevelCooldownUntil = now + 300000;
             }
           }
 
@@ -7622,6 +7696,7 @@
             this.modelMismatchActive = false;
             this.lastModelVerifiedAt = now;
             this.lastThinkingLevelVerifiedAt = now;
+            this.thinkingLevelCooldownUntil = now + 300000;
             this.setStatus('hudStatusMonitoring');
             this.emitState();
             return {
@@ -7743,6 +7818,12 @@
             this.recentModelSwitchTimestamps.push(now);
             this.setStatus('hudStatusModelSwitched', { model: resolvedModel });
             this.addLog(this.tr('logModelSwitched', { model: resolvedModel }));
+            this.emitToast(
+              this.tr('hudToastModelSwitchedTitle', { model: resolvedModel }),
+              this.tr('hudToastModelSwitchedDetail', { model: resolvedModel }),
+              'success',
+              3600
+            );
             this.emitState();
             return {
               action: 'model_switched',
@@ -7777,6 +7858,7 @@
           this.detectedModel = resolvedModel;
           this.modelGuard = null;
           this.lastThinkingLevelVerifiedAt = now;
+          this.thinkingLevelCooldownUntil = now + 300000;
           this.setStatus('hudStatusMonitoring');
           this.emitState();
           return {
@@ -7819,6 +7901,14 @@
           if (newlyDeferred || now - this.lastNarrowDeferLogAt >= 60000) {
             this.lastNarrowDeferLogAt = now;
             this.addLog(this.tr('logModelDeferredNarrow'));
+            if (newlyDeferred) {
+              this.emitToast(
+                this.tr('hudToastModelNarrowTitle'),
+                this.tr('hudToastModelNarrowDetail'),
+                'warn',
+                4200
+              );
+            }
           }
           if (
             this.statusKey === 'hudStatusMonitoring' ||
@@ -7855,8 +7945,12 @@
       if (detectedTriggerLevel) {
         this.detectedThinkingLevel = detectedTriggerLevel;
       }
+      const thinkingLevelCoolingDown = Boolean(
+        this.thinkingLevelCooldownUntil > 0 && now < this.thinkingLevelCooldownUntil
+      );
       const hasThinkingLevelMismatch = Boolean(
         targetThinkingLevel &&
+          !thinkingLevelCoolingDown &&
           (detectedTriggerLevel
             ? detectedTriggerLevel.toLowerCase() !== targetThinkingLevel.toLowerCase()
             : this.detectedThinkingLevel &&
@@ -7876,13 +7970,13 @@
         return null;
       }
 
-      // Narrow-screen icon-only trigger: trust recent verified menu check for 15s to avoid opening menu every tick
+      // Narrow-screen / compact icon-only trigger: once verified for this conversation, keep trusting it
+      // until settings change, conversation changes, or the user clicks "Switch Now" (never pop open randomly every 15s!).
       if (
         switcher.isGeneric &&
         this.detectedModel &&
         D.isModelNameMatch(this.detectedModel, targetModel) &&
-        this.lastModelVerifiedAt > 0 &&
-        now - this.lastModelVerifiedAt < 15000
+        this.lastModelVerifiedAt > 0
       ) {
         this.modelMismatchActive = false;
         return null;
@@ -8134,6 +8228,12 @@
           this.modelDeferredNarrow = true;
           this.setStatus('hudStatusModelManualNarrowHidden');
           this.addLog(this.tr('logModelManualNarrowHidden', { model: targetModel }));
+          this.emitToast(
+            this.tr('hudToastModelNarrowTitle'),
+            this.tr('hudToastModelNarrowDetail'),
+            'warn',
+            4500
+          );
           this.emitState();
           return {
             action: 'noop',
@@ -8363,6 +8463,15 @@
               maxBranch: maxBranches
             })
           );
+          this.emitToast(
+            this.tr('hudToastErrorBranchCreatedTitle', {
+              branch: this.errorBranchCount,
+              maxBranch: maxBranches
+            }),
+            this.tr('hudToastErrorBranchCreatedDetail', { method: 'Edit -> Update' }),
+            'success',
+            4500
+          );
           this.emitState();
           return {
             action: 'error_branch_created',
@@ -8571,6 +8680,15 @@
                 maxBranch: maxBranches
               })
             );
+            this.emitToast(
+              this.tr('hudToastErrorBranchCreatedTitle', {
+                branch: this.errorBranchCount,
+                maxBranch: maxBranches
+              }),
+              this.tr('hudToastErrorBranchCreatedDetail', { method: 'Branch' }),
+              'success',
+              4500
+            );
             this.emitState();
             return {
               action: 'error_branch_created',
@@ -8664,6 +8782,15 @@
             count: this.consecutiveErrorCount,
             max: threshold
           })
+        );
+        this.emitToast(
+          this.tr('hudToastErrorRetryTitle', {
+            count: this.consecutiveErrorCount,
+            max: threshold
+          }),
+          this.tr('hudToastErrorRetryDetail'),
+          'warn',
+          3600
         );
         this.emitState();
         return {
@@ -9120,6 +9247,16 @@
             max: this.settings.maxContinuesPerTask
           })
         );
+        this.emitToast(
+          this.tr('hudToastMissingChipTitle', {
+            prompt: promptText,
+            task: this.taskContinueCount,
+            max: this.settings.maxContinuesPerTask
+          }),
+          this.tr('hudToastMissingChipDetail', { prompt: promptText }),
+          'success',
+          3800
+        );
         this.emitState();
         return {
           action: 'missing_chip_sent',
@@ -9570,6 +9707,12 @@
             const bgTag = isBgNow ? ' [后台]' : '';
             this.setStatus('hudStatusClickedAllow', { label: allowHit.item.label });
             this.addLog(`✅ 自动点击[${tag}]${bgTag}：「${allowHit.item.label}」`);
+            this.emitToast(
+              this.tr('hudToastAllowTitle'),
+              this.tr('hudToastAllowDetail', { label: allowHit.item.label }),
+              'info',
+              3200
+            );
             this.emitState();
             return {
               action: 'clicked_allow',
@@ -10014,6 +10157,15 @@
       this.addLog(
         `▶️ 自动点击继续${bgTag}：「${contHit.item.label}」 (${this.taskContinueCount}/${this.settings.maxContinuesPerTask})`
       );
+      this.emitToast(
+        this.tr('hudToastContinueTitle', {
+          task: this.taskContinueCount,
+          max: this.settings.maxContinuesPerTask
+        }),
+        this.tr('hudToastContinueDetail', { label: contHit.item.label }),
+        'success',
+        3800
+      );
       this.emitState();
 
       return {
@@ -10315,10 +10467,53 @@
       onBreakerClear: () => {
         sendToBackground({ type: 'GMAH_BREAKER_CLEAR' });
       },
+      onActionToast: (payload) => {
+        if (hud && !contextInvalidated && typeof hud.showToast === 'function') {
+          hud.showToast(payload);
+        }
+      },
       onStateChange: (state) => {
         if (hud && !contextInvalidated) hud.update(state);
       }
     });
+
+    function showHudToggleToast(key, nextVal, labelKey) {
+      if (!hud || contextInvalidated || typeof hud.showToast !== 'function') return;
+      if (key === 'modelLockEnabled') {
+        const pref = engine.settings.preferredModel || '';
+        hud.showToast({
+          title: engine.tr(nextVal ? 'hudToastModelLockOnTitle' : 'hudToastModelLockOffTitle'),
+          detail: nextVal
+            ? (pref
+                ? engine.tr('hudToastModelLockOnDetail', { model: pref })
+                : engine.tr('hudToastModelLockOnUnsetDetail'))
+            : engine.tr('hudToastModelLockOffDetail'),
+          tone: nextVal ? 'success' : 'info',
+          durationMs: 4200
+        });
+        return;
+      }
+      if (key === 'autoBranchOnRepeatedError') {
+        const maxThreshold = Math.max(3, Number(engine.settings.errorBranchThreshold) || 10);
+        hud.showToast({
+          title: engine.tr(nextVal ? 'hudToastErrorBranchOnTitle' : 'hudToastErrorBranchOffTitle'),
+          detail: engine.tr(nextVal ? 'hudToastErrorBranchOnDetail' : 'hudToastErrorBranchOffDetail', {
+            max: maxThreshold
+          }),
+          tone: nextVal ? 'success' : 'info',
+          durationMs: 4500
+        });
+        return;
+      }
+      hud.showToast({
+        title: engine.tr(nextVal ? 'hudToastToggleOnTitle' : 'hudToastToggleOffTitle', {
+          feature: engine.tr(labelKey)
+        }),
+        detail: '',
+        tone: nextVal ? 'success' : 'info',
+        durationMs: 2800
+      });
+    }
 
     function canRunScanInCurrentVisibility() {
       if (!settingsReady) return false;
@@ -10345,6 +10540,7 @@
             val: engine.tr(nextVal ? 'stateOn' : 'stateOff')
           })
         );
+        showHudToggleToast(key, nextVal, labelKey);
         engine.emitState();
         return;
       }
@@ -10372,6 +10568,7 @@
           `🌿 ${engine.tr('hudRowErrorBranch')}: ${engine.tr(nextVal ? 'stateOn' : 'stateOff')}`
         );
       }
+      showHudToggleToast(key, nextVal, labelKey);
       engine.emitState();
     }
 
@@ -10439,6 +10636,14 @@
           engine.updateSettings(patch, true);
           if (clean) {
             engine.addLog(engine.tr('logPreferredModelSet', { model: clean }));
+            if (hud && typeof hud.showToast === 'function') {
+              hud.showToast({
+                title: engine.tr('hudToastModelSetTitle', { model: clean }),
+                detail: engine.tr('hudToastModelSetDetail', { model: clean }),
+                tone: 'success',
+                durationMs: 3800
+              });
+            }
           }
           engine.emitState();
           if (clean && engine.settings.modelLockEnabled && canRunScanInCurrentVisibility()) {
@@ -10449,6 +10654,16 @@
           if (!isContextAlive()) return;
           const clean = D.sanitizeModelName(levelName, '');
           engine.updateSettings({ preferredThinkingLevel: clean }, true);
+          if (hud && typeof hud.showToast === 'function') {
+            hud.showToast({
+              title: clean
+                ? engine.tr('toastThinkingLevelSet', { level: clean })
+                : engine.tr('toastThinkingLevelAuto'),
+              detail: '',
+              tone: 'info',
+              durationMs: 3000
+            });
+          }
           engine.emitState();
           if (engine.settings.modelLockEnabled && engine.settings.preferredModel && canRunScanInCurrentVisibility()) {
             scheduleScan(200);

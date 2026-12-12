@@ -16,7 +16,8 @@ const {
   hasDropdownArrowIcon,
   isDisallowedModelTrigger,
   hasHiddenModelSwitcherInDom,
-  isViewportNarrow
+  isViewportNarrow,
+  extractUserSelectedModelFromEvent
 } = require('../content.js');
 const { createBackgroundController, mainWorldClickByToken } = require('../background.js');
 const { createHud } = require('../hud.js');
@@ -2263,6 +2264,179 @@ function runTests(test) {
       assert.strictEqual(rTrip.reason, 'model_unavailable');
       assert.strictEqual(rTrip.detail, 'breakerReasonModelNoSwitcher');
     }
+  });
+
+  // =========================================================================
+  // 18. Block Non-Model MCP Items (Desktop Commander), Stop Random Menu Popups & Page Action Toasts
+  // =========================================================================
+  test('v3.1.0 anti-pollution & no-random-popup: blocks Desktop Commander/MCP menus, auto-cleans v12 storage, and caches verified compact trigger', () => {
+    // 1. mergeSettings & migrateStoredSettings (v11 -> v12) automatically purge corrupted "Desktop Commander" / "Desktop Composer"
+    {
+      const cleaned = D.mergeSettings({ preferredModel: 'Desktop Commander', preferredThinkingLevel: 'High' });
+      assert.strictEqual(cleaned.preferredModel, '');
+      assert.strictEqual(D.mergeSettings({ preferredModel: 'Desktop Composer' }).preferredModel, '');
+
+      const mig = D.migrateStoredSettings({
+        settingsVersion: 11,
+        modelLockEnabled: true,
+        preferredModel: 'Desktop Commander',
+        preferredThinkingLevel: 'XHigh'
+      });
+      assert.strictEqual(mig.migrated, true);
+      assert.strictEqual(mig.settings.settingsVersion, D.SETTINGS_VERSION);
+      assert.strictEqual(mig.settings.preferredModel, '');
+      assert.strictEqual(mig.settings.preferredThinkingLevel, '');
+    }
+
+    // 2. Trusted click on "Desktop Commander" inside a generic MCP Tools [role="menu"] MUST NOT be extracted or recorded!
+    {
+      const { doc, win } = createEnv();
+      const toolsMenu = doc.createElement('div', {
+        className: 'cdk-overlay-pane mat-mdc-menu-panel',
+        attrs: { role: 'menu' }
+      });
+      const dcBtn = doc.createElement('button', {
+        className: 'mat-mdc-menu-item',
+        attrs: { role: 'menuitem' },
+        text: 'Desktop Commander'
+      });
+      const wsBtn = doc.createElement('button', {
+        className: 'mat-mdc-menu-item',
+        attrs: { role: 'menuitem' },
+        text: 'Google Workspace'
+      });
+      toolsMenu.appendChild(dcBtn);
+      toolsMenu.appendChild(wsBtn);
+      doc.body.appendChild(toolsMenu);
+
+      assert.strictEqual(
+        extractUserSelectedModelFromEvent({ isTrusted: true, target: dcBtn }, doc, win),
+        null,
+        'Desktop Commander inside Tools menu must NEVER self-match as a model'
+      );
+      assert.strictEqual(
+        extractUserSelectedModelFromEvent({ isTrusted: true, target: wsBtn }, doc, win),
+        null,
+        'Google Workspace inside Tools menu must NEVER be extracted as a model'
+      );
+
+      const engine = new GmahEngine({
+        doc,
+        win,
+        settings: { modelLockEnabled: true, preferredModel: '4 Neon' }
+      });
+      assert.strictEqual(engine.recordUserSelectedModel('Desktop Commander'), false);
+      assert.strictEqual(engine.recordUserSelectedModel('Desktop Composer'), false);
+      assert.strictEqual(engine.recordUserSelectedModel('Random Tool Name'), false);
+      assert.strictEqual(engine.settings.preferredModel, '4 Neon', 'Existing preferredModel must remain untouched');
+    }
+
+    // 3. Compact/icon-only trigger verified once in a conversation stays cached beyond 15s (e.g. +5 minutes) -> NO random menu popup!
+    {
+      const { doc, win } = createEnv(null, { innerWidth: 375, innerHeight: 667 });
+      const ui = mountGeminiModelSwitcher(doc, { layout: 'mobile_icon', initialModel: 'Pro' });
+      let now = 10000;
+      const engine = new GmahEngine({
+        doc,
+        win,
+        now: () => now,
+        settings: { modelLockEnabled: true, preferredModel: 'Pro', autoContinue: false }
+      });
+
+      // Initial verification opens menu once and closes it
+      assert.strictEqual(engine.scanOnce().action, 'model_switch_open');
+      now += 400;
+      assert.strictEqual(engine.scanOnce().action, 'model_verified');
+      assert.strictEqual(ui.isMenuOpen(), false);
+      const clicksAfterVerify = ui.triggerBtn.clickCount;
+
+      // Advance 60s and 300s -> MUST NOT randomly open model menu again!
+      now += 60000;
+      assert.strictEqual(engine.scanOnce().action, 'noop');
+      now += 240000;
+      assert.strictEqual(engine.scanOnce().action, 'noop');
+      assert.strictEqual(ui.triggerBtn.clickCount, clicksAfterVerify, 'Must never randomly reopen model menu after verification');
+      assert.strictEqual(ui.isMenuOpen(), false);
+    }
+  });
+
+  test('v3.1.0 page action toasts: emits clear notifications on Continue, Allow, Model Switch & Breaker, and renders safely in HUD', () => {
+    const { doc, win } = createEnv();
+    const ui = mountGeminiModelSwitcher(doc, { layout: 'composer', initialModel: 'Fast' });
+    const turn = doc.createElement('model-response', { text: 'Step 1 done. Shall I continue?' });
+    doc.body.appendChild(turn);
+
+    const toasts = [];
+    let now = 50000;
+    const engine = new GmahEngine({
+      doc,
+      win,
+      now: () => now,
+      settings: {
+        enabled: true,
+        autoAllow: true,
+        autoContinue: true,
+        humanPacingEnabled: false,
+        idleSettleMs: 1000,
+        modelLockEnabled: true,
+        preferredModel: 'Pro'
+      },
+      onActionToast: (payload) => toasts.push(payload)
+    });
+
+    // 1. Model switch Fast -> Pro emits a success toast
+    assert.strictEqual(engine.scanOnce().action, 'model_switch_open');
+    now += 400;
+    assert.strictEqual(engine.scanOnce().action, 'model_switch_select');
+    now += 600;
+    assert.strictEqual(engine.scanOnce().action, 'model_switched');
+    assert.ok(
+      toasts.some((t) => t.tone === 'success' && t.title.includes('Pro')),
+      'Model switch completion must emit a success toast'
+    );
+
+    // 2. Auto-Allow emits a toast
+    const allowBtn = doc.createElement('button', { text: '始终允许' });
+    doc.body.appendChild(allowBtn);
+    now += 2000;
+    assert.strictEqual(engine.scanOnce().action, 'clicked_allow');
+    assert.ok(
+      toasts.some((t) => t.title.includes('允许') || t.title.includes('Allowed')),
+      'Auto-Allow must emit a toast'
+    );
+    allowBtn.remove();
+
+    // 3. Auto-Continue emits a toast with count
+    const contBtn = doc.createElement('button', { className: 'follow-up-chip', text: '继续' });
+    doc.body.appendChild(contBtn);
+    now += 2000;
+    assert.strictEqual(engine.scanOnce().action, 'clicked_continue');
+    assert.ok(
+      toasts.some((t) => t.title.includes('继续') && t.title.includes('1/10')),
+      'Auto-Continue must emit a clear toast with step progress'
+    );
+
+    // 4. HUD showToast renders into #gmah-toast-stack without innerHTML and cleans up on unmount
+    const prevDoc = global.document;
+    const prevWin = global.window;
+    global.document = doc;
+    global.window = win;
+    try {
+      const hud = createHud({});
+      hud.mount();
+      hud.update(engine.getState());
+      hud.showToast({ title: '▶️ 已自动点击继续 (1/10)', detail: '已点击「继续」', tone: 'info', durationMs: 60000 });
+      const stack = doc.getElementById('gmah-toast-stack');
+      assert.ok(stack, 'HUD showToast must mount #gmah-toast-stack');
+      assert.strictEqual(stack.children.length, 1);
+      assert.ok(stack.children[0].textContent.includes('已自动点击继续'));
+      hud.unmount();
+      assert.strictEqual(doc.getElementById('gmah-toast-stack'), null, 'HUD unmount must remove toast stack cleanly');
+    } finally {
+      global.document = prevDoc;
+      global.window = prevWin;
+    }
+    void ui;
   });
 }
 
