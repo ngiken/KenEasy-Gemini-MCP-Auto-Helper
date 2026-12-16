@@ -1541,11 +1541,11 @@ function runTests(test) {
     const { doc, win } = createMockEnv();
     let now = 500000;
 
-    // 1) Completion cue + follow-up confirmation prompt with ↪ Yes chip -> MUST click
+    // 1) Completion cue + follow-up confirmation prompt with ↪ Yes chip -> MUST click (when high-risk gate is not blocking)
     const yesChip = doc.createElement('button', { className: 'follow-up-chip', text: '↪ Yes' });
     addTurn(doc, '所有测试均已通过！全部完成。需要我继续下一步把改动推送到远程仓库吗？', [yesChip]);
 
-    const engine = new GmahEngine({ doc, win, now: () => now });
+    const engine = new GmahEngine({ doc, win, now: () => now, settings: { stopOnHighRiskActions: false } });
     const r1 = engine.scanOnce();
     assert.strictEqual(r1.action, 'clicked_continue');
     assert.strictEqual(r1.element, yesChip);
@@ -1915,7 +1915,7 @@ function runTests(test) {
       // Version badge check
       const betaBadge = rootEl.querySelector('.gmah-badge-beta');
       assert.ok(betaBadge, 'HUD must contain .gmah-badge-beta element');
-      assert.strictEqual(betaBadge.textContent, '4.2.0');
+      assert.strictEqual(betaBadge.textContent, '4.3.0');
 
       // Restored initial position
       assert.strictEqual(rootEl.style.left, '200px');

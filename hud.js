@@ -1057,14 +1057,15 @@
           const levelLabel = el('div', 'gmah-panel-meta gmah-model-chips-label', tr('lblThinkingLevel'));
           els.panel.appendChild(levelLabel);
           const levelWrap = el('div', 'gmah-thinking-chips');
-          const anyBtn = el('button', !prefLevel ? 'gmah-thinking-chip active' : 'gmah-thinking-chip', tr('thinkingLevelAuto'));
+          const displayPrefLevel = effectivePrefLevel || '';
+          const anyBtn = el('button', !displayPrefLevel ? 'gmah-thinking-chip active' : 'gmah-thinking-chip', tr('thinkingLevelAuto'));
           anyBtn.type = 'button';
           anyBtn.addEventListener('click', () => {
             if (cb.onSetPreferredThinkingLevel) cb.onSetPreferredThinkingLevel('', effectiveScope);
           });
           levelWrap.appendChild(anyBtn);
           for (const lvl of supportedLevels) {
-            const isLvlSelected = Boolean(prefLevel && lvl.toLowerCase() === prefLevel.toLowerCase());
+            const isLvlSelected = Boolean(displayPrefLevel && lvl.toLowerCase() === displayPrefLevel.toLowerCase());
             const lvlChip = el('button', isLvlSelected ? 'gmah-thinking-chip active' : 'gmah-thinking-chip', lvl);
             lvlChip.type = 'button';
             lvlChip.addEventListener('click', () => {
@@ -1539,8 +1540,11 @@
           els.btnSilentAudio.className = 'gmah-pill on';
           els.btnSilentAudio.title = tr('silentAudioPillDisableTip');
         } else if (!s.enabled || cbState.tripped || state.isNonChatPage || !s.backgroundMode) {
-          els.btnSilentAudio.textContent = tr('statePaused');
-          els.btnSilentAudio.className = 'gmah-pill';
+          // Keep the toggle clearly displayed as ON (consistent with all other feature toggles when
+          // master/background is off) instead of a confusing gray "Paused" state, while the actual
+          // Web Audio engine stays cleanly stopped.
+          els.btnSilentAudio.textContent = tr('stateOn');
+          els.btnSilentAudio.className = 'gmah-pill on';
           els.btnSilentAudio.title = tr('silentAudioPillDisableTip');
         } else if (audioSt === 'active') {
           els.btnSilentAudio.textContent = tr('silentAudioStateActive');

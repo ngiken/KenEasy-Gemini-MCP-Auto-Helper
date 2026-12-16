@@ -21,7 +21,7 @@
   </p>
 
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-v4.2.0-16a34a?logo=googlechrome&logoColor=white">
+    <img alt="Version" src="https://img.shields.io/badge/version-v4.3.0-16a34a?logo=googlechrome&logoColor=white">
     <img alt="Manifest" src="https://img.shields.io/badge/manifest-v3-00aeec">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-27c499">
   </p>
@@ -50,11 +50,11 @@ Running multi-step coding or MCP workflows in Google Gemini usually means babysi
 
 👉 **[Install directly from Chrome Web Store](https://chromewebstore.google.com/detail/keneasy-gemini-mcp-auto-h/dbhnboponfjmdpmkdnbbkdnibghhgmga?hl=zh_CN)** — One click to install, automatic updates, no manual setup required.
 
-### Option 2: Manual Install (Developer Mode · v4.2.0)
+### Option 2: Manual Install (Developer Mode · v4.3.0)
 
 1. **Download & unzip** the latest release:
-   - **[Download v4.2.0 Manual Install Bundle (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v4.2.0/KenEasy-Gemini-MCP-Auto-Helper-v4.2.0-manual-install.zip)**
-   - [Download Clean Extension Zip (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v4.2.0/KenEasy-Gemini-MCP-Auto-Helper-v4.2.0-store.zip)
+   - **[Download v4.3.0 Manual Install Bundle (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v4.3.0/KenEasy-Gemini-MCP-Auto-Helper-v4.3.0-manual-install.zip)**
+   - [Download Clean Extension Zip (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v4.3.0/KenEasy-Gemini-MCP-Auto-Helper-v4.3.0-store.zip)
 2. Open **`chrome://extensions/`** (or **`edge://extensions/`**), enable **Developer mode** (top-right), and click **Load unpacked**.
 3. Select the extracted folder containing `manifest.json`, then open or refresh **Google Gemini**.
 
@@ -143,11 +143,11 @@ Use the language button (`EN / 简体 / 繁體 / 日本語`) and theme icon (`�
 
 ---
 
-## What's New in v4.2.0
+## What's New in v4.3.0
 
-- **Zero-lag long-conversation engine**: Modular 6-file architecture that stays smooth even in 20,000+ node chats.
-- **Gemini 4 & Thinking Level Lock**: Dedicated support for `Auto`, `4 Hydrogen`, `4 Neon`, `4 Carbon`, and `4 Argon` with `Low / Medium / High / XHigh` levels.
-- **Built-in 10-second Quick Guide & Silent Audio Keepalive**: Easy first-run onboarding and rock-solid background persistence.
+- **MCP Safety Guards & High-Risk Pause Gate**: Added an MCP approval mutex (never races error recovery or auto-continue while approving), empty-turn resend protection, default `<FollowUp>` suggestion card isolation, and a High-Risk Action Gate (`git commit`, `git push`, delete, publish, new repo) with a 6th visual keyword group.
+- **Persistent Thinking Level**: Your chosen thinking level (`Low / Medium / High / XHigh`) now stays saved across `Auto` / `4 Carbon` switches, new chats, and popup re-opens instead of resetting to "Any".
+- **True Global Disable & Unified Silent Audio Pill**: Disabling any global toggle now prunes conflicting per-chat overrides without async races, and the HUD Silent Audio toggle clearly shows ON/Off without confusing "Paused" states.
 
 See the full release history in [CHANGELOG.md](CHANGELOG.md).
 

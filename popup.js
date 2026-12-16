@@ -136,6 +136,7 @@
         'fallbackSingleAllow',
         'autoContinue',
         'autoTypeContinueWhenNoChip',
+        'autoClickFollowUpCards',
         'autoErrorRecoverEnabled',
         'autoBranchOnRepeatedError',
         'backgroundMode',
@@ -145,6 +146,7 @@
         'stopOnCompletionCues',
         'stopOnStagnantOutput',
         'stopOnQuotaOrError',
+        'stopOnHighRiskActions',
         'humanPacingEnabled',
         'stallAlertEnabled',
         'stallAutoRecoverEnabled',
@@ -283,18 +285,19 @@
           const inp = byId('preferredModel');
           if (inp) inp.value = clean;
           const prevLevel = currentSettings && currentSettings.preferredThinkingLevel ? currentSettings.preferredThinkingLevel : '';
-          const nextLevel =
+          const effectiveLevel =
             typeof D.normalizeThinkingLevelForModel === 'function'
               ? D.normalizeThinkingLevelForModel(clean, prevLevel)
               : prevLevel;
-          const wasClamped = Boolean(prevLevel && nextLevel && prevLevel.toLowerCase() !== nextLevel.toLowerCase());
+          const wasClamped = Boolean(prevLevel && effectiveLevel && prevLevel.toLowerCase() !== effectiveLevel.toLowerCase());
           const toastMsg = wasClamped
-            ? tr('toastThinkingLevelClamped', { model: clean, level: nextLevel })
+            ? tr('toastThinkingLevelClamped', { model: clean, level: effectiveLevel })
             : tr('toastModelSetCurrent', { model: clean });
+          // Preserve user's saved preferredThinkingLevel so switching through Auto/4 Carbon never wipes it to "Any"
           saveSettings(
             Object.assign({}, readSettingsFromForm(), {
               preferredModel: clean,
-              preferredThinkingLevel: nextLevel
+              preferredThinkingLevel: prevLevel
             }),
             toastMsg
           );
@@ -321,7 +324,11 @@
         return;
       }
 
-      const pref = (s.preferredThinkingLevel || '').trim().toLowerCase();
+      const effectivePref =
+        typeof D.normalizeThinkingLevelForModel === 'function'
+          ? D.normalizeThinkingLevelForModel(s.preferredModel, s.preferredThinkingLevel)
+          : (s.preferredThinkingLevel || '');
+      const pref = (effectivePref || '').trim().toLowerCase();
 
       const anyChip = d.createElement('button');
       anyChip.type = 'button';
@@ -724,6 +731,12 @@
             'autoTypeContinueWhenNoChip',
             D.DEFAULT_SETTINGS.autoTypeContinueWhenNoChip
           ),
+          autoClickFollowUpCards: getBool(
+            'autoClickFollowUpCards',
+            typeof currentSettings.autoClickFollowUpCards === 'boolean'
+              ? currentSettings.autoClickFollowUpCards
+              : D.DEFAULT_SETTINGS.autoClickFollowUpCards
+          ),
           missingChipContinueDelayMs: Math.round(missingChipDelaySec * 1000),
           missingChipContinuePrompt:
             byId('missingChipContinuePrompt')
@@ -756,6 +769,12 @@
           stopOnCompletionCues: getBool('stopOnCompletionCues', D.DEFAULT_SETTINGS.stopOnCompletionCues),
           stopOnStagnantOutput: getBool('stopOnStagnantOutput', D.DEFAULT_SETTINGS.stopOnStagnantOutput),
           stopOnQuotaOrError: getBool('stopOnQuotaOrError', D.DEFAULT_SETTINGS.stopOnQuotaOrError),
+          stopOnHighRiskActions: getBool(
+            'stopOnHighRiskActions',
+            typeof currentSettings.stopOnHighRiskActions === 'boolean'
+              ? currentSettings.stopOnHighRiskActions
+              : D.DEFAULT_SETTINGS.stopOnHighRiskActions
+          ),
           humanPacingEnabled: getBool('humanPacingEnabled', D.DEFAULT_SETTINGS.humanPacingEnabled),
           stallAlertEnabled: getBool('stallAlertEnabled', D.DEFAULT_SETTINGS.stallAlertEnabled),
           stallAlertMinutes: getNum('stallAlertMinutes', D.DEFAULT_SETTINGS.stallAlertMinutes),
@@ -1025,33 +1044,61 @@
         });
       }
 
+      function pruneChatOverridesForDisabledKeys(keys, done) {
+        const keyList = Array.isArray(keys) ? keys.filter(Boolean) : [];
+        if (
+          keyList.length === 0 ||
+          !api ||
+          !api.storage ||
+          !api.storage.local ||
+          typeof api.storage.local.get !== 'function' ||
+          typeof api.storage.local.set !== 'function'
+        ) {
+          if (done) done();
+          return;
+        }
+        const ovKey = D.CHAT_OVERRIDES_KEY || 'gmah_chat_overrides_v1';
+        api.storage.local.get([ovKey], (res) => {
+          const map =
+            typeof D.sanitizeChatOverridesMap === 'function'
+              ? D.sanitizeChatOverridesMap(res && res[ovKey])
+              : Object.assign({}, (res && res[ovKey]) || {});
+          let changed = false;
+          for (const chatKey of Object.keys(map)) {
+            const ov = map[chatKey];
+            if (!ov || typeof ov !== 'object') continue;
+            for (const k of keyList) {
+              if (ov[k] === true) {
+                delete ov[k];
+                changed = true;
+              }
+            }
+            if (typeof D.hasChatOverrideChanges === 'function' && !D.hasChatOverrideChanges(ov)) {
+              delete map[chatKey];
+            }
+          }
+          if (changed) {
+            api.storage.local.set({ [ovKey]: map }, () => {
+              if (done) done();
+            });
+          } else if (done) {
+            done();
+          }
+        });
+      }
+
       const enabledEl = byId('enabled');
       if (enabledEl) {
         enabledEl.addEventListener('change', () => {
           const turningOff = !enabledEl.checked;
-          if (turningOff && api && api.storage && api.storage.local && typeof api.storage.local.get === 'function') {
-            const ovKey = D.CHAT_OVERRIDES_KEY || 'gmah_chat_overrides_v1';
-            api.storage.local.get([ovKey], (res) => {
-              const map =
-                typeof D.sanitizeChatOverridesMap === 'function'
-                  ? D.sanitizeChatOverridesMap(res && res[ovKey])
-                  : Object.assign({}, (res && res[ovKey]) || {});
-              let changed = false;
-              for (const k of Object.keys(map)) {
-                if (map[k] && map[k].enabled === true) {
-                  delete map[k].enabled;
-                  if (typeof D.hasChatOverrideChanges === 'function' && !D.hasChatOverrideChanges(map[k])) {
-                    delete map[k];
-                  }
-                  changed = true;
-                }
-              }
-              if (changed) {
-                api.storage.local.set({ [ovKey]: map });
-              }
-            });
+          const finish = () => {
+            saveSettings(null, enabledEl.checked ? tr('toastEnabledOn') : tr('toastEnabledOff'));
+          };
+          if (turningOff) {
+            pruneChatOverridesForDisabledKeys(['enabled'], finish);
+          } else {
+            finish();
           }
-          saveSettings(null, enabledEl.checked ? tr('toastEnabledOn') : tr('toastEnabledOff'));
         });
       }
 
@@ -1123,6 +1170,7 @@
         'fallbackSingleAllow',
         'autoContinue',
         'autoTypeContinueWhenNoChip',
+        'autoClickFollowUpCards',
         'autoErrorRecoverEnabled',
         'autoBranchOnRepeatedError',
         'backgroundMode',
@@ -1132,6 +1180,7 @@
         'stopOnCompletionCues',
         'stopOnStagnantOutput',
         'stopOnQuotaOrError',
+        'stopOnHighRiskActions',
         'humanPacingEnabled',
         'stallAlertEnabled',
         'stallAutoRecoverEnabled',
@@ -1142,6 +1191,7 @@
         const el = byId(id);
         if (el) {
           el.addEventListener('change', () => {
+            const prevVal = Boolean(currentSettings && currentSettings[id]);
             const next = readSettingsFromForm();
             if (id === 'modelLockEnabled' && next.modelLockEnabled && !next.preferredModel) {
               const fallbackPreset = (Array.isArray(D.MODEL_PRESETS) && D.MODEL_PRESETS[0]) || 'Auto';
@@ -1154,12 +1204,18 @@
               const bgEl = byId('backgroundMode');
               if (bgEl) bgEl.checked = true;
             }
-            saveSettings(
-              next,
+            const toastMsg =
               id === 'silentAudioKeepalive'
                 ? tr(next.silentAudioKeepalive ? 'hudToastSilentAudioOnTitle' : 'hudToastSilentAudioOffTitle')
-                : tr('toastSynced')
-            );
+                : tr('toastSynced');
+            const isChatOverridable = Array.isArray(D.CHAT_OVERRIDE_KEYS) && D.CHAT_OVERRIDE_KEYS.includes(id);
+            if (isChatOverridable && prevVal && !next[id]) {
+              pruneChatOverridesForDisabledKeys([id], () => {
+                saveSettings(next, toastMsg);
+              });
+            } else {
+              saveSettings(next, toastMsg);
+            }
           });
         }
       }

@@ -2127,13 +2127,10 @@
       }
 
       const changedModel = !prevTarget || !D.isModelNameMatch(prevTarget, clean);
-      const nextThinkingLevel =
-        typeof D.normalizeThinkingLevelForModel === 'function'
-          ? D.normalizeThinkingLevelForModel(clean, this.globalSettings.preferredThinkingLevel)
-          : this.globalSettings.preferredThinkingLevel;
+      // Preserve the user's saved preferredThinkingLevel across model switches (runtime enforcement
+      // adapts dynamically per model via normalizeThinkingLevelForModel without erasing user preference).
       const patch = {
-        preferredModel: clean,
-        preferredThinkingLevel: nextThinkingLevel
+        preferredModel: clean
       };
       if (!this.globalSettings.modelLockEnabled) {
         patch.modelLockEnabled = true;

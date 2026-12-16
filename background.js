@@ -180,6 +180,61 @@
             }
           }
         } catch (_) {}
+      } else if (kind === 'allow') {
+        // Guard against double-clicking an MCP permission button that was already accepted/disabled,
+        // is animating out behind an inert/hidden ancestor, or whose turn has already advanced past it.
+        if (el.getAttribute && el.getAttribute('aria-pressed') === 'true') {
+          return { clicked: false, reason: 'already_approved' };
+        }
+        try {
+          let anc = el;
+          let depth = 0;
+          while (anc && anc.nodeType === 1 && depth++ < 12) {
+            if (anc.hidden === true || anc.inert === true) {
+              return { clicked: false, reason: 'approval_dismissed' };
+            }
+            if (
+              anc.getAttribute &&
+              (anc.getAttribute('aria-hidden') === 'true' || anc.getAttribute('aria-disabled') === 'true')
+            ) {
+              return { clicked: false, reason: 'approval_dismissed' };
+            }
+            if (typeof window.getComputedStyle === 'function') {
+              const ast = window.getComputedStyle(anc);
+              if (ast) {
+                if (ast.display === 'none' || ast.visibility === 'hidden' || ast.pointerEvents === 'none') {
+                  return { clicked: false, reason: 'approval_dismissed' };
+                }
+                if (!document.hidden) {
+                  const op = parseFloat(ast.opacity);
+                  if (ast.opacity !== '' && Number.isFinite(op) && op === 0) {
+                    return { clicked: false, reason: 'approval_dismissed' };
+                  }
+                }
+              }
+            }
+            anc = anc.parentElement || (anc.getRootNode && anc.getRootNode().host) || null;
+          }
+          let lightAnchor = el;
+          let hostDepth = 0;
+          while (lightAnchor && typeof lightAnchor.getRootNode === 'function' && hostDepth++ < 16) {
+            const rn = lightAnchor.getRootNode();
+            if (rn && rn !== document && rn.host) {
+              lightAnchor = rn.host;
+            } else {
+              break;
+            }
+          }
+          if (lightAnchor && typeof lightAnchor.compareDocumentPosition === 'function') {
+            const uqs = document.querySelectorAll('user-query, .user-query, [data-message-author-role="user"]');
+            if (uqs.length > 0) {
+              const lastUq = uqs[uqs.length - 1];
+              if (lastUq && lastUq !== lightAnchor && (lightAnchor.compareDocumentPosition(lastUq) & 4) !== 0) {
+                return { clicked: false, reason: 'already_advanced' };
+              }
+            }
+          }
+        } catch (_) {}
       } else if (kind === 'model_trigger') {
         // Prevent double-toggling an already-opened model switcher menu
         if (el.getAttribute && el.getAttribute('aria-expanded') === 'true') {

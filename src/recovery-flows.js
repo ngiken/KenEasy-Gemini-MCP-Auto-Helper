@@ -54,6 +54,10 @@
     computeResponseFingerprint,
     computeContentFingerprint,
     getLatestResponseText,
+    isLatestTurnEmpty,
+    getLatestUserQueryText,
+    hasConsecutiveDuplicateUserQuery,
+    detectHighRiskAction,
     findCancelGenerationDialog,
     findStopButton,
     findPromptInput,
@@ -1186,7 +1190,7 @@
      * and if errors exceed threshold (default >10 consecutive retries), automatically creates a new branch
      * when `autoBranchOnRepeatedError` is explicitly enabled (or safely trips `repeated_error` breaker).
      */
-    stepErrorRecovery(now, turns, searchRoots) {
+    stepErrorRecovery(now, turns, searchRoots, userQueries) {
       if (!this.settings.enabled || !this.settings.autoErrorRecoverEnabled) {
         this.errorContinueFlow = null;
         this.errorBranchFlow = null;
@@ -1198,6 +1202,7 @@
         return null;
       }
 
+      const queries = Array.isArray(userQueries) ? userQueries : getUserQueries(this.doc, searchRoots);
       const isBgNow = isBackgroundOrUnfocused(this.doc, this.win);
       const threshold = Math.max(3, Number(this.settings.errorBranchThreshold) || 10);
       const maxBranches = Math.max(1, Number(this.settings.maxErrorBranchesPerTask) || 2);
@@ -1381,6 +1386,9 @@
       const curFp = computeResponseFingerprint(turns) || '';
 
       if (!errInfo) {
+        if (!isLatestTurnEmpty(turns) && Array.isArray(turns) && turns.length > 0) {
+          this.lastEmptyTurnRecoverQuery = null;
+        }
         // Genuine recovery: no error visible & output progressed to a new turn -> reset counter cleanly
         if (
           this.consecutiveErrorCount > 0 &&
@@ -1398,6 +1406,28 @@
           this.emitState();
         }
         return null;
+      }
+
+      // Idempotency / Empty-Turn Guard: if the latest assistant turn is empty and the same prompt
+      // was already sent consecutively (or we already attempted an empty-turn recovery for it),
+      // block duplicate resend so MCP auth/disconnect interruptions never loop.
+      const latestTurnEmpty = isLatestTurnEmpty(turns);
+      const latestQueryText = getLatestUserQueryText(queries);
+      const isDuplicateEmptyResend =
+        latestTurnEmpty &&
+        (hasConsecutiveDuplicateUserQuery(queries) ||
+          Boolean(this.lastEmptyTurnRecoverQuery && latestQueryText && this.lastEmptyTurnRecoverQuery === latestQueryText));
+      if (isDuplicateEmptyResend) {
+        this.errorContinueFlow = null;
+        this.errorBranchFlow = null;
+        this.setStatus('hudStatusEmptyTurnGuard');
+        this.addLog('🛡️ 检测到空回合中断且上一条用户指令重复，已禁止重复发送，等待授权或手动处理');
+        this.emitState();
+        return {
+          action: 'skipped',
+          reason: 'duplicate_empty_turn_guard',
+          detail: errInfo.detail
+        };
       }
 
       // Cooldown between error recovery attempts (exponential human backoff when humanPacingEnabled is ON)
@@ -1535,6 +1565,9 @@
 
       // 5. Within 1..threshold retries: Priority 1 -> click Retry/Reload icon button directly
       if (errInfo.retryBtn) {
+        if (latestTurnEmpty && latestQueryText) {
+          this.lastEmptyTurnRecoverQuery = latestQueryText;
+        }
         this.clickFn(errInfo.retryBtn, this.win, 1, this.randomFn);
         if (isBgNow) {
           this.triggerMainWorldClick(errInfo.retryBtn, 1, 'error_retry', 'Retry');
@@ -1614,6 +1647,9 @@
         }
       }
 
+      if (latestTurnEmpty && latestQueryText) {
+        this.lastEmptyTurnRecoverQuery = latestQueryText;
+      }
       this.errorContinueFlow = {
         phase: 'sending',
         promptText,
@@ -1838,6 +1874,28 @@
       if (!truncCue && !promptCue) {
         this.missingChipContinue = null;
         return null;
+      }
+
+      // High-Risk Action Gate: pause auto-typing "继续" when proposed action mentions git commit/push/delete/publish/etc.
+      const missingChipRiskHit = detectHighRiskAction(null, '', turns, this.settings);
+      if (missingChipRiskHit) {
+        this.handledFallbackTurnFps.add(fp);
+        this.missingChipContinue = null;
+        this.setStatus('hudStatusSkippedHighRisk', { kw: missingChipRiskHit.keyword });
+        this.addLog(`⚠️ 检测到高风险操作「${missingChipRiskHit.keyword}」，已暂停自动补发继续等待人工确认`);
+        this.emitToast(
+          this.tr('hudToastHighRiskTitle'),
+          this.tr('hudToastHighRiskDetail', { kw: missingChipRiskHit.keyword }),
+          'warn',
+          4800
+        );
+        this.emitState();
+        return {
+          action: 'skipped',
+          reason: 'high_risk_action',
+          keyword: missingChipRiskHit.keyword,
+          source: missingChipRiskHit.source
+        };
       }
 
       // Layer F: Completion cue guard

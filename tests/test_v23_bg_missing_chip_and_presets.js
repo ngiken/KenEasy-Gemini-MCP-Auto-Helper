@@ -2114,7 +2114,7 @@ function runTests(test) {
         doc,
         win,
         now: () => now,
-        settings: { backgroundMode: true, autoContinue: true, humanPacingEnabled: false },
+        settings: { backgroundMode: true, autoContinue: true, humanPacingEnabled: false, stopOnHighRiskActions: false },
         onMainWorldClick: (p) => mwCalls.push(p)
       });
 
@@ -2476,6 +2476,7 @@ function runTests(test) {
           autoContinue: true,
           autoTypeContinueWhenNoChip: true,
           stopOnCompletionCues: true,
+          stopOnHighRiskActions: false,
           missingChipContinueDelayMs: 2000,
           humanPacingEnabled: false
         }

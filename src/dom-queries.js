@@ -312,23 +312,74 @@
     '點下方',
     '點擊下方',
     '是否继续',
+    '是否繼續',
     '要我继续',
-    '要不要',
+    '要我繼續',
+    '需要我继续',
+    '需要我繼續',
     '继续下一步',
-    '下一步',
-    '需要我',
+    '繼續下一步',
     '确认没问题',
     '確認沒問題',
-    'would you like',
-    'shall i',
-    'should i',
-    'want me to',
-    'ready to',
-    'proceed',
-    'confirm'
+    '回复继续',
+    '回复「继续」',
+    '回我「继续」',
+    '回覆繼續',
+    '回覆「繼續」',
+    'would you like me to continue',
+    'shall i continue',
+    'should i continue',
+    'want me to continue',
+    'continue with the next',
+    'ready for the next step'
   ];
 
-  const FOLLOWUP_PROMPT_OVERRIDE_CUES = ['?', '？'].concat(STRONG_FOLLOWUP_PROMPT_CUES);
+  const FOLLOWUP_PROMPT_OVERRIDE_CUES = STRONG_FOLLOWUP_PROMPT_CUES.slice();
+
+  const MCP_APPROVAL_SETTLE_MS = 2000;
+
+  const FOLLOWUP_CARD_HINT_RE =
+    /\b(follow-?up-?card|follow-?up-?prompt|follow-?up-?container|follow-?up-?banner|elicitation(?:-card|-group|-container)?)\b/i;
+
+  const CRITICAL_UNCONDITIONAL_RISK_KEYWORDS = [
+    'git commit',
+    'git push',
+    'git reset',
+    'git rebase',
+    'git clean',
+    'force push',
+    '--force',
+    'rm -rf',
+    'drop table',
+    'truncate table',
+    'npm publish',
+    'gh release',
+    'gh repo create',
+    'push to remote',
+    'push to github',
+    'create repo',
+    'create repository',
+    'new repo',
+    'new repository',
+    '新建仓库',
+    '创建仓库',
+    '新建 github',
+    '创建 github',
+    '推送到远程',
+    '推送远程',
+    '推送到 github',
+    '提交到 git',
+    '正式打包',
+    '打包发布',
+    '打包發佈',
+    '打包推送'
+  ];
+
+  const COMPLETED_ACTION_CLAUSE_RE =
+    /(?:已|已经|已經|刚刚|剛剛|刚才|剛才|完成了?|已完成|already|finished|just)\s*(?:新建|创建|創建|删除|刪除|移除|清空|发布|發佈|部署|提交|推送|打包|created|deleted|removed|committed|pushed|deployed|published)/gi;
+
+  const NEXT_ACTION_SENTENCE_RE =
+    /是否|需要我|要我|要不要|下一步|接下来|接下來|继续|繼續|确认|確認|回复|回覆|点下方|点击|would you like|shall i|should i|want me to|ready to|proceed|next step|confirm|続行|続けますか|次のステップ|[?？]/i;
 
   const MISSING_CHIP_CONTINUE_CUES = [
     '是否继续',
@@ -1125,7 +1176,7 @@
     const latest = turns[turns.length - 1];
     const snap = getTurnTextSnapshot(latest, true);
     const text = D.normalizeText(snap.innerText || snap.rawText || '');
-    if (!text) return null;
+    if (!text) return `${turns.length}|0|__empty__`;
     const tail = text.slice(-300);
     return `${turns.length}|${text.length}|${tail}`;
   }
@@ -1135,7 +1186,7 @@
     const latest = turns[turns.length - 1];
     const snap = getTurnTextSnapshot(latest, true);
     const text = D.normalizeText(snap.innerText || snap.rawText || '');
-    if (!text) return null;
+    if (!text) return '0|__empty__';
     const tail = text.slice(-300);
     return `${text.length}|${tail}`;
   }
@@ -1145,6 +1196,262 @@
     const latest = turns[turns.length - 1];
     const snap = getTurnTextSnapshot(latest, true);
     return String(snap.innerText || snap.rawText || '').trim();
+  }
+
+  function isLatestTurnEmpty(turns) {
+    if (!Array.isArray(turns) || turns.length === 0) return false;
+    const latest = turns[turns.length - 1];
+    if (!latest) return false;
+    const snap = getTurnTextSnapshot(latest, true);
+    const text = D.normalizeText(snap.innerText || snap.rawText || '');
+    if (!text) return true;
+    // Also catch aborted MCP turns that only render a tool-call summary block with an empty markdown/message container,
+    // or bare turns whose only visible text comes from action/continue buttons.
+    if (text.length <= 180 && typeof latest.querySelectorAll === 'function') {
+      try {
+        const mdNodes = latest.querySelectorAll('.markdown, message-content');
+        if (mdNodes && mdNodes.length > 0) {
+          let allMdEmpty = true;
+          for (let i = 0; i < mdNodes.length; i++) {
+            if (D.normalizeText(readNodeTextFast(mdNodes[i]))) {
+              allMdEmpty = false;
+              break;
+            }
+          }
+          if (allMdEmpty) return true;
+        }
+        const btnNodes = latest.querySelectorAll(
+          'button, [role="button"], mat-chip, mat-action-chip, mat-chip-option'
+        );
+        if (btnNodes && btnNodes.length > 0) {
+          const btnSet = new Set(btnNodes);
+          let remaining = text;
+          for (let i = 0; i < btnNodes.length && remaining; i++) {
+            const btn = btnNodes[i];
+            if (!btn) continue;
+            let nested = false;
+            let p = btn.parentNode || btn.parentElement || null;
+            let depth = 0;
+            while (p && p !== latest && depth++ < 16) {
+              if (btnSet.has(p)) {
+                nested = true;
+                break;
+              }
+              p = p.parentNode || p.parentElement || null;
+            }
+            if (nested) continue;
+            const btnText = D.normalizeText(readNodeTextFast(btn));
+            if (!btnText) continue;
+            const idx = remaining.indexOf(btnText);
+            if (idx >= 0) {
+              remaining = (remaining.slice(0, idx) + ' ' + remaining.slice(idx + btnText.length))
+                .replace(/\s+/g, ' ')
+                .trim();
+            }
+          }
+          if (!remaining) return true;
+        }
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  function getUserQueryText(qNode) {
+    if (!qNode) return '';
+    return D.normalizeText(readNodeTextFast(qNode));
+  }
+
+  function getLatestUserQueryText(userQueries) {
+    if (!Array.isArray(userQueries) || userQueries.length === 0) return '';
+    return getUserQueryText(userQueries[userQueries.length - 1]);
+  }
+
+  function hasConsecutiveDuplicateUserQuery(userQueries) {
+    if (!Array.isArray(userQueries) || userQueries.length < 2) return false;
+    const last = getUserQueryText(userQueries[userQueries.length - 1]);
+    const prev = getUserQueryText(userQueries[userQueries.length - 2]);
+    return Boolean(last && prev && last.length >= 2 && last === prev);
+  }
+
+  function isFollowUpRecommendationCard(el, rawLabel, latestTurn) {
+    if (!el || el.nodeType !== 1) return null;
+    const strippedLabel = D.stripEdgePunctuation(rawLabel || '');
+    if (EXPLICIT_TRUNCATION_CONTINUE_SET.has(strippedLabel)) {
+      return null;
+    }
+    const isGenericAffirmative = GENERIC_AFFIRMATIVE_CONTINUE_SET.has(strippedLabel);
+    const normBtnLabel = D.normalizeText(rawLabel || '');
+
+    let cur = el;
+    let depth = 0;
+    const visited = new Set();
+    while (cur && cur.nodeType === 1 && depth++ < 5) {
+      if (visited.has(cur)) break;
+      visited.add(cur);
+      const tag = (cur.tagName || '').toUpperCase();
+      if (
+        tag === 'BODY' ||
+        tag === 'HTML' ||
+        tag === 'MAIN' ||
+        tag === 'MODEL-RESPONSE' ||
+        tag === 'MESSAGE-CONTENT'
+      ) {
+        break;
+      }
+      if (latestTurn && cur === latestTurn) break;
+
+      try {
+        const cls =
+          typeof cur.className === 'string'
+            ? cur.className
+            : (cur.getAttribute && cur.getAttribute('class')) || '';
+        const testId = (cur.getAttribute && cur.getAttribute('data-test-id')) || '';
+        const queryAttr =
+          (cur.getAttribute &&
+            (cur.getAttribute('data-query') ||
+              cur.getAttribute('data-followup-query') ||
+              cur.getAttribute('data-prompt'))) ||
+          '';
+
+        if (
+          tag === 'FOLLOW-UP' ||
+          tag === 'FOLLOW-UP-CARD' ||
+          tag === 'ELICITATION' ||
+          tag === 'ELICITATIONS-GROUP' ||
+          FOLLOWUP_CARD_HINT_RE.test(cls) ||
+          FOLLOWUP_CARD_HINT_RE.test(testId) ||
+          Boolean(queryAttr && queryAttr.trim())
+        ) {
+          const cardText = `${readNodeTextFast(cur)} ${queryAttr}`.replace(/\s+/g, ' ').trim();
+          return { isCard: true, container: cur, contextText: cardText };
+        }
+
+        // A generic affirmative button ("好的", "是的", "确认", "Yes", "Confirm", "はい") wrapped inside
+        // a card container that displays a descriptive offer/suggestion prompt alongside the button
+        if (depth > 1 && isGenericAffirmative) {
+          const rawContainerText = readNodeTextFast(cur).replace(/\s+/g, ' ').trim();
+          if (rawContainerText && rawContainerText.length <= 420) {
+            const normContainer = D.normalizeText(rawContainerText);
+            const remainder = normBtnLabel
+              ? normContainer.split(normBtnLabel).join(' ').replace(/\s+/g, ' ').trim()
+              : normContainer;
+            if (remainder.length >= 8) {
+              return { isCard: true, container: cur, contextText: rawContainerText };
+            }
+          }
+        }
+      } catch (_) {}
+
+      try {
+        cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+      } catch (_) {
+        cur = null;
+      }
+    }
+    return null;
+  }
+
+  function extractActionRiskContext(el, rawLabel, turns) {
+    let cardText = '';
+    if (el && el.nodeType === 1) {
+      const parts = [];
+      if (rawLabel) parts.push(rawLabel);
+      try {
+        const aria = el.getAttribute && el.getAttribute('aria-label');
+        const queryAttr =
+          el.getAttribute &&
+          (el.getAttribute('data-query') ||
+            el.getAttribute('data-followup-query') ||
+            el.getAttribute('data-prompt'));
+        if (aria) parts.push(aria);
+        if (queryAttr) parts.push(queryAttr);
+      } catch (_) {}
+
+      const latestTurn = Array.isArray(turns) && turns.length > 0 ? turns[turns.length - 1] : null;
+      const cardInfo = isFollowUpRecommendationCard(el, rawLabel, latestTurn);
+      if (cardInfo && cardInfo.contextText) {
+        parts.push(cardInfo.contextText);
+      } else {
+        let p = null;
+        try {
+          p = el.parentElement || (el.getRootNode && el.getRootNode().host) || null;
+        } catch (_) {}
+        if (p && p.nodeType === 1) {
+          const pTag = (p.tagName || '').toUpperCase();
+          if (
+            pTag !== 'BODY' &&
+            pTag !== 'HTML' &&
+            pTag !== 'MAIN' &&
+            pTag !== 'MODEL-RESPONSE' &&
+            p !== latestTurn
+          ) {
+            const pTxt = readNodeTextFast(p).replace(/\s+/g, ' ').trim();
+            if (pTxt && pTxt.length <= 360) {
+              parts.push(pTxt);
+            }
+          }
+        }
+      }
+      cardText = parts.join(' ').replace(/\s+/g, ' ').trim();
+    }
+
+    const latestText = getLatestResponseText(turns);
+    const tail = latestText ? latestText.slice(-360) : '';
+    let proposedTailText = '';
+    if (tail) {
+      const segments = tail
+        .split(/[。！？!?;\n]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const selected = [];
+      for (let i = Math.max(0, segments.length - 2); i < segments.length; i++) {
+        selected.push(segments[i]);
+      }
+      for (let i = 0; i < Math.max(0, segments.length - 2); i++) {
+        if (NEXT_ACTION_SENTENCE_RE.test(segments[i])) {
+          selected.push(segments[i]);
+        }
+      }
+      proposedTailText = selected.join(' ');
+    }
+    return { cardText, tail, proposedTailText };
+  }
+
+  function detectHighRiskAction(el, rawLabel, turns, settings) {
+    if (settings && settings.stopOnHighRiskActions === false) return null;
+    const riskKws = (
+      (settings && settings.highRiskActionKeywords) ||
+      D.DEFAULT_SETTINGS.highRiskActionKeywords ||
+      []
+    ).concat((settings && settings.customHighRiskActionKeywords) || []);
+    if (riskKws.length === 0) return null;
+
+    const { cardText, tail, proposedTailText } = extractActionRiskContext(el, rawLabel, turns);
+
+    if (cardText) {
+      const cardHit = D.containsKeyword(cardText, riskKws);
+      if (cardHit) {
+        return { keyword: cardHit, source: 'card' };
+      }
+    }
+
+    if (proposedTailText) {
+      const sanitizedProposed = proposedTailText.replace(COMPLETED_ACTION_CLAUSE_RE, ' ');
+      const proposedHit = D.containsKeyword(sanitizedProposed, riskKws);
+      if (proposedHit) {
+        return { keyword: proposedHit, source: 'prompt_tail' };
+      }
+    }
+
+    if (tail) {
+      const sanitizedTail = tail.replace(COMPLETED_ACTION_CLAUSE_RE, ' ');
+      const critHit = D.containsKeyword(sanitizedTail, CRITICAL_UNCONDITIONAL_RISK_KEYWORDS);
+      if (critHit && D.containsKeyword(sanitizedTail, riskKws)) {
+        return { keyword: critHit, source: 'critical_tail' };
+      }
+    }
+
+    return null;
   }
 
   const BG_ALLOW_RETRY_DELAY_MS = 2500;
@@ -2337,6 +2644,7 @@
     SEND_BUTTON_SELECTORS,
     STRONG_FOLLOWUP_PROMPT_CUES,
     FOLLOWUP_PROMPT_OVERRIDE_CUES,
+    MCP_APPROVAL_SETTLE_MS,
     MISSING_CHIP_CONTINUE_CUES,
     MISSING_CHIP_CONTINUE_RE,
     POLITE_CLOSING_EXCLUSION_CUES,
@@ -2384,6 +2692,12 @@
     computeResponseFingerprint,
     computeContentFingerprint,
     getLatestResponseText,
+    isLatestTurnEmpty,
+    getLatestUserQueryText,
+    hasConsecutiveDuplicateUserQuery,
+    isFollowUpRecommendationCard,
+    extractActionRiskContext,
+    detectHighRiskAction,
     resolveClickTarget,
     computeBellOffset,
     dispatchHumanHover,

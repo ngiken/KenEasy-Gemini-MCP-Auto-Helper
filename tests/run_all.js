@@ -11,7 +11,8 @@ const suites = [
   { name: 'Default Model Lock, Responsive Auto-Switch & Error Stop Guard', mod: require('./test_model_lock.js') },
   { name: 'v3.0.0 True BG MAIN-World Fill, Missing-Chip Auto-Continue, Anti-Garbled Presets & Detailed Settings Popup', mod: require('./test_v23_bg_missing_chip_and_presets.js') },
   { name: 'v4.1.0 Anti-Bot Human Pacing, Silent Audio Keepalive, Per-Chat Isolation, GitHub & Quick Guide', mod: require('./test_v40_silent_audio_and_onboarding.js') },
-  { name: 'v4.2.0 Modular Architecture, Incremental ShadowRoot Registry & 20k-Node Performance Budgets', mod: require('./test_performance_benchmark.js') }
+  { name: 'v4.2.0 Modular Architecture, Incremental ShadowRoot Registry & 20k-Node Performance Budgets', mod: require('./test_performance_benchmark.js') },
+  { name: 'v4.2.0 MCP Approval Mutex, Empty-Turn Guard, FollowUp Isolation & High-Risk Action Gate', mod: require('./test_v42_mcp_safety_guards.js') }
 ];
 
 let passed = 0;

@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [4.3.0] - 2026-12-15
+
+### 🛡️ MCP Safety Guards, High-Risk Action Gate, Thinking-Level Persistence & True Global Disable (`manifest.json`, `defaults.js`, `content.js`, `background.js`, `hud.js`, `popup.html`, `popup.js`, `src/dom-queries.js`, `src/model-guard.js`, `src/recovery-flows.js`, `tests/test_v42_mcp_safety_guards.js`, `tests/test_v40_silent_audio_and_onboarding.js`)
+- **MCP Approval Mutex, Empty-Turn Guard, FollowUp Isolation & High-Risk Action Gate**:
+  - Added an MCP approval mutex that pauses error recovery and auto-continue while an MCP tool approval card is active or settling, preventing background allow double-clicks.
+  - Hardened empty-turn fingerprinting so aborted empty turns never return `null` or trigger duplicate resends.
+  - Isolated `<FollowUp>` recommendation cards by default (`autoClickFollowUpCards: false`) and prevented bare question marks from bypassing completion cues.
+  - Added a **High-Risk Action Pause Gate** (`stopOnHighRiskActions: true`) with a 6th visual keyword group (`highRiskActionKeywords` across all 4 locales) that pauses auto-continue for manual confirmation on `git commit`, `git push`, delete, publish, or new-repo actions while allowing safe next steps.
+- **Persistent Thinking Level (`Low / Medium / High / XHigh`)**:
+  - Preserved `preferredThinkingLevel` across model switches (`Auto` / `Fast` / `4 Carbon` / `4 Neon`) in `defaults.js` (`sanitizeThinkingLevel`), `src/model-guard.js` (`recordUserSelectedModel`), `popup.js`, and `hud.js`, adapting dynamically at runtime and UI highlight time without erasing saved preferences back to "Any".
+  - Persisting model or thinking-level selections from the HUD on fresh `/app` landing pages (or when no global default is set yet) now writes to global settings so new chats and Popup always remember them.
+- **True Global Disable & Consistent Silent Audio Toggle**:
+  - Serialized Popup's per-chat override pruning (`pruneChatOverridesForDisabledKeys`) strictly before `saveSettings()` so disabling global switches has zero async storage race.
+  - Extended `engine.updateSettings()` and `chrome.storage.onChanged` to prune conflicting per-chat `true` overrides across **all** `CHAT_OVERRIDE_KEYS` (`enabled`, `autoAllow`, `autoContinue`, `backgroundMode`, `silentAudioKeepalive`, `modelLockEnabled`, etc.) when disabled globally.
+  - Unified the HUD Silent Audio pill so it cleanly reflects ON / Off without showing a confusing gray `Paused` label while the underlying Web Audio engine stays stopped.
+- **Redesigned README, Authentic Screenshots & Direct Chrome Web Store Links**:
+  - Streamlined `README.md` and `README.zh-CN.md`, added top Chrome Web Store 1-click install CTA buttons, updated the repository homepage link, refreshed Chrome Web Store screenshots & promo tiles, and verified **188/188** passing automated tests.
+
+---
+
 ## [4.2.0] - 2026-12-14
 
 ### ⚡ 6-Module Architecture Refactor, 20,000-Node Long-Conversation Performance Overhaul & Official GitHub Release Artifacts (`manifest.json`, `src/dom-cache.js`, `src/keepalive.js`, `src/dom-queries.js`, `src/model-guard.js`, `src/recovery-flows.js`, `content.js`, `background.js`, `popup.js`, `tests/test_performance_benchmark.js`)

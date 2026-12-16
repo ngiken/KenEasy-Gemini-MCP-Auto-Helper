@@ -21,7 +21,7 @@
   </p>
 
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-v4.2.0-16a34a?logo=googlechrome&logoColor=white">
+    <img alt="Version" src="https://img.shields.io/badge/version-v4.3.0-16a34a?logo=googlechrome&logoColor=white">
     <img alt="Manifest" src="https://img.shields.io/badge/manifest-v3-00aeec">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-27c499">
   </p>
@@ -50,11 +50,11 @@
 
 👉 **[前往 Chrome Web Store 一键安装](https://chromewebstore.google.com/detail/keneasy-gemini-mcp-auto-h/dbhnboponfjmdpmkdnbbkdnibghhgmga?hl=zh_CN)** — 点一下直接装好并自动接收更新，不用解压也不用开开发者模式。
 
-### 方式二：本地开发者模式手动安装（v4.2.0）
+### 方式二：本地开发者模式手动安装（v4.3.0）
 
 1. **点击直接下载并解压**安装包：
-   - **[下载 v4.2.0 手动安装完整包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v4.2.0/KenEasy-Gemini-MCP-Auto-Helper-v4.2.0-manual-install.zip)**
-   - [下载纯净扩展包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v4.2.0/KenEasy-Gemini-MCP-Auto-Helper-v4.2.0-store.zip)
+   - **[下载 v4.3.0 手动安装完整包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v4.3.0/KenEasy-Gemini-MCP-Auto-Helper-v4.3.0-manual-install.zip)**
+   - [下载纯净扩展包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v4.3.0/KenEasy-Gemini-MCP-Auto-Helper-v4.3.0-store.zip)
 2. 打开浏览器扩展页 **`chrome://extensions/`**（Edge 为 **`edge://extensions/`**），开启右上角 **开发者模式**，点击左上角 **加载已解压的扩展程序**。
 3. 选中解压后包含 `manifest.json` 的文件夹，然后打开或刷新 **Google Gemini** 即可开始使用。
 
@@ -143,11 +143,11 @@ Chrome 会自动冻结切到后台超过 5 分钟的普通网页，导致 Gemini
 
 ---
 
-## v4.2.0 主要更新
+## v4.3.0 主要更新
 
-- **20,000 节点长对话零卡顿引擎**：完成 6 模块架构重构，超长对话下依然流畅低占用。
-- **Gemini 4 全系模型与思考等级锁定**：精准支持 `Auto`、`4 Hydrogen`、`4 Neon`、`4 Carbon`、`4 Argon` 与 `Low / Medium / High / XHigh`。
-- **10 秒上手教程与静音保活**：内置 4 步极简引导与后台防休眠音轨，开箱即用。
+- **MCP 安全护栏与高风险停机闸门**：新增 MCP 审批互斥锁（授权期间绝不抢跑报错重试或续接）、空回复防重发保护、默认隔离底部推荐建议卡片，以及高风险操作停机闸门（遇 `git commit` / `git push` / 删除 / 发布 / 建库暂停确认，含第 6 组可视化关键词管理）。
+- **思考等级持久锁定**：设定好的思考等级（`Low / Medium / High / XHigh`）不再因切过 `Auto` / `4 Carbon` 或重开对话与弹窗而重置回「不限」。
+- **彻底真关闭与静音防休眠状态统一**：修复 Popup 关开关的异步竞态，全局关闭任意开关同步清掉各对话残留覆写；悬浮窗静音防休眠统一显示开启 / 已关闭，不再混显「已暂停」。
 
 完整历史版本记录请查看 [CHANGELOG.md](CHANGELOG.md)。
 

@@ -1,0 +1,5 @@
+KenEasy Gemini MCP Auto Helper v4.3.0 — What's New
+
+• MCP Safety Guards & High-Risk Action Pause Gate: Added an MCP approval mutex (pauses error recovery & auto-continue while approving), empty-turn resend protection, default <FollowUp> suggestion card isolation, and a High-Risk Action Gate (pauses on git commit / git push / delete / publish / new repo) with a 6th visual keyword group across all 4 locales.
+• Persistent Thinking Level Lock: Your chosen thinking level (Low / Medium / High / XHigh) now persists cleanly across Auto / 4 Carbon / 4 Neon model switches, new chats, and popup re-opens instead of resetting to "Any".
+• True Global Disable & Unified Silent Audio Pill: Fixed async race conditions in Popup, extended global disable pruning to all per-chat overrides (including Silent Audio, Auto-Allow, Background Mode & Model Lock), and unified the HUD Silent Audio toggle display. Verified with 188/188 passing automated tests.

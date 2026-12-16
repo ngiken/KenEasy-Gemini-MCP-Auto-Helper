@@ -51,6 +51,7 @@
     EXPLICIT_TRUNCATION_CONTINUE_SET,
     STRONG_FOLLOWUP_PROMPT_CUES,
     FOLLOWUP_PROMPT_OVERRIDE_CUES,
+    MCP_APPROVAL_SETTLE_MS,
     BG_ALLOW_RETRY_DELAY_MS,
     BG_CONTINUE_RETRY_DELAY_MS,
     BG_LATE_RETRY_DELAY_MS,
@@ -79,6 +80,12 @@
     computeResponseFingerprint,
     computeContentFingerprint,
     getLatestResponseText,
+    isLatestTurnEmpty,
+    getLatestUserQueryText,
+    hasConsecutiveDuplicateUserQuery,
+    isFollowUpRecommendationCard,
+    extractActionRiskContext,
+    detectHighRiskAction,
     resolveClickTarget,
     dispatchHumanHover,
     defaultClickElement,
@@ -170,6 +177,7 @@
       this.errorBranchCount = 0;
       this.lastErrorRecoverAt = 0;
       this.lastErrorTurnFp = null;
+      this.lastEmptyTurnRecoverQuery = null;
       this.errorContinueFlow = null;
       this.errorBranchFlow = null;
       this.taskContinueCount = 0;
@@ -179,6 +187,7 @@
       this.lastContinueFingerprint = null;
       this.lastContinueContentFingerprint = null;
       this.lastAllowClickAt = 0;
+      this.lastAllowClickTurnFp = null;
       this.lastContinueClickAt = 0;
       this.nextAllowCooldownMs = 0;
       this.nextContinueCooldownMs = 0;
@@ -766,50 +775,52 @@
 
     updateSettings(partial, persist) {
       const prevStallAlert = this.settings ? this.settings.stallAlertEnabled : true;
-      const prevThinkingLevel = this.globalSettings ? this.globalSettings.preferredThinkingLevel : '';
-      const prevPreferredModel = this.globalSettings ? this.globalSettings.preferredModel : '';
-      const prevGlobalEnabled = this.globalSettings ? this.globalSettings.enabled : true;
-      const prevGlobalAutoContinue = this.globalSettings ? this.globalSettings.autoContinue : true;
+      const prevGlobal = this.globalSettings ? Object.assign({}, this.globalSettings) : {};
+      const prevThinkingLevel = prevGlobal.preferredThinkingLevel || '';
+      const prevPreferredModel = prevGlobal.preferredModel || '';
       this.globalSettings = D.mergeSettings(Object.assign({}, this.globalSettings, partial));
-      // When the user explicitly disables the Global Master Switch or Global Auto-Continue,
-      // clear conflicting per-chat `enabled: true` / `autoContinue: true` overrides so turning off
-      // the whole extension actually stops automation everywhere instead of silently keeping a chat ON.
+      // When the user explicitly disables ANY global feature toggle (Master Switch, Auto-Allow,
+      // Auto-Continue, Background Mode, Silent Audio Keepalive, Model Lock, etc.), clear conflicting
+      // per-chat `true` overrides so turning it off globally truly stops it across every conversation.
       let overridesPruned = false;
-      if (
-        partial &&
-        Object.prototype.hasOwnProperty.call(partial, 'enabled') &&
-        partial.enabled === false &&
-        prevGlobalEnabled !== false &&
-        this.chatOverrides &&
-        typeof this.chatOverrides === 'object'
-      ) {
-        for (const k of Object.keys(this.chatOverrides)) {
-          const ov = this.chatOverrides[k];
-          if (ov && typeof ov === 'object' && ov.enabled === true) {
-            delete ov.enabled;
-            if (typeof D.hasChatOverrideChanges === 'function' && !D.hasChatOverrideChanges(ov)) {
-              delete this.chatOverrides[k];
+      const pruneKeys = Array.isArray(D.CHAT_OVERRIDE_KEYS)
+        ? D.CHAT_OVERRIDE_KEYS
+        : ['enabled', 'autoAllow', 'autoContinue', 'backgroundMode', 'silentAudioKeepalive', 'modelLockEnabled'];
+      if (partial && typeof partial === 'object' && this.chatOverrides && typeof this.chatOverrides === 'object') {
+        for (const key of pruneKeys) {
+          if (
+            Object.prototype.hasOwnProperty.call(partial, key) &&
+            partial[key] === false &&
+            prevGlobal[key] !== false
+          ) {
+            for (const chatKey of Object.keys(this.chatOverrides)) {
+              const ov = this.chatOverrides[chatKey];
+              if (ov && typeof ov === 'object' && ov[key] === true) {
+                delete ov[key];
+                if (typeof D.hasChatOverrideChanges === 'function' && !D.hasChatOverrideChanges(ov)) {
+                  delete this.chatOverrides[chatKey];
+                }
+                overridesPruned = true;
+              }
             }
-            overridesPruned = true;
           }
         }
-      }
-      if (
-        partial &&
-        Object.prototype.hasOwnProperty.call(partial, 'autoContinue') &&
-        partial.autoContinue === false &&
-        prevGlobalAutoContinue !== false &&
-        this.chatOverrides &&
-        typeof this.chatOverrides === 'object'
-      ) {
-        for (const k of Object.keys(this.chatOverrides)) {
-          const ov = this.chatOverrides[k];
-          if (ov && typeof ov === 'object' && ov.autoContinue === true) {
-            delete ov.autoContinue;
-            if (typeof D.hasChatOverrideChanges === 'function' && !D.hasChatOverrideChanges(ov)) {
-              delete this.chatOverrides[k];
+        // If global thinking level transitioned from unset ('') to a concrete level (e.g. 'High'),
+        // clear any stale empty-string per-chat shadows so the new global default takes effect cleanly.
+        if (
+          !prevThinkingLevel &&
+          this.globalSettings.preferredThinkingLevel &&
+          Object.prototype.hasOwnProperty.call(partial, 'preferredThinkingLevel')
+        ) {
+          for (const chatKey of Object.keys(this.chatOverrides)) {
+            const ov = this.chatOverrides[chatKey];
+            if (ov && typeof ov === 'object' && ov.preferredThinkingLevel === '') {
+              delete ov.preferredThinkingLevel;
+              if (typeof D.hasChatOverrideChanges === 'function' && !D.hasChatOverrideChanges(ov)) {
+                delete this.chatOverrides[chatKey];
+              }
+              overridesPruned = true;
             }
-            overridesPruned = true;
           }
         }
       }
@@ -1330,6 +1341,8 @@
       this.errorBranchCount = 0;
       this.lastErrorRecoverAt = 0;
       this.lastErrorTurnFp = null;
+      this.lastEmptyTurnRecoverQuery = null;
+      this.lastAutomatedQueryText = '';
       this.errorContinueFlow = null;
       this.errorBranchFlow = null;
       this.resetModelGuardState(true);
@@ -1401,6 +1414,7 @@
       this.errorBranchCount = 0;
       this.lastErrorRecoverAt = 0;
       this.lastErrorTurnFp = null;
+      this.lastEmptyTurnRecoverQuery = null;
       this.errorContinueFlow = null;
       this.errorBranchFlow = null;
       this.taskContinueCount = 0;
@@ -1409,6 +1423,7 @@
       this.bgNoStopTurnFp = null;
       this.lastContinueFingerprint = null;
       this.lastContinueContentFingerprint = null;
+      this.lastAllowClickTurnFp = null;
       this.clickAttempts.clear();
       this.lastMutationAt = now;
 
@@ -1484,6 +1499,7 @@
       this.lastErrorRecoverAt = 0;
       this.nextErrorRecoverCooldownMs = 0;
       this.lastErrorTurnFp = null;
+      this.lastEmptyTurnRecoverQuery = null;
       this.errorContinueFlow = null;
       this.errorBranchFlow = null;
       this.handledFallbackTurnFps.clear();
@@ -1493,6 +1509,7 @@
       this.bgNoStopTurnFp = null;
       this.lastContinueFingerprint = null;
       this.lastContinueContentFingerprint = null;
+      this.lastAllowClickTurnFp = null;
       this.clickAttempts.clear();
       if (!isFreshChatCreation) {
         this.pageAllowCount = 0;
@@ -1649,6 +1666,72 @@
       return minRemaining;
     }
 
+    hasVisibleMcpApprovalCard(clickables) {
+      if (!Array.isArray(clickables) || clickables.length === 0) return false;
+      const defaultAlways = this.settings.alwaysAllowKeywords || [];
+      const customAlways = this.settings.customAlwaysAllowKeywords || [];
+      const singleKws = this.settings.singleAllowKeywords || [];
+      const denyKws = this.settings.denyBlacklistKeywords || [];
+
+      for (const item of clickables) {
+        if (!item || !item.el) continue;
+        const attemptEntry = this.clickAttempts && this.clickAttempts.get(item.el);
+        if (attemptEntry && attemptEntry.kind === 'allow') {
+          return true;
+        }
+        if (!item.label || D.containsKeyword(item.label, denyKws)) continue;
+        const lower = D.normalizeText(item.label);
+        if (
+          lower.includes('cookie') ||
+          lower.includes('クッキー') ||
+          lower.includes('notification') ||
+          lower.includes('通知') ||
+          lower.includes('microphone') ||
+          lower.includes('マイク') ||
+          lower.includes('camera') ||
+          lower.includes('カメラ') ||
+          lower.includes('location') ||
+          lower.includes('位置') ||
+          lower.includes('麦克风') ||
+          lower.includes('麥克風') ||
+          lower.includes('摄像头') ||
+          lower.includes('攝影機')
+        ) {
+          continue;
+        }
+        if (
+          D.matchButtonLabel(item.label, defaultAlways, { maxLen: 72, mode: 'exact_or_contains' }) ||
+          D.matchButtonLabel(item.label, customAlways, { maxLen: 80, mode: 'exact_or_contains' })
+        ) {
+          return true;
+        }
+        if (isInsideMenu(item.el)) continue;
+        const mSingle = D.matchButtonLabel(item.label, singleKws, {
+          maxLen: 56,
+          mode: 'exact_or_prefix'
+        });
+        if (mSingle) {
+          const singleKey = D.stripEdgePunctuation(mSingle.keyword);
+          const needsSiblingContext = !mSingle.exact || GENERIC_SINGLE_ALLOW_SET.has(singleKey);
+          if (!needsSiblingContext || hasSiblingApprovalContext(item.el, this.settings)) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    isMcpApprovalPending(clickables, now, turns) {
+      if (this.hasVisibleMcpApprovalCard(clickables)) return true;
+      if (this.lastAllowClickAt > 0 && now - this.lastAllowClickAt < MCP_APPROVAL_SETTLE_MS) {
+        const curFp = computeResponseFingerprint(turns);
+        if (!curFp || isLatestTurnEmpty(turns) || curFp === this.lastAllowClickTurnFp) {
+          return true;
+        }
+      }
+      return false;
+    }
+
     findContinueCandidate(clickables, turns, userQueries) {
       // Never auto-click Continue / Yes on pages without at least one assistant turn
       if (!Array.isArray(turns) || turns.length === 0) return null;
@@ -1687,7 +1770,11 @@
               continue;
             }
           }
-          matches.push({ item, match: mDefault });
+          matches.push({
+            item,
+            match: mDefault,
+            followUpCard: isFollowUpRecommendationCard(item.el, item.label, latestTurn)
+          });
           continue;
         }
 
@@ -1697,11 +1784,18 @@
         });
 
         if (mCustom) {
-          matches.push({ item, match: mCustom });
+          matches.push({
+            item,
+            match: mCustom,
+            followUpCard: isFollowUpRecommendationCard(item.el, item.label, latestTurn)
+          });
         }
       }
 
       if (matches.length === 0) return null;
+      for (let i = matches.length - 1; i >= 0; i--) {
+        if (!matches[i].followUpCard) return matches[i];
+      }
       return matches[matches.length - 1];
     }
 
@@ -1947,6 +2041,7 @@
               tier: allowHit.tier
             });
             this.lastAllowClickAt = now;
+            this.lastAllowClickTurnFp = computeResponseFingerprint(turns);
             this.recordAutomatedAction(now);
             this.nextAllowCooldownMs = this.computeEffectiveAllowCooldownMs(now);
             this.pageAllowCount += 1;
@@ -1954,9 +2049,24 @@
             this.resetStallMonitor(true);
             if (this.onStatsSave) this.onStatsSave(this.stats, { allow: 1 });
             this.clickFn(allowHit.item.el, this.win, 1, this.randomFn);
+            invalidateScanContext();
             const isBgNow = isBackgroundOrUnfocused(this.doc, this.win);
+            let allowAlreadyTookEffect = false;
             if (isBgNow) {
-              this.triggerMainWorldClick(allowHit.item.el, 1, 'allow', allowHit.item.label);
+              const postAllowRoots = collectSearchRoots(this.doc.body || this.doc, []);
+              const postAllowQueries = getUserQueries(this.doc, postAllowRoots);
+              allowAlreadyTookEffect = Boolean(
+                !allowHit.item.el.isConnected ||
+                  isNodeDisabled(allowHit.item.el) ||
+                  !isElementVisible(allowHit.item.el, this.win, this.doc, { relaxHiddenLayout: true }) ||
+                  postAllowQueries.length > userQueries.length ||
+                  isBeforeLatestUserQuery(allowHit.item.el, postAllowQueries)
+              );
+              if (allowAlreadyTookEffect) {
+                this.clickAttempts.delete(allowHit.item.el);
+              } else {
+                this.triggerMainWorldClick(allowHit.item.el, 1, 'allow', allowHit.item.label);
+              }
             }
             const tag = allowHit.tier === 'always' ? '始终允许' : '允许';
             const bgTag = isBgNow ? ' [后台]' : '';
@@ -1974,7 +2084,7 @@
               tier: allowHit.tier,
               label: allowHit.item.label,
               element: allowHit.item.el,
-              pendingRetryInMs: isBgNow ? BG_ALLOW_RETRY_DELAY_MS : 0
+              pendingRetryInMs: isBgNow && !allowAlreadyTookEffect ? BG_ALLOW_RETRY_DELAY_MS : 0
             };
           }
 
@@ -1984,16 +2094,32 @@
             allowRetry.entry.count += 1;
             allowRetry.entry.lastAttemptAt = now;
             this.lastAllowClickAt = now;
+            this.lastAllowClickTurnFp = computeResponseFingerprint(turns);
             this.recordAutomatedAction(now);
             this.nextAllowCooldownMs = this.computeEffectiveAllowCooldownMs(now);
             this.resetStallMonitor(true);
             this.clickFn(allowRetry.el, this.win, allowRetry.entry.count, this.randomFn);
-            const mainWorldEscalated = this.triggerMainWorldClick(
-              allowRetry.el,
-              allowRetry.entry.count,
-              'allow',
-              allowRetry.entry.label
+            invalidateScanContext();
+            const postAllowRetryRoots = collectSearchRoots(this.doc.body || this.doc, []);
+            const postAllowRetryQueries = getUserQueries(this.doc, postAllowRetryRoots);
+            const allowRetryAlreadyTookEffect = Boolean(
+              !allowRetry.el.isConnected ||
+                isNodeDisabled(allowRetry.el) ||
+                !isElementVisible(allowRetry.el, this.win, this.doc, { relaxHiddenLayout: true }) ||
+                postAllowRetryQueries.length > userQueries.length ||
+                isBeforeLatestUserQuery(allowRetry.el, postAllowRetryQueries)
             );
+            if (allowRetryAlreadyTookEffect) {
+              this.clickAttempts.delete(allowRetry.el);
+            }
+            const mainWorldEscalated = allowRetryAlreadyTookEffect
+              ? false
+              : this.triggerMainWorldClick(
+                  allowRetry.el,
+                  allowRetry.entry.count,
+                  'allow',
+                  allowRetry.entry.label
+                );
             const maxRetry = allowRetry.maxAttempts || MAX_BG_CLICK_ATTEMPTS;
             this.setStatus('hudStatusRetryClick', {
               label: allowRetry.entry.label,
@@ -2017,7 +2143,7 @@
               attempt: allowRetry.entry.count,
               mainWorldEscalated,
               element: allowRetry.el,
-              pendingRetryInMs: this.getNextBgRetryDelayMs(visibleSet, now)
+              pendingRetryInMs: allowRetryAlreadyTookEffect ? 0 : this.getNextBgRetryDelayMs(visibleSet, now)
             };
           }
         } else {
@@ -2035,6 +2161,14 @@
         }
       }
 
+      // MCP Approval Mutex: while an MCP permission card is present in DOM or settling right after click,
+      // pause error resend & auto-continue so authorization never races with duplicate prompts or FollowUps.
+      const mcpApprovalPending = this.isMcpApprovalPending(clickables, now, turns);
+      const mcpApprovalRetryMs =
+        this.lastAllowClickAt > 0 && now - this.lastAllowClickAt < MCP_APPROVAL_SETTLE_MS
+          ? Math.max(250, Math.min(1000, MCP_APPROVAL_SETTLE_MS - (now - this.lastAllowClickAt)))
+          : 600;
+
       // Track connection / generation stall timeout (auto-recovers via stop + "继续", or fires desktop alert)
       const stallInfo = this.updateStallMonitor(now, turns, isWaiting, connectingText);
       const recoverResult = this.stepStallRecovery(now, turns, searchRoots, stallInfo);
@@ -2051,7 +2185,7 @@
       }
 
       // Post-send 1.2s verification: if an automated prompt ("继续" etc.) is still sitting unsent in composer, retry send cleanly
-      if (!isWaiting && this.pendingPromptSendVerify) {
+      if (!isWaiting && !mcpApprovalPending && this.pendingPromptSendVerify) {
         const sendRetryRes = this.stepPendingPromptSendVerify(now, turns, searchRoots, userQueries);
         if (sendRetryRes) {
           return sendRetryRes;
@@ -2060,7 +2194,7 @@
 
       // If a model switch verification is actively in progress, advance it first so
       // model-switch snackbar errors (e.g. "reached your limit for Pro") are attributed to model_unavailable.
-      if (!isWaiting && !pendingUserQuery && this.modelGuard) {
+      if (!isWaiting && !pendingUserQuery && !mcpApprovalPending && this.modelGuard) {
         const activeModelResult = this.stepModelGuard(now, turns, searchRoots);
         if (activeModelResult) {
           return activeModelResult;
@@ -2083,14 +2217,33 @@
         this.errorContinueFlow ||
         !findStopButton(this.doc, this.win, searchRoots, true)
       ) {
-        const errorRecoverResult = this.stepErrorRecovery(now, turns, searchRoots);
-        if (errorRecoverResult) {
-          return errorRecoverResult;
+        if (mcpApprovalPending) {
+          const activeErrDuringApproval =
+            this.errorBranchFlow ||
+            this.errorContinueFlow ||
+            (this.settings.autoErrorRecoverEnabled &&
+              !this.circuitBreaker.tripped &&
+              this.detectTransientError(turns, searchRoots));
+          if (activeErrDuringApproval) {
+            this.setStatus('hudStatusMcpApprovalWait');
+            this.emitState();
+            return {
+              action: 'wait',
+              reason: 'mcp_approval_pending',
+              retryInMs: mcpApprovalRetryMs,
+              pendingRetryInMs: this.getNextBgRetryDelayMs(visibleSet, now)
+            };
+          }
+        } else {
+          const errorRecoverResult = this.stepErrorRecovery(now, turns, searchRoots, userQueries);
+          if (errorRecoverResult) {
+            return errorRecoverResult;
+          }
         }
       }
 
       // 1.5 Default Model Lock & Auto-Switch Guard (runs when idle, BEFORE Auto-Continue)
-      if (!isWaiting && !pendingUserQuery) {
+      if (!isWaiting && !pendingUserQuery && !mcpApprovalPending) {
         const modelResult = this.stepModelGuard(now, turns, searchRoots);
         if (modelResult) {
           return modelResult;
@@ -2192,6 +2345,56 @@
         };
       }
 
+      // MCP Approval Mutex: never fire Auto-Continue / BG continue retries / missing-chip continue while an MCP card is active or settling
+      if (mcpApprovalPending) {
+        const pendingContRetry = this.findBgRetryCandidate('continue', visibleSet, now);
+        const pendingContHit = this.findContinueCandidate(clickables, turns, userQueries);
+        if (pendingContRetry || pendingContHit || this.missingChipContinue) {
+          this.setStatus('hudStatusMcpApprovalWait');
+          this.emitState();
+          return {
+            action: 'wait',
+            reason: 'mcp_approval_pending',
+            retryInMs: mcpApprovalRetryMs,
+            pendingRetryInMs: this.getNextBgRetryDelayMs(visibleSet, now)
+          };
+        }
+        this.emitState();
+        return {
+          action: 'noop',
+          reason: 'no_continue_candidate',
+          pendingRetryInMs: this.getNextBgRetryDelayMs(visibleSet, now)
+        };
+      }
+
+      // Empty-Turn & Duplicate-Send Guard: an aborted turn with no assistant text must NOT trigger continue retries or clicks
+      if (isLatestTurnEmpty(turns)) {
+        this.missingChipContinue = null;
+        for (const [prevEl, entry] of Array.from(this.clickAttempts.entries())) {
+          if (entry && entry.kind === 'continue') {
+            this.clickAttempts.delete(prevEl);
+          }
+        }
+        const emptyContHit = this.findContinueCandidate(clickables, turns, userQueries);
+        if (emptyContHit || hasConsecutiveDuplicateUserQuery(userQueries)) {
+          this.setStatus('hudStatusEmptyTurnGuard');
+          this.addLog('🛡️ 检测到空回合中断，已拦截自动继续/重复发送');
+          this.emitState();
+          return {
+            action: 'skipped',
+            reason: hasConsecutiveDuplicateUserQuery(userQueries)
+              ? 'duplicate_empty_turn_guard'
+              : 'empty_turn_guard'
+          };
+        }
+        this.emitState();
+        return {
+          action: 'noop',
+          reason: 'empty_turn_guard',
+          pendingRetryInMs: this.getNextBgRetryDelayMs(visibleSet, now)
+        };
+      }
+
       // Background click safety retry for Continue button that failed to dismiss while tab was hidden
       const currentFp = computeResponseFingerprint(turns);
       for (const [prevEl, entry] of Array.from(this.clickAttempts.entries())) {
@@ -2283,6 +2486,41 @@
         if (staleFp) this.initialStaleTurnFp = staleFp;
         this.emitState();
         return { action: 'noop', reason: 'initial_stale_continue_ignored' };
+      }
+
+      // FollowUp Recommendation Card Isolation: do not chain-click <FollowUp> suggestion cards unless explicitly enabled
+      if (contHit.followUpCard && !this.settings.autoClickFollowUpCards) {
+        this.trackClicked(contHit.item.el);
+        this.setStatus('hudStatusSkippedFollowUp');
+        this.addLog(`🛡️ 检测到推荐建议卡片，已交回人工确认：「${contHit.item.label}」`);
+        this.emitState();
+        return {
+          action: 'skipped',
+          reason: 'followup_card_isolated',
+          label: contHit.item.label
+        };
+      }
+
+      // High-Risk Action Gate: pause auto-continue when button card or proposed action mentions git commit/push/delete/publish/etc.
+      const riskHit = detectHighRiskAction(contHit.item.el, contHit.item.label, turns, this.settings);
+      if (riskHit) {
+        this.trackClicked(contHit.item.el);
+        this.setStatus('hudStatusSkippedHighRisk', { kw: riskHit.keyword });
+        this.addLog(`⚠️ 检测到高风险操作「${riskHit.keyword}」，已暂停自动续跑等待人工确认`);
+        this.emitToast(
+          this.tr('hudToastHighRiskTitle'),
+          this.tr('hudToastHighRiskDetail', { kw: riskHit.keyword }),
+          'warn',
+          4800
+        );
+        this.emitState();
+        return {
+          action: 'skipped',
+          reason: 'high_risk_action',
+          keyword: riskHit.keyword,
+          source: riskHit.source,
+          label: contHit.item.label
+        };
       }
 
       // Layer C: Per-task cap
@@ -2466,6 +2704,11 @@
     getElementLabel,
     computeResponseFingerprint,
     computeContentFingerprint,
+    isLatestTurnEmpty,
+    getLatestUserQueryText,
+    hasConsecutiveDuplicateUserQuery,
+    isFollowUpRecommendationCard,
+    detectHighRiskAction,
     resolveClickTarget,
     defaultClickElement,
     hasActiveToolOrThinking,
@@ -3050,9 +3293,17 @@
           if (!isContextAlive()) return;
           engine.syncConversationKeyFromLocation();
           const clean = D.sanitizeModelName(modelName, '');
-          const useChatScope = scope !== 'global' && Boolean(engine.conversationKey) && !engine.isNonChatPage;
+          const isLanding = !engine.conversationKey || engine.conversationKey === 'landing';
+          const useChatScope = scope !== 'global' && !isLanding && !engine.isNonChatPage;
           const scopeTag = engine.tr(useChatScope ? 'scopeChat' : 'scopeGlobal');
           if (useChatScope) {
+            // If no global default model has ever been configured yet, persist to globalSettings too
+            // so future new chats & Popup don't fall back to unset/Auto.
+            if (clean && !engine.globalSettings.preferredModel) {
+              const gPatch = { preferredModel: clean };
+              if (!engine.globalSettings.modelLockEnabled) gPatch.modelLockEnabled = true;
+              engine.updateSettings(gPatch, true);
+            }
             const ovPatch = { preferredModel: clean };
             if (clean && !engine.settings.modelLockEnabled) {
               ovPatch.modelLockEnabled = true;
@@ -3064,9 +3315,17 @@
               patch.modelLockEnabled = true;
             }
             engine.updateSettings(patch, true);
+            if (isLanding && engine.conversationKey === 'landing') {
+              engine.updateChatOverride({ preferredModel: null }, true);
+            }
           }
           if (clean) {
-            const effLvl = (useChatScope ? engine.settings : engine.globalSettings).preferredThinkingLevel || '';
+            const activeCfg = useChatScope ? engine.settings : engine.globalSettings;
+            const rawLvl = activeCfg.preferredThinkingLevel || '';
+            const effLvl =
+              rawLvl && typeof D.normalizeThinkingLevelForModel === 'function'
+                ? D.normalizeThinkingLevelForModel(clean, rawLvl)
+                : rawLvl;
             const displayModel = effLvl ? `${clean} · ${effLvl}` : clean;
             engine.addLog(`[${scopeTag}] ${engine.tr('logPreferredModelSet', { model: displayModel })}`);
             if (hud && typeof hud.showToast === 'function') {
@@ -3091,17 +3350,33 @@
         onSetPreferredThinkingLevel: (levelName, scope) => {
           if (!isContextAlive()) return;
           engine.syncConversationKeyFromLocation();
-          const clean = D.sanitizeModelName(levelName, '');
-          const useChatScope = scope !== 'global' && Boolean(engine.conversationKey) && !engine.isNonChatPage;
+          const clean =
+            typeof D.sanitizeThinkingLevel === 'function'
+              ? D.sanitizeThinkingLevel(levelName)
+              : D.sanitizeModelName(levelName, '');
+          const isLanding = !engine.conversationKey || engine.conversationKey === 'landing';
+          const useChatScope = scope !== 'global' && !isLanding && !engine.isNonChatPage;
           const scopeTag = engine.tr(useChatScope ? 'scopeChat' : 'scopeGlobal');
           if (useChatScope) {
+            // If no global thinking level was saved yet, persist to globalSettings too so opening a
+            // new chat or Popup keeps the chosen thinking level instead of resetting to "Any".
+            if (clean && !engine.globalSettings.preferredThinkingLevel) {
+              engine.updateSettings({ preferredThinkingLevel: clean }, true);
+            }
             engine.updateChatOverride({ preferredThinkingLevel: clean }, true);
           } else {
             engine.updateSettings({ preferredThinkingLevel: clean }, true);
+            if (isLanding && engine.conversationKey === 'landing') {
+              engine.updateChatOverride({ preferredThinkingLevel: null }, true);
+            }
           }
           const activeCfg = useChatScope ? engine.settings : engine.globalSettings;
           const curModel = activeCfg.preferredModel || '';
-          const effLvl = activeCfg.preferredThinkingLevel || '';
+          const rawLvl = activeCfg.preferredThinkingLevel || '';
+          const effLvl =
+            curModel && rawLvl && typeof D.normalizeThinkingLevelForModel === 'function'
+              ? D.normalizeThinkingLevelForModel(curModel, rawLvl)
+              : rawLvl;
           if (hud && typeof hud.showToast === 'function') {
             hud.showToast({
               title: `[${scopeTag}] ${
@@ -3272,9 +3547,9 @@
           let uiStateChanged = false;
           if (changes[D.STORAGE_KEY] && changes[D.STORAGE_KEY].newValue) {
             const oldAlert = engine.settings ? engine.settings.stallAlertEnabled : true;
-            engine.globalSettings = D.mergeSettings(changes[D.STORAGE_KEY].newValue);
-            engine.recomputeEffectiveSettings();
-            engine.applyEffectiveSettingsSideEffects(oldAlert);
+            // Route through engine.updateSettings(..., false) so turning off any global toggle
+            // also prunes conflicting in-memory per-chat overrides & resets model verification timers.
+            engine.updateSettings(changes[D.STORAGE_KEY].newValue, false);
             if (!engine.settings.enabled) {
               if (scanTimer) {
                 clearTimeout(scanTimer);

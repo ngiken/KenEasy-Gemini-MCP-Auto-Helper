@@ -14,7 +14,7 @@
         <div class="brand-info">
           <div class="brand-title-row">
             <h1 data-i18n="popupTitle">Gemini MCP 助手</h1>
-            <span class="badge-beta" id="popupBetaBadge" data-i18n="betaBadge" data-i18n-title="betaBadgeTitle" title="正式发布版 (v4.2.0)">v4.2.0</span>
+            <span class="badge-beta" id="popupBetaBadge" data-i18n="betaBadge" data-i18n-title="betaBadgeTitle" title="正式发布版 (v4.3.0)">v4.3.0</span>
           </div>
           <p class="subtitle" data-i18n="popupSubtitle">后台自动允许 · 无推荐自动续接 · 预设模型锁定</p>
         </div>
@@ -146,6 +146,10 @@
           <label class="toggle-row sub">
             <span data-i18n="lblAutoTypeContinueNoChip">AI 忘记弹出右下角推荐对话时自动输入「继续」</span>
             <input type="checkbox" id="autoTypeContinueWhenNoChip" />
+          </label>
+          <label class="toggle-row sub">
+            <span data-i18n="lblAutoClickFollowUpCards">自动点击底部推荐建议卡片（关闭可防止自动链式跑完后续步骤）</span>
+            <input type="checkbox" id="autoClickFollowUpCards" />
           </label>
           <label class="toggle-row">
             <span data-i18n="lblAutoErrorRecover">自动检测异常报错并点击重试/加载键继续</span>
@@ -338,6 +342,10 @@
               <label class="toggle-row">
                 <span data-i18n="lblStopQuota">检测到限流 / 额度 / 报错提示时立刻熔断</span>
                 <input type="checkbox" id="stopOnQuotaOrError" />
+              </label>
+              <label class="toggle-row">
+                <span data-i18n="lblStopOnHighRiskActions">高风险操作停机闸门（遇 git commit / push / 删除 / 发布 / 建库暂停确认）</span>
+                <input type="checkbox" id="stopOnHighRiskActions" />
               </label>
               <label class="toggle-row">
                 <span data-i18n="lblHumanPacing">拟人防降速节流（随机延迟 + 逐字输入，降低限流风险）</span>

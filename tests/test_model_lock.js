@@ -1568,19 +1568,28 @@ function runTests(test) {
     lvlChips.find((c) => c.textContent === 'XHigh').click();
     assert.strictEqual(storedObj.preferredThinkingLevel, 'XHigh');
 
-    // Switching to 4 Carbon automatically hides XHigh and clamps preferredThinkingLevel -> High
+    // Switching to 4 Carbon hides XHigh, highlights effective High in UI, AND preserves saved XHigh preference
     const modelChips = pEnv.doc.getElementById('modelPresetChips').querySelectorAll('.model-chip');
     modelChips.find((c) => c.textContent === '4 Carbon').click();
     assert.strictEqual(storedObj.preferredModel, '4 Carbon');
-    assert.strictEqual(storedObj.preferredThinkingLevel, 'High', '4 Carbon must clamp XHigh to High');
+    assert.strictEqual(storedObj.preferredThinkingLevel, 'XHigh', '4 Carbon must preserve saved XHigh preference instead of erasing it');
+    assert.strictEqual(D.normalizeThinkingLevelForModel('4 Carbon', storedObj.preferredThinkingLevel), 'High', 'Runtime effective level for 4 Carbon must still adapt XHigh -> High');
     const carbonLvlChips = pEnv.doc.getElementById('thinkingLevelChips').querySelectorAll('.thinking-chip');
     assert.strictEqual(carbonLvlChips.some((c) => c.textContent === 'XHigh'), false, '4 Carbon must not display XHigh chip');
+    assert.ok(carbonLvlChips.find((c) => c.textContent === 'High').className.includes('active'), '4 Carbon UI must highlight effective High chip');
 
-    // Switching to Auto hides all manual thinking chips and clears preferredThinkingLevel
+    // Switching to Auto hides all manual thinking chips while STILL preserving saved preferredThinkingLevel
     pEnv.doc.getElementById('modelPresetChips').querySelectorAll('.model-chip').find((c) => c.textContent === 'Auto').click();
     assert.strictEqual(storedObj.preferredModel, 'Auto');
-    assert.strictEqual(storedObj.preferredThinkingLevel, '');
+    assert.strictEqual(storedObj.preferredThinkingLevel, 'XHigh', 'Switching to Auto must NOT wipe saved preferredThinkingLevel');
     assert.strictEqual(pEnv.doc.getElementById('thinkingLevelChips').querySelectorAll('.thinking-chip').length, 0);
+
+    // Switching back to 4 Neon restores XHigh immediately without resetting to "Any"
+    pEnv.doc.getElementById('modelPresetChips').querySelectorAll('.model-chip').find((c) => c.textContent === '4 Neon').click();
+    assert.strictEqual(storedObj.preferredModel, '4 Neon');
+    assert.strictEqual(storedObj.preferredThinkingLevel, 'XHigh');
+    const neonLvlChips = pEnv.doc.getElementById('thinkingLevelChips').querySelectorAll('.thinking-chip');
+    assert.ok(neonLvlChips.find((c) => c.textContent === 'XHigh').className.includes('active'), 'Switching back to 4 Neon must keep XHigh active');
 
     // Disable default continue keyword '继续' (stays visible with .disabled, removed from effective continueKeywords)
     const chipList = pEnv.doc.getElementById('keywordChipList');

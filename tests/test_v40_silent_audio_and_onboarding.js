@@ -578,7 +578,8 @@ function runTests(test) {
       assert.strictEqual(engine.settings.silentAudioKeepalive, true);
       assert.strictEqual(hud.getActivePanel(), null);
 
-      // HUD Silent Audio pill reflects active state & turns "已暂停" when master switch disabled
+      // HUD Silent Audio pill reflects active state & stays clearly ON (not confusing gray "已暂停") when master switch disabled,
+      // while the actual underlying Web Audio engine stops cleanly ('off').
       const rows = rootEl.querySelectorAll('.gmah-row');
       const audioRow = rows[4];
       const audioPill = audioRow.querySelectorAll('.gmah-pill')[1];
@@ -586,7 +587,14 @@ function runTests(test) {
 
       engine.updateSettings({ enabled: false }, false);
       hud.update(engine.getState());
-      assert.strictEqual(audioPill.textContent, D.t('zh-CN', 'statePaused'), 'Paused master switch must show Paused on Silent Audio pill');
+      assert.strictEqual(engine.silentAudioState, 'off', 'Underlying Web Audio engine must still stop when master switch is disabled');
+      assert.strictEqual(audioPill.textContent, D.t('zh-CN', 'stateOn'), 'Silent Audio toggle pill must show consistent ON instead of confusing Paused');
+      assert.ok(audioPill.className.includes('on'), 'Silent Audio toggle pill must retain active styling when switch itself is still ON');
+
+      // Disabling Silent Audio explicitly switches pill cleanly to "已关闭"
+      engine.updateSettings({ silentAudioKeepalive: false }, false);
+      hud.update(engine.getState());
+      assert.strictEqual(audioPill.textContent, D.t('zh-CN', 'silentAudioStateOff'));
 
       hud.unmount();
     } finally {
@@ -1029,6 +1037,234 @@ function runTests(test) {
       engine.consecutiveErrorCount = 3;
       const cd3 = engine.computeEffectiveErrorRecoverCooldownMs(now);
       assert.ok(cd3 > cd1 + 2500, `Expected exponential error backoff (cd3=${cd3} > cd1=${cd1} + 2500)`);
+    }
+  });
+
+  test('v4.2.0 regression: thinking level persists across Auto/Carbon switches, Silent Audio pill stays consistent, and global disable prunes all per-chat overrides without async race', () => {
+    // 1. Thinking level persistence in defaults, recordUserSelectedModel, and HUD panel
+    {
+      const mergedAuto = D.mergeSettings({ preferredModel: 'Auto', preferredThinkingLevel: 'XHigh' });
+      assert.strictEqual(mergedAuto.preferredThinkingLevel, 'XHigh', 'mergeSettings must preserve preferredThinkingLevel even when model is Auto');
+      assert.strictEqual(D.normalizeThinkingLevelForModel('Auto', mergedAuto.preferredThinkingLevel), '', 'Runtime effective level for Auto is still empty');
+
+      const mergedCarbon = D.mergeSettings({ preferredModel: '4 Carbon', preferredThinkingLevel: 'XHigh' });
+      assert.strictEqual(mergedCarbon.preferredThinkingLevel, 'XHigh', 'mergeSettings must preserve XHigh when switching to 4 Carbon');
+      assert.strictEqual(D.normalizeThinkingLevelForModel('4 Carbon', mergedCarbon.preferredThinkingLevel), 'High', 'Runtime effective level for 4 Carbon adapts XHigh -> High');
+
+      const effCarbon = D.resolveEffectiveSettings(
+        { preferredModel: '4 Neon', preferredThinkingLevel: 'XHigh' },
+        { preferredModel: '4 Carbon' }
+      );
+      assert.strictEqual(effCarbon.preferredThinkingLevel, 'XHigh', 'Per-chat model override must NOT erase global preferredThinkingLevel');
+
+      const { doc, win } = createMockDocAndWin(`${GEMINI_ORIGIN}/app/think-persist`);
+      const engine = new GmahEngine({
+        doc,
+        win,
+        settings: { enabled: true, modelLockEnabled: true, preferredModel: '4 Neon', preferredThinkingLevel: 'XHigh' },
+        chatOverrides: {
+          'chat:think-persist': { preferredThinkingLevel: '', updatedAt: 1000 }
+        }
+      });
+
+      // Recording native model picks (Auto -> 4 Carbon -> 4 Neon) never wipes preferredThinkingLevel
+      engine.recordUserSelectedModel('Auto');
+      assert.strictEqual(engine.globalSettings.preferredModel, 'Auto');
+      assert.strictEqual(engine.globalSettings.preferredThinkingLevel, 'XHigh', 'recordUserSelectedModel(Auto) must preserve XHigh');
+
+      engine.recordUserSelectedModel('4 Carbon');
+      assert.strictEqual(engine.globalSettings.preferredModel, '4 Carbon');
+      assert.strictEqual(engine.globalSettings.preferredThinkingLevel, 'XHigh', 'recordUserSelectedModel(4 Carbon) must preserve XHigh');
+
+      engine.recordUserSelectedModel('4 Neon');
+      assert.strictEqual(engine.globalSettings.preferredModel, '4 Neon');
+      assert.strictEqual(engine.globalSettings.preferredThinkingLevel, 'XHigh', 'Returning to 4 Neon must still have XHigh');
+
+      // Setting global preferredThinkingLevel from '' -> 'High' clears stale empty per-chat shadow
+      const engine2 = new GmahEngine({
+        doc,
+        win,
+        settings: { enabled: true, modelLockEnabled: true, preferredModel: '4 Neon', preferredThinkingLevel: '' },
+        chatOverrides: {
+          'chat:think-persist': { preferredThinkingLevel: '', updatedAt: 1000 }
+        }
+      });
+      engine2.updateSettings({ preferredThinkingLevel: 'High' }, true);
+      assert.strictEqual(engine2.settings.preferredThinkingLevel, 'High', 'New global thinking level must clear stale empty per-chat shadow');
+      assert.strictEqual(engine2.chatOverrides['chat:think-persist'], undefined);
+
+      // HUD model panel highlights effective High on 4 Carbon (when saved level is XHigh), never "不限"
+      const prevDoc = global.document;
+      const prevWin = global.window;
+      global.document = doc;
+      global.window = win;
+      try {
+        const hud = createHud({});
+        const rootEl = hud.mount();
+        const engine3 = new GmahEngine({
+          doc,
+          win,
+          settings: { enabled: true, modelLockEnabled: true, preferredModel: '4 Carbon', preferredThinkingLevel: 'XHigh' }
+        });
+        hud.update(engine3.getState());
+        hud.setActivePanel('model');
+        const activeThinkChip = rootEl.querySelectorAll('.gmah-thinking-chip').find((c) => c.className.includes('active'));
+        assert.ok(activeThinkChip && activeThinkChip.textContent === 'High', 'HUD must highlight effective High on 4 Carbon when saved level is XHigh');
+        hud.unmount();
+      } finally {
+        global.document = prevDoc;
+        global.window = prevWin;
+      }
+    }
+
+    // 2. Global disable prunes conflicting per-chat `true` overrides across ALL feature toggles
+    {
+      const { doc, win } = createMockDocAndWin(`${GEMINI_ORIGIN}/app/global-prune-all`);
+      let savedOverrides = null;
+      const engine = new GmahEngine({
+        doc,
+        win,
+        settings: {
+          enabled: true,
+          autoAllow: true,
+          autoContinue: true,
+          backgroundMode: true,
+          silentAudioKeepalive: true,
+          modelLockEnabled: true
+        },
+        chatOverrides: {
+          'chat:global-prune-all': {
+            autoAllow: true,
+            backgroundMode: true,
+            silentAudioKeepalive: true,
+            modelLockEnabled: true,
+            updatedAt: 2000
+          }
+        },
+        onChatOverridesSave: (map) => { savedOverrides = map; }
+      });
+
+      engine.updateSettings({ silentAudioKeepalive: false }, true);
+      assert.strictEqual(engine.settings.silentAudioKeepalive, false, 'Disabling global silentAudioKeepalive must prune per-chat true override');
+      assert.strictEqual(engine.silentAudioState, 'off', 'Web Audio engine must immediately stop');
+      assert.strictEqual(savedOverrides['chat:global-prune-all'].silentAudioKeepalive, undefined);
+
+      engine.updateSettings({ autoAllow: false, backgroundMode: false, modelLockEnabled: false }, true);
+      assert.strictEqual(engine.settings.autoAllow, false);
+      assert.strictEqual(engine.settings.backgroundMode, false);
+      assert.strictEqual(engine.settings.modelLockEnabled, false);
+      assert.strictEqual(engine.chatOverrides['chat:global-prune-all'], undefined, 'Empty override entry must be deleted after pruning');
+    }
+
+    // 3. Popup disabling `enabled` or `silentAudioKeepalive` prunes chatOverrides BEFORE saving & pushing GMAH_APPLY_SETTINGS
+    {
+      const { doc } = createMockDocAndWin();
+      const ids = [
+        'enabled', 'autoAllow', 'preferAlwaysAllow', 'fallbackSingleAllow',
+        'autoContinue', 'autoTypeContinueWhenNoChip', 'autoClickFollowUpCards',
+        'autoErrorRecoverEnabled', 'autoBranchOnRepeatedError',
+        'backgroundMode', 'preventTabDiscard', 'silentAudioKeepalive', 'showHud',
+        'stopOnCompletionCues', 'stopOnStagnantOutput', 'stopOnQuotaOrError', 'stopOnHighRiskActions',
+        'humanPacingEnabled', 'stallAlertEnabled', 'stallAutoRecoverEnabled',
+        'modelLockEnabled', 'stopOnModelUnavailable', 'language', 'toast'
+      ];
+      for (const id of ids) {
+        const node = doc.createElement(id === 'language' ? 'select' : id === 'toast' ? 'div' : 'input', { id });
+        doc.body.appendChild(node);
+      }
+
+      const events = [];
+      const ovKey = D.CHAT_OVERRIDES_KEY || 'gmah_chat_overrides_v1';
+      const storageData = {
+        [D.STORAGE_KEY]: D.mergeSettings({
+          onboardingCompleted: true,
+          enabled: true,
+          backgroundMode: true,
+          silentAudioKeepalive: true
+        }),
+        [ovKey]: {
+          'chat:race1': { enabled: true, silentAudioKeepalive: true, updatedAt: 5000 }
+        }
+      };
+
+      const deferred = [];
+      const mockChrome = {
+        runtime: { lastError: null, sendMessage: (_m, cb) => { if (cb) cb({ ok: true }); } },
+        storage: {
+          local: {
+            get: (keys, cb) => {
+              const out = {};
+              const arr = Array.isArray(keys) ? keys : [keys];
+              for (const k of arr) out[k] = storageData[k];
+              if (arr.length === 1 && arr[0] === ovKey) {
+                events.push('get_overrides');
+                deferred.push(() => cb(out));
+              } else {
+                cb(out);
+              }
+            },
+            set: (obj, cb) => {
+              if (Object.prototype.hasOwnProperty.call(obj, ovKey)) {
+                events.push('set_overrides');
+                storageData[ovKey] = obj[ovKey];
+                deferred.push(() => { if (cb) cb(); });
+              } else {
+                if (Object.prototype.hasOwnProperty.call(obj, D.STORAGE_KEY)) {
+                  events.push('set_settings');
+                  storageData[D.STORAGE_KEY] = obj[D.STORAGE_KEY];
+                }
+                if (cb) cb();
+              }
+            }
+          }
+        },
+        tabs: {
+          query: (_q, cb) => cb([{ id: 10, active: true, windowId: 1 }]),
+          sendMessage: (_id, msg, cb) => {
+            if (msg && msg.type === 'GMAH_APPLY_SETTINGS') {
+              events.push('push_settings');
+            }
+            if (cb) cb({ ok: true, state: null });
+          }
+        }
+      };
+
+      const popup = createPopupController(doc, mockChrome);
+      popup.init();
+
+      // Uncheck global silentAudioKeepalive -> must NOT save settings before overrides finish pruning!
+      const audioChk = doc.getElementById('silentAudioKeepalive');
+      audioChk.checked = false;
+      audioChk.dispatchEvent({ type: 'change', target: audioChk });
+      assert.deepStrictEqual(events, ['get_overrides'], 'Must wait for override prune get() before saving settings');
+
+      // Flush deferred get -> triggers set_overrides
+      deferred.shift()();
+      assert.deepStrictEqual(events, ['get_overrides', 'set_overrides'], 'Must write pruned overrides before saving settings');
+      assert.strictEqual(storageData[ovKey]['chat:race1'].silentAudioKeepalive, undefined);
+      assert.strictEqual(storageData[ovKey]['chat:race1'].enabled, true, 'Unrelated enabled override stays intact');
+
+      // Flush deferred set_overrides -> now saves settings and pushes GMAH_APPLY_SETTINGS
+      deferred.shift()();
+      assert.deepStrictEqual(
+        events,
+        ['get_overrides', 'set_overrides', 'set_settings', 'push_settings'],
+        'Settings save and tab push must happen strictly AFTER overrides are pruned'
+      );
+      assert.strictEqual(storageData[D.STORAGE_KEY].silentAudioKeepalive, false);
+
+      // Now uncheck global enabled -> prunes remaining enabled:true override before saving
+      events.length = 0;
+      const enabledChk = doc.getElementById('enabled');
+      enabledChk.checked = false;
+      enabledChk.dispatchEvent({ type: 'change', target: enabledChk });
+      assert.deepStrictEqual(events, ['get_overrides']);
+      deferred.shift()();
+      assert.deepStrictEqual(events, ['get_overrides', 'set_overrides']);
+      assert.deepStrictEqual(storageData[ovKey], {}, 'Pruned empty chat entry must be removed');
+      deferred.shift()();
+      assert.deepStrictEqual(events, ['get_overrides', 'set_overrides', 'set_settings', 'push_settings']);
+      assert.strictEqual(storageData[D.STORAGE_KEY].enabled, false);
     }
   });
 }

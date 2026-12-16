@@ -187,6 +187,13 @@
       labelKey: 'kwGroupQuota',
       descKey: 'kwGroupQuotaDesc',
       placeholderKey: 'phCustomQuota'
+    },
+    {
+      id: 'highRiskActionKeywords',
+      customKey: 'customHighRiskActionKeywords',
+      labelKey: 'kwGroupHighRisk',
+      descKey: 'kwGroupHighRiskDesc',
+      placeholderKey: 'phCustomHighRisk'
     }
   ];
 
@@ -218,6 +225,10 @@
     stopOnCompletionCues: true,
     stopOnStagnantOutput: true,
     stopOnQuotaOrError: true,
+
+    // Safety gates: isolate <FollowUp> recommendation cards & pause on high-risk actions
+    autoClickFollowUpCards: false,
+    stopOnHighRiskActions: true,
 
     // Connection / stall timeout desktop notification defaults
     stallAlertEnabled: true,
@@ -717,16 +728,74 @@
       'ネットワークエラー',
       'サーバーエラー',
       'タイムアウトしました'
-    ]
+    ],
+
+    // High-risk action keywords: pause auto-continue / FollowUp when proposed action touches git/delete/publish/repo creation
+    highRiskActionKeywords: [
+      'git commit',
+      'git push',
+      'git reset',
+      'git rebase',
+      'git clean',
+      'force push',
+      '--force',
+      'npm publish',
+      'gh release',
+      'gh repo create',
+      'rm -rf',
+      'drop table',
+      'truncate table',
+      'push',
+      'publish',
+      'deploy',
+      'delete',
+      'destroy',
+      'create repo',
+      'create repository',
+      'new repo',
+      'new repository',
+      'push to remote',
+      'push to github',
+      '新建仓库',
+      '创建仓库',
+      '新建 github',
+      '创建 github',
+      '推送到远程',
+      '推送远程',
+      '推送到 github',
+      '提交代码',
+      '提交更改',
+      '提交到 git',
+      '新建',
+      '删除',
+      '刪除',
+      '清空',
+      '销毁',
+      '銷毀',
+      '发布',
+      '發佈',
+      '正式打包',
+      '打包发布',
+      '打包發佈',
+      '打包推送',
+      '部署',
+      '上线',
+      '上線',
+      '削除',
+      'デプロイ',
+      'リリース',
+      '公開'
+    ],
+    customHighRiskActionKeywords: []
   };
 
   const UI_I18N = {
     'zh-CN': {
       langLabel: '简体',
       hudTitle: 'MCP 助手',
-      betaBadge: '4.2.0',
-      betaBadgeTitle: '正式发布版 (4.2.0)',
-      hudTitleTip: '按住左键拖拽 · 点击标题折叠展开 · 4.2.0',
+      betaBadge: '4.3.0',
+      betaBadgeTitle: '正式发布版 (4.3.0)',
+      hudTitleTip: '按住左键拖拽 · 点击标题折叠展开 · 4.3.0',
       minBtnTitle: '最小化 / 展开',
       themeToggleToLight: '切换浅色模式',
       themeToggleToDark: '切换深色模式',
@@ -779,6 +848,12 @@
       hudStatusClickedContinue: '已点击继续 ({task}/{max})',
       hudStatusRetryClick: '后台重试点击「{label}」({attempt}/{max})',
       hudStatusSkippedCompletion: '检测到完工信号「{cue}」，已跳过继续',
+      hudStatusSkippedHighRisk: '⚠️ 检测到高风险操作「{kw}」，已暂停自动续跑等待确认',
+      hudStatusSkippedFollowUp: '🛡️ 检测到推荐建议卡片，已交回人工确认',
+      hudStatusMcpApprovalWait: '⏳ 等待 MCP 权限授权处理完毕，已暂停续跑',
+      hudStatusEmptyTurnGuard: '🛡️ 检测到空回合中断，已拦截重复发送',
+      hudToastHighRiskTitle: '⚠️ 高风险动作已暂停，等待人工确认',
+      hudToastHighRiskDetail: '检测到「{kw}」，已跳过自动点击/续跑',
       hudStatusStallMinutes: '⚠️ 连接/等待已超过 {mins} 分钟无进展',
       hudStatusStallStopping: '🔄 连接超时 {mins} 分钟，正在终止对话...',
       hudStatusStallTyping: '✍️ 正在拟人输入「{prompt}」...',
@@ -799,7 +874,7 @@
       inspectAddedAllow: '已加允许 ✓',
       inspectAddCont: '+继续词',
       inspectAddedCont: '已加继续 ✓',
-      logReady: '🚀 Gemini MCP Auto Helper 4.2.0 已就绪',
+      logReady: '🚀 Gemini MCP Auto Helper 4.3.0 已就绪',
       logClickedAllow: '✅ 自动点击[{tag}]：「{label}」',
       logRetriedAllow: '🔁 后台重试点击允许：「{label}」 ({attempt}/{max})',
       logClickedContinue: '▶️ 自动点击继续：「{label}」 ({task}/{max})',
@@ -831,7 +906,7 @@
       tagSingleAllow: '允许',
       popupTitle: 'Gemini MCP 助手',
       popupSubtitle: '后台自动允许 · 无推荐自动续接 · 预设模型锁定',
-      popupBetaNotice: '✅ 正式发布版 (4.2.0)',
+      popupBetaNotice: '✅ 正式发布版 (4.3.0)',
       popupMasterTitle: '总开关',
       popupThemeLight: '☀️ 浅色模式',
       popupThemeDark: '🌙 深色模式',
@@ -863,6 +938,8 @@
       lblStopCompletion: '检测到「全部完成」等完工信号时跳过继续',
       lblStopStagnant: '输出无新进展 / 重复时自动熔断',
       lblStopQuota: '检测到限流 / 额度 / 报错提示时立刻熔断',
+      lblAutoClickFollowUpCards: '自动点击底部推荐建议卡片（关闭可防止自动链式跑完后续步骤）',
+      lblStopOnHighRiskActions: '高风险操作停机闸门（遇 git commit / push / 删除 / 发布 / 建库暂停确认）',
       lblHumanPacing: '拟人防降速节流（随机延迟 + 逐字输入，降低限流风险）',
       secNotif: '桌面通知提醒 (连接超时 / 卡死)',
       btnNotifOn: '桌面通知：开启',
@@ -1014,9 +1091,12 @@
       kwGroupTruncationDesc: '出现工具上限或截断提示时，优先触发自动续接',
       kwGroupQuota: '限流熔断',
       kwGroupQuotaDesc: '检测到限流或额度耗尽提示时，立即安全停止',
+      kwGroupHighRisk: '高风险停机',
+      kwGroupHighRiskDesc: '推荐动作包含以下高风险词时，暂停自动续跑等待人工确认',
       phCustomCompletion: '例如：全部任务已结束、无需继续',
       phCustomTruncation: '例如：输出被截断、请回复继续',
       phCustomQuota: '例如：额度已用完、今日上限',
+      phCustomHighRisk: '例如：git commit、push、删除、发布',
       kwSearchPlaceholder: '搜索/筛选当前分组关键词...',
       kwAddPlaceholder: '输入新关键词（回车添加）',
       kwAddBtn: '+ 添加',
@@ -1170,9 +1250,9 @@
     'zh-TW': {
       langLabel: '繁體',
       hudTitle: 'MCP 助手',
-      betaBadge: '4.2.0',
-      betaBadgeTitle: '正式發布版 (4.2.0)',
-      hudTitleTip: '按住左鍵拖曳 · 點擊標題折疊展開 · 4.2.0',
+      betaBadge: '4.3.0',
+      betaBadgeTitle: '正式發布版 (4.3.0)',
+      hudTitleTip: '按住左鍵拖曳 · 點擊標題折疊展開 · 4.3.0',
       minBtnTitle: '最小化 / 展開',
       themeToggleToLight: '切換淺色模式',
       themeToggleToDark: '切換深色模式',
@@ -1225,6 +1305,12 @@
       hudStatusClickedContinue: '已點擊繼續 ({task}/{max})',
       hudStatusRetryClick: '背景重試點擊「{label}」({attempt}/{max})',
       hudStatusSkippedCompletion: '偵測到完工訊號「{cue}」，已跳過繼續',
+      hudStatusSkippedHighRisk: '⚠️ 偵測到高風險操作「{kw}」，已暫停自動續跑等待確認',
+      hudStatusSkippedFollowUp: '🛡️ 偵測到推薦建議卡片，已交回人工確認',
+      hudStatusMcpApprovalWait: '⏳ 等待 MCP 權限授權處理完畢，已暫停續跑',
+      hudStatusEmptyTurnGuard: '🛡️ 偵測到空回合中斷，已攔截重複發送',
+      hudToastHighRiskTitle: '⚠️ 高風險動作已暫停，等待人工確認',
+      hudToastHighRiskDetail: '偵測到「{kw}」，已略過自動點擊/續跑',
       hudStatusStallMinutes: '⚠️ 連線/等待已超過 {mins} 分鐘無進展',
       hudStatusStallStopping: '🔄 連線逾時 {mins} 分鐘，正在終止對話...',
       hudStatusStallTyping: '✍️ 正在擬人輸入「{prompt}」...',
@@ -1245,7 +1331,7 @@
       inspectAddedAllow: '已加允許 ✓',
       inspectAddCont: '+繼續詞',
       inspectAddedCont: '已加繼續 ✓',
-      logReady: '🚀 Gemini MCP Auto Helper 4.2.0 已就緒',
+      logReady: '🚀 Gemini MCP Auto Helper 4.3.0 已就緒',
       logClickedAllow: '✅ 自動點擊[{tag}]：「{label}」',
       logRetriedAllow: '🔁 背景重試點擊允許：「{label}」 ({attempt}/{max})',
       logClickedContinue: '▶️ 自動點擊繼續：「{label}」 ({task}/{max})',
@@ -1277,7 +1363,7 @@
       tagSingleAllow: '允許',
       popupTitle: 'Gemini MCP 助手',
       popupSubtitle: '背景自動允許 · 無推薦自動續接 · 預設模型鎖定',
-      popupBetaNotice: '✅ 正式發布版 (4.2.0)',
+      popupBetaNotice: '✅ 正式發布版 (4.3.0)',
       popupMasterTitle: '總開關',
       popupThemeLight: '☀️ 淺色模式',
       popupThemeDark: '🌙 深色模式',
@@ -1309,6 +1395,8 @@
       lblStopCompletion: '偵測到「全部完成」等完工訊號時跳過繼續',
       lblStopStagnant: '輸出無新進展 / 重複時自動熔斷',
       lblStopQuota: '偵測到限流 / 額度 / 報錯提示時立刻熔斷',
+      lblAutoClickFollowUpCards: '自動點擊底部推薦建議卡片（關閉可防止自動鏈式跑完後續步驟）',
+      lblStopOnHighRiskActions: '高風險操作停機閘門（遇 git commit / push / 刪除 / 發佈 / 建庫暫停確認）',
       lblHumanPacing: '擬人防降速節流（隨機延遲 + 逐字輸入，降低限流風險）',
       secNotif: '桌面通知提醒 (連線逾時 / 卡死)',
       btnNotifOn: '桌面通知：開啟',
@@ -1460,9 +1548,12 @@
       kwGroupTruncationDesc: '出現工具上限或截斷提示時，優先觸發自動續接',
       kwGroupQuota: '限流熔斷',
       kwGroupQuotaDesc: '偵測到限流或額度耗盡提示時，立即安全停止',
+      kwGroupHighRisk: '高風險停機',
+      kwGroupHighRiskDesc: '推薦動作包含以下高風險詞時，暫停自動續跑等待人工確認',
       phCustomCompletion: '例如：全部任務已結束、無需繼續',
       phCustomTruncation: '例如：輸出被截斷、請回覆繼續',
       phCustomQuota: '例如：額度已用完、今日上限',
+      phCustomHighRisk: '例如：git commit、push、刪除、發佈',
       kwSearchPlaceholder: '搜尋/篩選目前分組關鍵詞...',
       kwAddPlaceholder: '輸入新關鍵詞（Enter 新增）',
       kwAddBtn: '+ 新增',
@@ -1616,9 +1707,9 @@
     en: {
       langLabel: 'EN',
       hudTitle: 'MCP Helper',
-      betaBadge: '4.2.0',
-      betaBadgeTitle: 'Stable Release (4.2.0)',
-      hudTitleTip: 'Hold & drag to move · Click title to collapse · 4.2.0',
+      betaBadge: '4.3.0',
+      betaBadgeTitle: 'Stable Release (4.3.0)',
+      hudTitleTip: 'Hold & drag to move · Click title to collapse · 4.3.0',
       minBtnTitle: 'Minimize / Expand',
       themeToggleToLight: 'Switch to Light Mode',
       themeToggleToDark: 'Switch to Dark Mode',
@@ -1671,6 +1762,12 @@
       hudStatusClickedContinue: 'Clicked Continue ({task}/{max})',
       hudStatusRetryClick: 'Retrying "{label}" ({attempt}/{max})',
       hudStatusSkippedCompletion: 'Completion cue "{cue}" detected, skipped',
+      hudStatusSkippedHighRisk: '⚠️ High-risk action "{kw}" detected — paused for manual review',
+      hudStatusSkippedFollowUp: '🛡️ Follow-up suggestion card paused for manual confirmation',
+      hudStatusMcpApprovalWait: '⏳ Waiting for MCP permission approval — auto-continue paused',
+      hudStatusEmptyTurnGuard: '🛡️ Empty interrupted turn detected — duplicate resend blocked',
+      hudToastHighRiskTitle: '⚠️ High-risk action paused for confirmation',
+      hudToastHighRiskDetail: 'Detected "{kw}" — skipped automatic execution',
       hudStatusStallMinutes: '⚠️ Stalled for {mins}+ min with no progress',
       hudStatusStallStopping: '🔄 Stalled {mins}m, stopping turn...',
       hudStatusStallTyping: '✍️ Naturally typing "{prompt}"...',
@@ -1691,7 +1788,7 @@
       inspectAddedAllow: 'Added ✓',
       inspectAddCont: '+Continue',
       inspectAddedCont: 'Added ✓',
-      logReady: '🚀 Gemini MCP Auto Helper 4.2.0 ready',
+      logReady: '🚀 Gemini MCP Auto Helper 4.3.0 ready',
       logClickedAllow: '✅ Auto-clicked [{tag}]: "{label}"',
       logRetriedAllow: '🔁 Background retry Allow: "{label}" ({attempt}/{max})',
       logClickedContinue: '▶️ Auto-clicked Continue: "{label}" ({task}/{max})',
@@ -1723,7 +1820,7 @@
       tagSingleAllow: 'Allow',
       popupTitle: 'Gemini MCP Helper',
       popupSubtitle: 'True BG Run · Missing-Chip Auto-Send · Preset Model Lock',
-      popupBetaNotice: '✅ Stable Release (4.2.0)',
+      popupBetaNotice: '✅ Stable Release (4.3.0)',
       popupMasterTitle: 'Master Switch',
       popupThemeLight: '☀️ Light',
       popupThemeDark: '🌙 Dark',
@@ -1755,6 +1852,8 @@
       lblStopCompletion: 'Skip continue when completion cue detected',
       lblStopStagnant: 'Trip breaker on stagnant / repeated output',
       lblStopQuota: 'Trip breaker immediately on rate/quota errors',
+      lblAutoClickFollowUpCards: 'Auto-click follow-up suggestion cards (off prevents runaway chains)',
+      lblStopOnHighRiskActions: 'High-risk action gate (pause on git commit/push/delete/publish/new repo)',
       lblHumanPacing: 'Human-like pacing (random delays + natural typing to avoid throttling)',
       secNotif: 'Desktop Stall Notifications',
       btnNotifOn: 'Alerts: ON',
@@ -1906,9 +2005,12 @@
       kwGroupTruncationDesc: 'Forces auto-continue on truncation or tool-call limit prompts',
       kwGroupQuota: 'Quota / Stop',
       kwGroupQuotaDesc: 'Trips safety circuit breaker on hard rate-limit or quota errors',
+      kwGroupHighRisk: 'High-Risk Gate',
+      kwGroupHighRiskDesc: 'Pauses auto-continue for manual confirmation when an action includes these risky terms',
       phCustomCompletion: 'e.g. All done, Nothing left',
       phCustomTruncation: 'e.g. Output cut off, Reply continue',
       phCustomQuota: 'e.g. Quota exhausted, Limit exceeded',
+      phCustomHighRisk: 'e.g. git commit, git push, delete, publish',
       kwSearchPlaceholder: 'Filter keywords in this group...',
       kwAddPlaceholder: 'Add keyword (Enter)',
       kwAddBtn: '+ Add',
@@ -2062,9 +2164,9 @@
     ja: {
       langLabel: '日本語',
       hudTitle: 'MCP ヘルパー',
-      betaBadge: '4.2.0',
-      betaBadgeTitle: '正式リリース版 (4.2.0)',
-      hudTitleTip: '左押下ドラッグで移動 · クリックで開閉 · 4.2.0',
+      betaBadge: '4.3.0',
+      betaBadgeTitle: '正式リリース版 (4.3.0)',
+      hudTitleTip: '左押下ドラッグで移動 · クリックで開閉 · 4.3.0',
       minBtnTitle: '最小化 / 展開',
       themeToggleToLight: 'ライトモードへ切替',
       themeToggleToDark: 'ダークモードへ切替',
@@ -2117,6 +2219,12 @@
       hudStatusClickedContinue: '続行クリック ({task}/{max})',
       hudStatusRetryClick: '再試行クリック「{label}」({attempt}/{max})',
       hudStatusSkippedCompletion: '完了フレーズ「{cue}」を検出、スキップ',
+      hudStatusSkippedHighRisk: '⚠️ 高リスク操作「{kw}」を検出しました — 手動確認のため一時停止',
+      hudStatusSkippedFollowUp: '🛡️ おすすめ提案カードを検出したため手動確認のため停止',
+      hudStatusMcpApprovalWait: '⏳ MCP 権限承認の処理完了を待機中 — 自動続行を一時停止',
+      hudStatusEmptyTurnGuard: '🛡️ 空ターンの中断を検出 — 重複送信をブロックしました',
+      hudToastHighRiskTitle: '⚠️ 高リスク操作を一時停止しました',
+      hudToastHighRiskDetail: '「{kw}」を検出したため自動実行をスキップしました',
       hudStatusStallMinutes: '⚠️ {mins}分以上進展なし（応答停滞）',
       hudStatusStallStopping: '🔄 {mins}分停滞を検出、応答を停止中...',
       hudStatusStallTyping: '✍️ 「{prompt}」を自然入力中...',
@@ -2137,7 +2245,7 @@
       inspectAddedAllow: '追加済 ✓',
       inspectAddCont: '+続行語',
       inspectAddedCont: '追加済 ✓',
-      logReady: '🚀 Gemini MCP Auto Helper 4.2.0 準備完了',
+      logReady: '🚀 Gemini MCP Auto Helper 4.3.0 準備完了',
       logClickedAllow: '✅ 自動クリック[{tag}]: 「{label}」',
       logRetriedAllow: '🔁 バックグラウンド再試行(許可): 「{label}」 ({attempt}/{max})',
       logClickedContinue: '▶️ 自動続行クリック: 「{label}」 ({task}/{max})',
@@ -2169,7 +2277,7 @@
       tagSingleAllow: '許可',
       popupTitle: 'Gemini MCP ヘルパー',
       popupSubtitle: 'バックグラウンド対応 · 候補欠落時の自動送信 · プリセット固定',
-      popupBetaNotice: '✅ 正式リリース版 (4.2.0)',
+      popupBetaNotice: '✅ 正式リリース版 (4.3.0)',
       popupMasterTitle: 'マスタースイッチ',
       popupThemeLight: '☀️ ライト',
       popupThemeDark: '🌙 ダーク',
@@ -2201,6 +2309,8 @@
       lblStopCompletion: '完了フレーズ検出時は続行をスキップ',
       lblStopStagnant: '出力停滞・重複時に自動遮断',
       lblStopQuota: '制限・エラー表示時に即時遮断',
+      lblAutoClickFollowUpCards: '下部のおすすめ提案カードを自動クリック（オフで連続暴走を防止）',
+      lblStopOnHighRiskActions: '高リスク操作の停止ゲート（git commit / push / 削除 / 公開等で一時停止）',
       lblHumanPacing: '人間らしい操作ペース（ランダム遅延＋逐次入力で制限リスク低減）',
       secNotif: 'デスクトップ停滞アラート通知',
       btnNotifOn: '通知：オン',
@@ -2352,9 +2462,12 @@
       kwGroupTruncationDesc: 'ツール上限や出力途切れ検出時に優先して自動続行',
       kwGroupQuota: '制限遮断',
       kwGroupQuotaDesc: '利用制限・クォータ超過検出時に即時安全停止',
+      kwGroupHighRisk: '高リスク停止',
+      kwGroupHighRiskDesc: '提案アクションに以下の高リスク語句が含まれる場合、自動続行を一時停止して手動確認を待ちます',
       phCustomCompletion: '例：すべて終了、作業完了',
       phCustomTruncation: '例：出力が途切れました、続けてと返信',
       phCustomQuota: '例：上限に達しました、クォータ超過',
+      phCustomHighRisk: '例：git commit、push、削除、公開',
       kwSearchPlaceholder: 'このグループのキーワードを検索...',
       kwAddPlaceholder: '新しいキーワードを入力（Enter）',
       kwAddBtn: '+ 追加',
@@ -2833,6 +2946,12 @@
     return ['Low', 'Medium', 'High'];
   }
 
+  function sanitizeThinkingLevel(level) {
+    const raw = sanitizeModelName(level, '');
+    if (!raw) return '';
+    return canonicalizeThinkingLevel(raw) || '';
+  }
+
   function normalizeThinkingLevelForModel(modelName, level) {
     const raw = sanitizeModelName(level, '');
     if (!raw) return '';
@@ -3074,7 +3193,9 @@
       typeof src.preferredThinkingLevel === 'string'
         ? sanitizeModelName(src.preferredThinkingLevel, '')
         : DEFAULT_SETTINGS.preferredThinkingLevel;
-    const preferredThinkingLevel = normalizeThinkingLevelForModel(preferredModel, rawThinkingLevel);
+    // Preserve the user's preferred thinking level across model switches (e.g. temporarily selecting Auto/Fast
+    // or 4 Carbon must NOT permanently erase saved High/XHigh; runtime & UI adapt via normalizeThinkingLevelForModel).
+    const preferredThinkingLevel = sanitizeThinkingLevel(rawThinkingLevel);
     return {
       settingsVersion:
         typeof src.settingsVersion === 'number' && Number.isFinite(src.settingsVersion)
@@ -3156,6 +3277,14 @@
         typeof src.stopOnQuotaOrError === 'boolean'
           ? src.stopOnQuotaOrError
           : DEFAULT_SETTINGS.stopOnQuotaOrError,
+      autoClickFollowUpCards:
+        typeof src.autoClickFollowUpCards === 'boolean'
+          ? src.autoClickFollowUpCards
+          : DEFAULT_SETTINGS.autoClickFollowUpCards,
+      stopOnHighRiskActions:
+        typeof src.stopOnHighRiskActions === 'boolean'
+          ? src.stopOnHighRiskActions
+          : DEFAULT_SETTINGS.stopOnHighRiskActions,
 
       stallAlertEnabled:
         typeof src.stallAlertEnabled === 'boolean'
@@ -3326,6 +3455,17 @@
         disabledDefaultKeywords,
         deletedDefaultKeywords,
         'transientErrorKeywords'
+      ),
+      highRiskActionKeywords: mergeKeywordArrays(
+        DEFAULT_SETTINGS.highRiskActionKeywords,
+        src.highRiskActionKeywords,
+        disabledDefaultKeywords,
+        deletedDefaultKeywords,
+        'highRiskActionKeywords'
+      ),
+      customHighRiskActionKeywords: sanitizeKeywordArray(
+        src.customHighRiskActionKeywords,
+        DEFAULT_SETTINGS.customHighRiskActionKeywords
       )
     };
   }
@@ -3707,15 +3847,7 @@
       }
     }
     if (typeof chatOverride.preferredThinkingLevel === 'string') {
-      effective.preferredThinkingLevel = normalizeThinkingLevelForModel(
-        effective.preferredModel,
-        chatOverride.preferredThinkingLevel
-      );
-    } else if (typeof chatOverride.preferredModel === 'string') {
-      effective.preferredThinkingLevel = normalizeThinkingLevelForModel(
-        effective.preferredModel,
-        effective.preferredThinkingLevel
-      );
+      effective.preferredThinkingLevel = sanitizeThinkingLevel(chatOverride.preferredThinkingLevel);
     }
     return effective;
   }
@@ -3778,6 +3910,7 @@
     canonicalizeModelName,
     isRecognizedModelName,
     getSupportedThinkingLevels,
+    sanitizeThinkingLevel,
     normalizeThinkingLevelForModel,
     scoreModelMatch,
     isModelNameMatch,
