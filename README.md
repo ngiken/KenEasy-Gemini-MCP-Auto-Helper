@@ -7,7 +7,14 @@
   </p>
 
   <p>
+    <a href="https://chromewebstore.google.com/detail/keneasy-gemini-mcp-auto-h/dbhnboponfjmdpmkdnbbkdnibghhgmga?hl=zh_CN">
+      <img src="assets/cta-chrome-store-en.svg" alt="Install on Chrome Web Store" height="58">
+    </a>
+  </p>
+
+  <p>
     <b>English</b> · <a href="README.zh-CN.md">简体中文</a>
+    · <a href="https://chromewebstore.google.com/detail/keneasy-gemini-mcp-auto-h/dbhnboponfjmdpmkdnbbkdnibghhgmga?hl=zh_CN">Chrome Web Store</a>
     · <a href="CHANGELOG.md">Changelog</a>
     · <a href="PRIVACY.md">Privacy</a>
     · <a href="https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/issues">Issues</a>
@@ -15,7 +22,6 @@
 
   <p>
     <img alt="Version" src="https://img.shields.io/badge/version-v4.2.0-16a34a?logo=googlechrome&logoColor=white">
-    <img alt="Chrome Web Store" src="https://img.shields.io/badge/Chrome_Web_Store-Pending_Review-4285F4?logo=googlechrome&logoColor=white">
     <img alt="Manifest" src="https://img.shields.io/badge/manifest-v3-00aeec">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-27c499">
   </p>
@@ -40,15 +46,17 @@ Running multi-step coding or MCP workflows in Google Gemini usually means babysi
 
 ## Quick Install (1 Minute)
 
-### Manual Install (Recommended — Latest v4.2.0)
+### Option 1: Chrome Web Store (Recommended — 1-Click Install)
+
+👉 **[Install directly from Chrome Web Store](https://chromewebstore.google.com/detail/keneasy-gemini-mcp-auto-h/dbhnboponfjmdpmkdnbbkdnibghhgmga?hl=zh_CN)** — One click to install, automatic updates, no manual setup required.
+
+### Option 2: Manual Install (Developer Mode · v4.2.0)
 
 1. **Download & unzip** the latest release:
-   - **[Download v4.2.0 Manual Install Bundle (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v4.2.0/KenEasy-Gemini-MCP-Auto-Helper-v4.2.0-manual-install.zip)** *(recommended)*
+   - **[Download v4.2.0 Manual Install Bundle (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v4.2.0/KenEasy-Gemini-MCP-Auto-Helper-v4.2.0-manual-install.zip)**
    - [Download Clean Extension Zip (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v4.2.0/KenEasy-Gemini-MCP-Auto-Helper-v4.2.0-store.zip)
 2. Open **`chrome://extensions/`** (or **`edge://extensions/`**), enable **Developer mode** (top-right), and click **Load unpacked**.
 3. Select the extracted folder containing `manifest.json`, then open or refresh **Google Gemini**.
-
-> **Chrome Web Store:** Available now! Click **[Install from Chrome Web Store](https://chromewebstore.google.com/detail/keneasy-gemini-mcp-auto-h/dbhnboponfjmdpmkdnbbkdnibghhgmga?hl=zh_CN)** for one-click installation and automatic updates.
 
 ---
 

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="60" viewBox="0 0 360 60" role="img" aria-label="Install on Chrome Web Store">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#1a73e8"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="358" height="58" rx="14" fill="url(#bg)" stroke="#1d4ed8" stroke-width="1"/>
+  <rect x="2" y="2" width="356" height="28" rx="13" fill="url(#shine)"/>
+
+  <!-- Clean white badge circle with Chrome-inspired 4-color icon -->
+  <circle cx="34" cy="30" r="17" fill="#ffffff"/>
+  <g transform="translate(22, 18)">
+    <path d="M12 1a11 11 0 0 1 9.53 5.5H12a5.5 5.5 0 0 0-4.76 2.75L4.04 3.7A10.97 10.97 0 0 1 12 1Z" fill="#EA4335"/>
+    <path d="M21.53 6.5A11 11 0 0 1 12 23a10.9 10.9 0 0 1-1.92-.17l4.68-8.1A5.5 5.5 0 0 0 12 6.5h9.53Z" fill="#FBBC05"/>
+    <path d="M10.08 22.83A11 11 0 0 1 4.04 3.7l3.2 5.55a5.5 5.5 0 0 0 7.52 5.48l-4.68 8.1Z" fill="#34A853"/>
+    <circle cx="12" cy="12" r="4.4" fill="#ffffff"/>
+    <circle cx="12" cy="12" r="3.4" fill="#4285F4"/>
+  </g>
+
+  <!-- Primary & secondary labels -->
+  <text x="64" y="28" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="700" letter-spacing="-0.2">Install on Chrome Web Store</text>
+  <text x="64" y="45" fill="#dbeafe" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500">Free · 1-Click Install · Auto Updates</text>
+
+  <!-- Arrow icon -->
+  <path d="M326 24 L334 30 L326 36 M318 30 L333 30" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -7,7 +7,14 @@
   </p>
 
   <p>
+    <a href="https://chromewebstore.google.com/detail/keneasy-gemini-mcp-auto-h/dbhnboponfjmdpmkdnbbkdnibghhgmga?hl=zh_CN">
+      <img src="assets/cta-chrome-store-zh.svg" alt="Chrome 商店 · 一键免费安装" height="58">
+    </a>
+  </p>
+
+  <p>
     <b>简体中文</b> · <a href="README.md">English</a>
+    · <a href="https://chromewebstore.google.com/detail/keneasy-gemini-mcp-auto-h/dbhnboponfjmdpmkdnbbkdnibghhgmga?hl=zh_CN">Chrome 应用商店</a>
     · <a href="CHANGELOG.md">更新日志</a>
     · <a href="PRIVACY.md">隐私说明</a>
     · <a href="https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/issues">问题反馈</a>
@@ -15,7 +22,6 @@
 
   <p>
     <img alt="Version" src="https://img.shields.io/badge/version-v4.2.0-16a34a?logo=googlechrome&logoColor=white">
-    <img alt="Chrome Web Store" src="https://img.shields.io/badge/Chrome_Web_Store-Pending_Review-4285F4?logo=googlechrome&logoColor=white">
     <img alt="Manifest" src="https://img.shields.io/badge/manifest-v3-00aeec">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-27c499">
   </p>
@@ -40,15 +46,17 @@
 
 ## 1 分钟快速安装
 
-### 手动安装（推荐 · 最新 v4.2.0）
+### 方式一：Chrome 官方应用商店一键安装（推荐 · 最方便）
+
+👉 **[前往 Chrome Web Store 一键安装](https://chromewebstore.google.com/detail/keneasy-gemini-mcp-auto-h/dbhnboponfjmdpmkdnbbkdnibghhgmga?hl=zh_CN)** — 点一下直接装好并自动接收更新，不用解压也不用开开发者模式。
+
+### 方式二：本地开发者模式手动安装（v4.2.0）
 
 1. **点击直接下载并解压**安装包：
-   - **[下载 v4.2.0 手动安装完整包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v4.2.0/KenEasy-Gemini-MCP-Auto-Helper-v4.2.0-manual-install.zip)** *（推荐）*
+   - **[下载 v4.2.0 手动安装完整包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v4.2.0/KenEasy-Gemini-MCP-Auto-Helper-v4.2.0-manual-install.zip)**
    - [下载纯净扩展包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v4.2.0/KenEasy-Gemini-MCP-Auto-Helper-v4.2.0-store.zip)
 2. 打开浏览器扩展页 **`chrome://extensions/`**（Edge 为 **`edge://extensions/`**），开启右上角 **开发者模式**，点击左上角 **加载已解压的扩展程序**。
 3. 选中解压后包含 `manifest.json` 的文件夹，然后打开或刷新 **Google Gemini** 即可开始使用。
-
-> **Chrome 官方应用商店：** 已上架！点击 **[前往 Chrome Web Store 一键安装](https://chromewebstore.google.com/detail/keneasy-gemini-mcp-auto-h/dbhnboponfjmdpmkdnbbkdnibghhgmga?hl=zh_CN)** 即可直接安装并自动接收更新，无需手动折腾开发者模式。
 
 ---
 
