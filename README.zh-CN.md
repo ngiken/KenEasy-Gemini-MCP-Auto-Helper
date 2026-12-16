@@ -48,7 +48,7 @@
 2. 打开浏览器扩展页 **`chrome://extensions/`**（Edge 为 **`edge://extensions/`**），开启右上角 **开发者模式**，点击左上角 **加载已解压的扩展程序**。
 3. 选中解压后包含 `manifest.json` 的文件夹，然后打开或刷新 **Google Gemini** 即可开始使用。
 
-> **Chrome 应用商店：** 已提交审核，过审后将在此补充商店一键安装入口。
+> **Chrome 官方应用商店：** 已上架！点击 **[前往 Chrome Web Store 一键安装](https://chromewebstore.google.com/detail/keneasy-gemini-mcp-auto-h/dbhnboponfjmdpmkdnbbkdnibghhgmga?hl=zh_CN)** 即可直接安装并自动接收更新，无需手动折腾开发者模式。
 
 ---
 

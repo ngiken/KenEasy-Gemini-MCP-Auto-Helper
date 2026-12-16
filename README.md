@@ -48,7 +48,7 @@ Running multi-step coding or MCP workflows in Google Gemini usually means babysi
 2. Open **`chrome://extensions/`** (or **`edge://extensions/`**), enable **Developer mode** (top-right), and click **Load unpacked**.
 3. Select the extracted folder containing `manifest.json`, then open or refresh **Google Gemini**.
 
-> **Chrome Web Store:** Submitted and pending review. One-click store install will be linked here once live.
+> **Chrome Web Store:** Available now! Click **[Install from Chrome Web Store](https://chromewebstore.google.com/detail/keneasy-gemini-mcp-auto-h/dbhnboponfjmdpmkdnbbkdnibghhgmga?hl=zh_CN)** for one-click installation and automatic updates.
 
 ---
 
