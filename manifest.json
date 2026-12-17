@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "KenEasy Gemini MCP Auto Helper",
-  "version": "5.0.0",
-  "description": "Google Gemini MCP 自动化助手 v5.0.0：全开关零泄漏严格隔离、双后台防冻结引擎（无感保活+CDP内核）、总结换新对话、模型锁定与安全熔断。",
+  "version": "5.0.1",
+  "description": "Google Gemini MCP 自动化助手 v5.0.1：极简清爽UI、可靠多行交接自动发送、防误点保护、双后台防冻结与全开关严格隔离。",
   "permissions": [
     "storage",
     "tabs",

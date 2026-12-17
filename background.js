@@ -129,7 +129,7 @@
         if (
           /\bstop(?:-button)?\b/i.test(nCls) ||
           /stop/i.test(nTestId) ||
-          /\bstop\b|停止|取消生成|终止|終止|中止/i.test(nAria)
+          /\bstop\b|\bcancel\s+(?:response|generating|generation)\b|停止|取消生成|取消回答|取消回覆|终止|終止|中止|生成をキャンセル/i.test(nAria)
         ) {
           return true;
         }
@@ -137,14 +137,16 @@
           if (typeof node.querySelector === 'function') {
             if (
               node.querySelector(
-                'mat-icon[fonticon="stop"], mat-icon[fonticon="stop_circle"], mat-icon[data-mat-icon-name="stop"], mat-icon[data-mat-icon-name="stop_circle"], .stop-icon'
+                'mat-icon[fonticon="stop"], mat-icon[fonticon="stop_circle"], mat-icon[fonticon="square"], mat-icon[data-mat-icon-name="stop"], mat-icon[data-mat-icon-name="stop_circle"], mat-icon[data-mat-icon-name="square"], .stop-icon'
               )
             ) {
               return true;
             }
-            const ic = node.querySelector('mat-icon, .material-symbols-outlined, .material-symbols-rounded, .google-symbols');
-            if (ic) {
-              const icTxt = String(ic.textContent || '').trim().toLowerCase();
+          }
+          if (typeof node.querySelectorAll === 'function') {
+            const icons = node.querySelectorAll('mat-icon, .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .google-symbols');
+            for (let i = 0; i < icons.length; i++) {
+              const icTxt = String(icons[i].textContent || '').trim().toLowerCase();
               if (icTxt === 'stop' || icTxt === 'stop_circle' || icTxt === 'square') return true;
             }
           }
@@ -153,25 +155,45 @@
       };
 
       const hasVisibleStopBtnOnPage = () => {
-        const stopBtns = document.querySelectorAll(
-          'button.stop-button, button.stop, .send-button.stop, button[aria-label*="Stop" i], button[aria-label*="停止"], button[aria-label*="取消生成"], [data-test-id*="stop"]'
-        );
-        for (let i = 0; i < stopBtns.length; i++) {
-          const sb = stopBtns[i];
-          if (!sb || sb.hidden === true || sb.disabled === true) continue;
-          if (sb.getAttribute && (sb.getAttribute('aria-hidden') === 'true' || sb.getAttribute('aria-disabled') === 'true')) {
-            continue;
-          }
-          if (typeof window.getComputedStyle === 'function') {
-            const sst = window.getComputedStyle(sb);
-            if (sst) {
-              if (sst.display === 'none' || sst.visibility === 'hidden' || sst.pointerEvents === 'none') continue;
-              const op = parseFloat(sst.opacity);
-              if (sst.opacity !== '' && Number.isFinite(op) && op === 0) continue;
-              if (sst.width === '0px' && sst.height === '0px') continue;
+        const stopSel =
+          'button.stop-button, button.stop, .send-button.stop, button[aria-label*="Stop" i], button[aria-label*="Cancel response" i], button[aria-label*="停止"], button[aria-label*="取消生成"], button[aria-label*="取消回答"], button[aria-label*="取消回覆"], [data-test-id*="stop"], mat-icon[fonticon="stop"], mat-icon[fonticon="stop_circle"], mat-icon[fonticon="square"], mat-icon[data-mat-icon-name="stop"], mat-icon[data-mat-icon-name="stop_circle"], mat-icon[data-mat-icon-name="square"], .stop-icon, .response-streaming';
+        const rootsToCheck = [document];
+        try {
+          const allHosts = document.body ? document.body.children : [];
+          const stack = [];
+          for (let i = 0; i < allHosts.length; i++) stack.push(allHosts[i]);
+          let guard = 0;
+          while (stack.length > 0 && rootsToCheck.length < 64 && guard++ < 12000) {
+            const cur = stack.pop();
+            if (!cur) continue;
+            if (cur.shadowRoot) rootsToCheck.push(cur.shadowRoot);
+            const ch = cur.children;
+            if (ch && ch.length > 0) {
+              for (let j = 0; j < ch.length; j++) stack.push(ch[j]);
             }
           }
-          return true;
+        } catch (_) {}
+        for (let r = 0; r < rootsToCheck.length; r++) {
+          const rootObj = rootsToCheck[r];
+          if (!rootObj || typeof rootObj.querySelectorAll !== 'function') continue;
+          const stopBtns = rootObj.querySelectorAll(stopSel);
+          for (let i = 0; i < stopBtns.length; i++) {
+            const sb = stopBtns[i];
+            if (!sb || sb.hidden === true || sb.disabled === true) continue;
+            if (sb.getAttribute && (sb.getAttribute('aria-hidden') === 'true' || sb.getAttribute('aria-disabled') === 'true')) {
+              continue;
+            }
+            if (typeof window.getComputedStyle === 'function') {
+              const sst = window.getComputedStyle(sb);
+              if (sst) {
+                if (sst.display === 'none' || sst.visibility === 'hidden' || sst.pointerEvents === 'none') continue;
+                const op = parseFloat(sst.opacity);
+                if (sst.opacity !== '' && Number.isFinite(op) && op === 0) continue;
+                if (sst.width === '0px' && sst.height === '0px') continue;
+              }
+            }
+            return true;
+          }
         }
         return false;
       };
@@ -179,6 +201,12 @@
       if (kind === 'send') {
         if (isStopBtnEl(el)) {
           return { clicked: false, reason: 'already_sending' };
+        }
+        if (!(gOpts && gOpts.allowRetry === true) && el.getAttribute) {
+          const prevSentAt = Number(el.getAttribute('data-gmah-sent-at') || 0);
+          if (Number.isFinite(prevSentAt) && prevSentAt > 0 && Date.now() - prevSentAt < 2500) {
+            return { clicked: false, reason: 'recently_sent' };
+          }
         }
         // Guard against double-sending if isolated-world click already submitted the prompt or started generation
         try {
@@ -207,10 +235,15 @@
               gOpts &&
               typeof gOpts.mustContain === 'string' &&
               gOpts.mustContain &&
-              !cleanComp.toUpperCase().includes(gOpts.mustContain.toUpperCase())
+              !cleanComp.replace(/\s+/g, ' ').toUpperCase().includes(gOpts.mustContain.replace(/\s+/g, ' ').toUpperCase())
             ) {
               return { clicked: false, reason: 'handoff_text_incomplete' };
             }
+          }
+        } catch (_) {}
+        try {
+          if (typeof el.setAttribute === 'function') {
+            el.setAttribute('data-gmah-sent-at', String(Date.now()));
           }
         } catch (_) {}
       } else if (kind === 'continue') {
@@ -442,7 +475,13 @@
         target.dispatchEvent(new window.MouseEvent('click', upOpts));
       }
 
-      if (Number(attempt) >= 3 && typeof window.KeyboardEvent === 'function') {
+      if (
+        Number(attempt) >= 3 &&
+        kind !== 'send' &&
+        kind !== 'stop' &&
+        kind !== 'stop_confirm' &&
+        typeof window.KeyboardEvent === 'function'
+      ) {
         const keyOpts = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, composed: true };
         for (const kt of ['keydown', 'keypress', 'keyup']) {
           try { target.dispatchEvent(new window.KeyboardEvent(kt, keyOpts)); } catch (_) {}
@@ -554,7 +593,7 @@
         if (
           /\bstop(?:-button)?\b/i.test(cls) ||
           /stop/i.test(testId) ||
-          /\bstop\b|停止|取消生成|终止|終止|中止/i.test(aria)
+          /\bstop\b|\bcancel\s+(?:response|generating|generation)\b|停止|取消生成|取消回答|取消回覆|终止|終止|中止|生成をキャンセル/i.test(aria)
         ) {
           return true;
         }
@@ -562,14 +601,16 @@
           if (typeof node.querySelector === 'function') {
             if (
               node.querySelector(
-                'mat-icon[fonticon="stop"], mat-icon[fonticon="stop_circle"], mat-icon[data-mat-icon-name="stop"], mat-icon[data-mat-icon-name="stop_circle"], .stop-icon'
+                'mat-icon[fonticon="stop"], mat-icon[fonticon="stop_circle"], mat-icon[fonticon="square"], mat-icon[data-mat-icon-name="stop"], mat-icon[data-mat-icon-name="stop_circle"], mat-icon[data-mat-icon-name="square"], .stop-icon'
               )
             ) {
               return true;
             }
-            const ic = node.querySelector('mat-icon, .material-symbols-outlined, .material-symbols-rounded, .google-symbols');
-            if (ic) {
-              const icTxt = String(ic.textContent || '').trim().toLowerCase();
+          }
+          if (typeof node.querySelectorAll === 'function') {
+            const icons = node.querySelectorAll('mat-icon, .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .google-symbols');
+            for (let i = 0; i < icons.length; i++) {
+              const icTxt = String(icons[i].textContent || '').trim().toLowerCase();
               if (icTxt === 'stop' || icTxt === 'stop_circle' || icTxt === 'square') return true;
             }
           }
@@ -578,25 +619,43 @@
       };
       const hasVisibleStopBtn = () => {
         try {
-          const stopBtns = document.querySelectorAll(
-            'button.stop-button, button.stop, .send-button.stop, button[aria-label*="Stop" i], button[aria-label*="停止"], button[aria-label*="取消生成"], [data-test-id*="stop"]'
-          );
-          for (let i = 0; i < stopBtns.length; i++) {
-            const sb = stopBtns[i];
-            if (!sb || sb.hidden === true || sb.disabled === true) continue;
-            if (sb.getAttribute && (sb.getAttribute('aria-hidden') === 'true' || sb.getAttribute('aria-disabled') === 'true')) {
-              continue;
+          const stopSel =
+            'button.stop-button, button.stop, .send-button.stop, button[aria-label*="Stop" i], button[aria-label*="Cancel response" i], button[aria-label*="停止"], button[aria-label*="取消生成"], button[aria-label*="取消回答"], button[aria-label*="取消回覆"], [data-test-id*="stop"], mat-icon[fonticon="stop"], mat-icon[fonticon="stop_circle"], mat-icon[fonticon="square"], mat-icon[data-mat-icon-name="stop"], mat-icon[data-mat-icon-name="stop_circle"], mat-icon[data-mat-icon-name="square"], .stop-icon, .response-streaming';
+          const rootsToCheck = [document];
+          const allHosts = document.body ? document.body.children : [];
+          const stack = [];
+          for (let i = 0; i < allHosts.length; i++) stack.push(allHosts[i]);
+          let guard = 0;
+          while (stack.length > 0 && rootsToCheck.length < 64 && guard++ < 12000) {
+            const cur = stack.pop();
+            if (!cur) continue;
+            if (cur.shadowRoot) rootsToCheck.push(cur.shadowRoot);
+            const ch = cur.children;
+            if (ch && ch.length > 0) {
+              for (let j = 0; j < ch.length; j++) stack.push(ch[j]);
             }
-            if (typeof window.getComputedStyle === 'function') {
-              const sst = window.getComputedStyle(sb);
-              if (sst) {
-                if (sst.display === 'none' || sst.visibility === 'hidden' || sst.pointerEvents === 'none') continue;
-                const op = parseFloat(sst.opacity);
-                if (sst.opacity !== '' && Number.isFinite(op) && op === 0) continue;
-                if (sst.width === '0px' && sst.height === '0px') continue;
+          }
+          for (let r = 0; r < rootsToCheck.length; r++) {
+            const rootObj = rootsToCheck[r];
+            if (!rootObj || typeof rootObj.querySelectorAll !== 'function') continue;
+            const stopBtns = rootObj.querySelectorAll(stopSel);
+            for (let i = 0; i < stopBtns.length; i++) {
+              const sb = stopBtns[i];
+              if (!sb || sb.hidden === true || sb.disabled === true) continue;
+              if (sb.getAttribute && (sb.getAttribute('aria-hidden') === 'true' || sb.getAttribute('aria-disabled') === 'true')) {
+                continue;
               }
+              if (typeof window.getComputedStyle === 'function') {
+                const sst = window.getComputedStyle(sb);
+                if (sst) {
+                  if (sst.display === 'none' || sst.visibility === 'hidden' || sst.pointerEvents === 'none') continue;
+                  const op = parseFloat(sst.opacity);
+                  if (sst.opacity !== '' && Number.isFinite(op) && op === 0) continue;
+                  if (sst.width === '0px' && sst.height === '0px') continue;
+                }
+              }
+              return true;
             }
-            return true;
           }
         } catch (_) {}
         return false;
@@ -605,6 +664,13 @@
         if (isStopBtnNode(el) || hasVisibleStopBtn()) {
           clearToken();
           return { found: false, blocked: true, reason: 'already_sending' };
+        }
+        if (!(gOpts && gOpts.allowRetry === true) && el.getAttribute) {
+          const prevSentAt = Number(el.getAttribute('data-gmah-sent-at') || 0);
+          if (Number.isFinite(prevSentAt) && prevSentAt > 0 && Date.now() - prevSentAt < 2500) {
+            clearToken();
+            return { found: false, blocked: true, reason: 'recently_sent' };
+          }
         }
         try {
           const composer = document.querySelector(
@@ -624,7 +690,7 @@
               gOpts &&
               typeof gOpts.mustContain === 'string' &&
               gOpts.mustContain &&
-              !cleanComp.toUpperCase().includes(gOpts.mustContain.toUpperCase())
+              !cleanComp.replace(/\s+/g, ' ').toUpperCase().includes(gOpts.mustContain.replace(/\s+/g, ' ').toUpperCase())
             ) {
               clearToken();
               return { found: false, blocked: true, reason: 'handoff_text_incomplete' };
@@ -686,13 +752,23 @@
 
       const x = Math.round(r.left + r.width / 2);
       const y = Math.round(r.top + r.height / 2);
-      if (x < 0 || y < 0) {
-        return { found: true, hasCoords: false };
+      if (
+        x < 0 ||
+        y < 0 ||
+        (window.innerWidth > 0 && x >= window.innerWidth) ||
+        (window.innerHeight > 0 && y >= window.innerHeight)
+      ) {
+        // Out of viewport (common in hidden background tabs where scrollIntoView doesn't commit):
+        // keep token intact so caller falls back to mainWorldClickByToken DOM click!
+        return { found: true, hasCoords: false, reason: 'out_of_viewport' };
       }
       // Verify the target is not occluded by an unrelated overlay (e.g. HUD or modal) at (x, y)
       if (typeof document.elementFromPoint === 'function') {
         try {
           const hit = document.elementFromPoint(x, y);
+          if (!hit && document.hidden === true) {
+            return { found: true, hasCoords: false, reason: 'hidden_no_hit' };
+          }
           if (hit) {
             const matchesTarget =
               hit === target ||
@@ -705,6 +781,11 @@
               return { found: true, hasCoords: false, reason: 'occluded' };
             }
           }
+        } catch (_) {}
+      }
+      if (kind === 'send' && typeof el.setAttribute === 'function') {
+        try {
+          el.setAttribute('data-gmah-sent-at', String(Date.now()));
         } catch (_) {}
       }
       // Do NOT remove data-gmah-click-target yet so fallback mainWorldClickByToken can still find it if CDP click fails!
@@ -836,7 +917,31 @@
 
       const readText = (node) => {
         const tag = (node.tagName || '').toUpperCase();
-        const raw = tag === 'TEXTAREA' || tag === 'INPUT' ? String(node.value || '') : String(node.innerText || node.textContent || '');
+        let raw = '';
+        if (tag === 'TEXTAREA' || tag === 'INPUT') {
+          raw = String(node.value || '');
+        } else if (node.children && node.children.length > 0) {
+          let hasBlock = false;
+          for (let i = 0; i < node.children.length; i++) {
+            const ct = ((node.children[i] && node.children[i].tagName) || '').toUpperCase();
+            if (ct === 'P' || ct === 'DIV' || ct === 'LI' || ct === 'BLOCKQUOTE' || ct === 'PRE') {
+              hasBlock = true;
+              break;
+            }
+          }
+          if (hasBlock) {
+            const chNodes = node.childNodes && node.childNodes.length ? node.childNodes : node.children;
+            const parts = [];
+            for (let i = 0; i < chNodes.length; i++) {
+              if (chNodes[i]) parts.push(String(chNodes[i].textContent || ''));
+            }
+            raw = parts.join('\n');
+          } else {
+            raw = String(node.innerText || node.textContent || '');
+          }
+        } else {
+          raw = String(node.innerText || node.textContent || '');
+        }
         return raw.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
       };
 
@@ -892,11 +997,16 @@
       };
 
       const targetNorm = normWs(cleanText);
+      const compactWs = (s) => normWs(s).replace(/\s+/g, '');
+      const targetCompact = compactWs(cleanText);
       const matchesFilled = () => {
         const cur = normWs(readText(el));
-        return appendAfterMention ? cur.includes(targetNorm) : cur === targetNorm;
+        if (appendAfterMention ? cur.includes(targetNorm) : cur === targetNorm) return true;
+        const curCompact = compactWs(cur);
+        return Boolean(curCompact && targetCompact && (appendAfterMention ? curCompact.includes(targetCompact) : curCompact === targetCompact));
       };
 
+      const hasNewline = /\r?\n/.test(cleanText);
       const tag = (el.tagName || '').toUpperCase();
       if (!matchesFilled()) {
         if (tag === 'TEXTAREA' || tag === 'INPUT') {
@@ -919,8 +1029,9 @@
         } else {
           // NOTE: Never dispatch synthetic ClipboardEvent('paste') before execCommand('insertText') —
           // Quill handles paste asynchronously, which causes double text insertion ("继续继续")!
+          // For multiline strings, skip execCommand and construct <p> paragraphs directly so Quill never truncates to line 1.
           let inserted = false;
-          if (typeof document.execCommand === 'function') {
+          if (!hasNewline && typeof document.execCommand === 'function') {
             try {
               if (typeof window.getSelection === 'function' && typeof document.createRange === 'function') {
                 const range = document.createRange();
@@ -950,7 +1061,7 @@
               try { el.classList.remove('ql-blank'); } catch (_) {}
             }
             const cls = typeof el.className === 'string' ? el.className : '';
-            if (/\bql-editor\b/i.test(cls) && typeof document.createElement === 'function') {
+            if ((/\bql-editor\b/i.test(cls) || hasNewline) && typeof document.createElement === 'function' && typeof el.appendChild === 'function') {
               if (!appendAfterMention) {
                 el.textContent = '';
               }
@@ -970,6 +1081,19 @@
             } else {
               el.textContent = cleanText;
             }
+            if (typeof window.getSelection === 'function' && typeof document.createRange === 'function') {
+              try {
+                const range = document.createRange();
+                const lastP = el.lastElementChild;
+                range.selectNodeContents(lastP || el);
+                range.collapse(false);
+                const sel = window.getSelection();
+                if (sel) {
+                  sel.removeAllRanges();
+                  sel.addRange(range);
+                }
+              } catch (_) {}
+            }
             fireEvent(el, 'beforeinput', { inputType: 'insertText', data: cleanText });
             fireEvent(el, 'input', { inputType: 'insertText', data: cleanText });
             fireEvent(el, 'compositionend');
@@ -981,6 +1105,22 @@
             fireEvent(el, 'change');
           }
         }
+      } else {
+        // Text already matches (e.g. isolated-world fill wrote DOM in a hidden tab, but Angular/Quill
+        // Zone.js never observed the input event so the Send button stayed disabled):
+        // fire MAIN-world input/change sync events without duplicating text!
+        if (el.classList && typeof el.classList.remove === 'function') {
+          try { el.classList.remove('ql-blank'); } catch (_) {}
+        }
+        fireEvent(el, 'beforeinput', { inputType: 'insertText', data: cleanText });
+        fireEvent(el, 'input', { inputType: 'insertText', data: cleanText });
+        fireEvent(el, 'compositionend');
+        if (typeof window.KeyboardEvent === 'function') {
+          try {
+            el.dispatchEvent(new window.KeyboardEvent('keyup', { key: cleanText.slice(-1) || ' ', bubbles: true, composed: true }));
+          } catch (_) {}
+        }
+        fireEvent(el, 'change');
       }
 
       const filledOk = matchesFilled();
@@ -1042,14 +1182,39 @@
         if (!btn) return false;
         const cls = typeof btn.className === 'string' ? btn.className : '';
         const aria = (btn.getAttribute && btn.getAttribute('aria-label')) || '';
-        return /\bstop(?:-button)?\b/i.test(cls) || /\bstop\b|停止|取消生成|终止|終止|中止/i.test(aria);
+        const testId = (btn.getAttribute && btn.getAttribute('data-test-id')) || '';
+        if (
+          /\bstop(?:-button)?\b/i.test(cls) ||
+          /stop/i.test(testId) ||
+          /\bstop\b|\bcancel\s+(?:response|generating|generation)\b|停止|取消生成|取消回答|取消回覆|终止|終止|中止|生成をキャンセル/i.test(aria)
+        ) {
+          return true;
+        }
+        try {
+          if (
+            typeof btn.querySelector === 'function' &&
+            btn.querySelector(
+              'mat-icon[fonticon="stop"], mat-icon[fonticon="stop_circle"], mat-icon[fonticon="square"], mat-icon[data-mat-icon-name="stop"], mat-icon[data-mat-icon-name="stop_circle"], mat-icon[data-mat-icon-name="square"], .stop-icon'
+            )
+          ) {
+            return true;
+          }
+          if (typeof btn.querySelectorAll === 'function') {
+            const icons = btn.querySelectorAll('mat-icon, .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .google-symbols');
+            for (let i = 0; i < icons.length; i++) {
+              const icTxt = String(icons[i].textContent || '').trim().toLowerCase();
+              if (icTxt === 'stop' || icTxt === 'stop_circle' || icTxt === 'square') return true;
+            }
+          }
+        } catch (_) {}
+        return false;
       };
 
       let sent = false;
       try {
-        // Never auto-send if generation has already started (visible Stop button present)
+        // Never auto-send if generation has already started (visible Stop button or streaming indicator present)
         const stopCandidates = collectAllInRoots(
-          'button.stop-button, button.stop, .send-button.stop, button[aria-label*="Stop" i], button[aria-label*="停止"]',
+          'button.stop-button, button.stop, .send-button.stop, button[aria-label*="Stop" i], button[aria-label*="Cancel response" i], button[aria-label*="停止"], button[aria-label*="取消生成"], button[aria-label*="取消回答"], button[aria-label*="取消回覆"], [data-test-id*="stop"], mat-icon[fonticon="stop"], mat-icon[fonticon="stop_circle"], mat-icon[fonticon="square"], mat-icon[data-mat-icon-name="stop"], mat-icon[data-mat-icon-name="stop_circle"], mat-icon[data-mat-icon-name="square"], .stop-icon, .response-streaming',
           []
         );
         for (let i = 0; i < stopCandidates.length; i++) {
@@ -1126,7 +1291,16 @@
           }
         }
         if (sendBtn) {
+          if (!(gOpts && gOpts.allowRetry === true) && sendBtn.getAttribute) {
+            const prevSentAt = Number(sendBtn.getAttribute('data-gmah-sent-at') || 0);
+            if (Number.isFinite(prevSentAt) && prevSentAt > 0 && Date.now() - prevSentAt < 2500) {
+              return { filled: filledOk, sent: false, reason: 'recently_sent' };
+            }
+          }
           try {
+            if (typeof sendBtn.setAttribute === 'function') {
+              sendBtn.setAttribute('data-gmah-sent-at', String(Date.now()));
+            }
             if (typeof sendBtn.focus === 'function') sendBtn.focus({ preventScroll: true });
             const baseOpts = { bubbles: true, cancelable: true, composed: true, button: 0, view: window };
             if (typeof window.PointerEvent === 'function') {
@@ -2919,6 +3093,18 @@
       } else if (msg.type === 'GMAH_SAVE_HANDOFF_PAYLOAD') {
         const saved = savePendingHandoffPayload(tabId, msg.payload);
         if (typeof sendResponse === 'function') sendResponse({ ok: saved });
+      } else if (msg.type === 'GMAH_CLEAR_HANDOFF_PAYLOAD') {
+        const key = typeof tabId === 'number' ? tabId : 'latest';
+        pendingHandoffPayloads.delete(key);
+        if (key !== 'latest') pendingHandoffPayloads.delete('latest');
+        if (api && api.storage && api.storage.session && typeof api.storage.session.remove === 'function') {
+          try {
+            api.storage.session.remove(['gmah_pending_handoff_v1'], () => {
+              void (api.runtime && api.runtime.lastError);
+            });
+          } catch (_) {}
+        }
+        if (typeof sendResponse === 'function') sendResponse({ ok: true });
       } else if (msg.type === 'GMAH_TAKE_HANDOFF_PAYLOAD') {
         takePendingHandoffPayload(tabId, (payload) => {
           if (typeof sendResponse === 'function') sendResponse({ ok: true, payload });
@@ -3198,6 +3384,17 @@
           });
         } else if (msg.type === 'GMAH_SAVE_HANDOFF_PAYLOAD') {
           savePendingHandoffPayload(tabId, msg.payload);
+        } else if (msg.type === 'GMAH_CLEAR_HANDOFF_PAYLOAD') {
+          const key = typeof tabId === 'number' ? tabId : 'latest';
+          pendingHandoffPayloads.delete(key);
+          if (key !== 'latest') pendingHandoffPayloads.delete('latest');
+          if (api && api.storage && api.storage.session && typeof api.storage.session.remove === 'function') {
+            try {
+              api.storage.session.remove(['gmah_pending_handoff_v1'], () => {
+                void (api.runtime && api.runtime.lastError);
+              });
+            } catch (_) {}
+          }
         } else if (msg.type === 'GMAH_OPEN_POPUP') {
           openDetailedSettingsPopup(port.sender && port.sender.tab ? port.sender.tab : null, null, {
             focus: typeof msg.focus === 'string' ? msg.focus : ''

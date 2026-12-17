@@ -21,7 +21,7 @@
   </p>
 
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-v5.0.0-16a34a?logo=googlechrome&logoColor=white">
+    <img alt="Version" src="https://img.shields.io/badge/version-v5.0.1-16a34a?logo=googlechrome&logoColor=white">
     <img alt="Manifest" src="https://img.shields.io/badge/manifest-v3-00aeec">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-27c499">
   </p>
@@ -50,11 +50,11 @@ Running multi-step coding or MCP workflows in Google Gemini usually means babysi
 
 👉 **[Install directly from Chrome Web Store](https://chromewebstore.google.com/detail/keneasy-gemini-mcp-auto-h/dbhnboponfjmdpmkdnbbkdnibghhgmga?hl=zh_CN)** — One click to install, automatic updates, no manual setup required.
 
-### Option 2: Manual Install (Developer Mode · v5.0.0)
+### Option 2: Manual Install (Developer Mode · v5.0.1)
 
 1. **Download & unzip** the latest release:
-   - **[Download v5.0.0 Manual Install Bundle (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.0.0/KenEasy-Gemini-MCP-Auto-Helper-v5.0.0-manual-install.zip)**
-   - [Download Clean Extension Zip (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.0.0/KenEasy-Gemini-MCP-Auto-Helper-v5.0.0-store.zip)
+   - **[Download v5.0.1 Manual Install Bundle (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.0.1/KenEasy-Gemini-MCP-Auto-Helper-v5.0.1-manual-install.zip)**
+   - [Download Clean Extension Zip (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.0.1/KenEasy-Gemini-MCP-Auto-Helper-v5.0.1-store.zip)
 2. Open **`chrome://extensions/`** (or **`edge://extensions/`**), enable **Developer mode** (top-right), and click **Load unpacked**.
 3. Select the extracted folder containing `manifest.json`, then open or refresh **Google Gemini**.
 
@@ -143,11 +143,11 @@ Use the language button (`EN / 简体 / 繁體 / 日本語`) and theme icon (`�
 
 ---
 
-## What's New in v4.3.1
+## What's New in v5.0.1
 
-- **Anti-Spam "Continue" Hard Breaker & Error-Recovery Fix**: Eliminated rare runaway `"Continue"` bursts by enforcing waiting/pending-query gates on error recovery, locking every continue/error send per turn DOM node (`WeakSet`), capping unproductive error-recovery composer sends at 2, and tripping `stagnant_output` whenever 2+ consecutive trailing `"Continue"` prompts receive no substantive new reply.
-- **Zero Async Double-Send Race**: Added `onlyIfStillPresent` and `prevQueryCount` guards to MAIN-world fill/click helpers and removed duplicate synchronous `Enter` submission after clicking Send.
-- **Includes All v4.3.0 Guards**: MCP approval mutex, empty-turn protection, default `<FollowUp>` card isolation, High-Risk Action Gate (`git commit`, `git push`, delete, publish, new repo), persistent thinking level lock, and true global disable.
+- **Minimalist HUD & 4-Tab Popup Polish**: Cleaned up excess emojis across all 4 locales, upgraded the HUD to a crisp `288px` glass-surface card with a single-row `[This Chat | Global] + Chat ID + Reset` bar, grouped primary controls, semantic left-accent status bar, collapsible **More Tools** (`N/4`), and a streamlined 4-tab Popup.
+- **6 Anti-Stall Auto-Run Optimizations**: Urgent scan preemption (MCP Allow never blocked by longer cooldown timers), re-render-safe human pacing without double-stacked burst delays, CDP-aware safety retries & Worker heartbeat, local timer safety nets alongside MV3 Service Worker ticks, sidebar mutation filtering, and fast `1.4s` residual spinner unblock once Send is active.
+- **Reliable Multiline Auto-Handoff Send & Relaxed Creation Gate**: Multiline handoff summaries now insert clean Quill `<p>` paragraphs (preserving `@MCP` mention chips), clear stale `data-gmah-sent-at` on SPA-reused Send buttons, unlock disabled Send buttons automatically, enforce single-channel anti-cancel Send & feedback-toolbar exclusion, and remove `"新建"` / `"create repo"` from default high-risk pause keywords (v14 auto-migration). Verified with **217/217** passing automated tests.
 
 See the full release history in [CHANGELOG.md](CHANGELOG.md).
 

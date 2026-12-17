@@ -597,6 +597,12 @@ function runTests(test) {
     now += 600;
     const f2 = engine.scanOnce();
     assert.strictEqual(f2.action, 'stall_recover_sent');
+    assert.strictEqual(mwPayloads.length, 2, 'Initial Send must be single-channel (never same-frame dual-click onto morphed Stop)');
+    // Because isolated clickFn was ignored in hidden tab and text stays unsent with zero Stop button,
+    // post-send verifier escalates cleanly to MAIN-world Send after 1.8s!
+    now += 1900;
+    const f3 = engine.scanOnce();
+    assert.strictEqual(f3.action, 'prompt_send_retry');
     assert.strictEqual(mwPayloads.length, 3);
     assert.strictEqual(mwPayloads[2].kind, 'send');
     assert.strictEqual(mwPayloads[1].attempt, 2);

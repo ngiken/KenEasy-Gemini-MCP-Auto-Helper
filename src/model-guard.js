@@ -470,6 +470,7 @@
     'refresh',
     'replay',
     'autorenew',
+    'undo',
     'content_copy',
     'thumb_up',
     'thumb_down'
@@ -800,6 +801,13 @@
     'model details',
     'regenerate',
     'redo',
+    'undo',
+    'modify response',
+    'longer',
+    'shorter',
+    'simpler',
+    'more casual',
+    'more professional',
     '思考过程',
     '思考過程',
     '显示思考',
@@ -811,7 +819,16 @@
     '模型資訊',
     '关于模型',
     '關於模型',
-    '重新生成'
+    '重新生成',
+    '撤销',
+    '撤銷',
+    '修改回答',
+    '修改回覆',
+    '更长',
+    '更長',
+    '更短',
+    '更简单',
+    '更簡單'
   ];
 
   function hasDisallowedTriggerIcon(el) {
@@ -1549,6 +1566,41 @@
     return modelLikeCount >= 1;
   }
 
+  const RESPONSE_MODIFY_MENU_KEYWORDS = [
+    'shorter',
+    'longer',
+    'simpler',
+    'more casual',
+    'more professional',
+    'modify response',
+    'undo',
+    '更短',
+    '更长',
+    '更長',
+    '更简单',
+    '更簡單',
+    '更随意',
+    '更隨意',
+    '更专业',
+    '更專業',
+    '修改回答',
+    '撤销',
+    '撤銷'
+  ];
+
+  function isResponseModifyMenuOptions(options) {
+    if (!Array.isArray(options) || options.length === 0) return false;
+    let hits = 0;
+    for (const opt of options) {
+      if (!opt) continue;
+      if (D.containsKeyword(opt.title || opt.fullText, RESPONSE_MODIFY_MENU_KEYWORDS)) {
+        hits += 1;
+        if (hits >= 2) return true;
+      }
+    }
+    return false;
+  }
+
   function findOpenModelMenu(doc, win, searchRoots, triggerEl, preferredModel) {
     if (!doc) return null;
     const roots = Array.isArray(searchRoots) ? searchRoots : collectSearchRoots(doc.body || doc, []);
@@ -1591,6 +1643,7 @@
       if (!isNodeDisplayed(node, win, doc, { relaxHiddenLayout: true })) continue;
       const options = collectModelOptionsInContainer(node, win, doc);
       if (options.length === 0) continue;
+      if (isResponseModifyMenuOptions(options)) continue;
       if (!entry.explicit && !isLikelyModelPickerOptions(options, preferredModel)) continue;
       const score = (entry.explicit ? 100 : 0) + options.length;
       if (!best || score > best.score) {
@@ -2428,6 +2481,11 @@
     }
 
     shouldDeferAutoModelSwitch(now, searchRoots) {
+      // 0. Brand-new prompt just sent or new chat just created -> ALWAYS defer even if user immediately
+      //    switches tabs / minimizes window, so model menu popups NEVER abort an in-flight new message!
+      if (this.recentPromptSendGuardUntil > 0 && now < this.recentPromptSendGuardUntil) {
+        return true;
+      }
       // Never defer in background/minimized tabs (user is not actively typing in this tab)
       if (isBackgroundOrUnfocused(this.doc, this.win)) {
         this.composerEmptyFocusSinceAt = 0;

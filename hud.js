@@ -12,6 +12,7 @@
     const toastTimers = new Set();
     let els = {};
     let activePanel = null; // null | 'logs' | 'inspect' | 'model' | 'guide' | 'audio_why' | 'skip_audio'
+    let moreToolsOpen = false;
     let guideStep = 0; // 0..3 (4-step quick guide, <=5 clicks)
     let editScope = 'chat'; // 'chat' | 'global'
     let currentState = null;
@@ -261,7 +262,7 @@
       githubBtn.type = 'button';
       githubBtn.title = tr('githubBtnTitle');
 
-      const guideBtn = el('button', 'gmah-icon-btn gmah-guide-btn', '📖');
+      const guideBtn = el('button', 'gmah-icon-btn gmah-guide-btn', '?');
       guideBtn.type = 'button';
       guideBtn.title = tr('guideBtnTitle');
 
@@ -273,7 +274,7 @@
       themeBtn.type = 'button';
       themeBtn.title = tr('themeToggleToLight');
 
-      const minBtn = el('button', 'gmah-icon-btn', '−');
+      const minBtn = el('button', 'gmah-icon-btn gmah-min-btn', '−');
       minBtn.type = 'button';
       minBtn.title = tr('minBtnTitle');
 
@@ -289,7 +290,7 @@
       // Body
       const body = el('div', 'gmah-body');
 
-      // Scope Bar: Notion-style segmented switcher (This Chat vs Global) + Chat Label + Reset
+      // Notion-style Scope Bar (This Chat / Global + Chat Tag + Reset)
       const scopeBar = el('div', 'gmah-scope-bar');
       const scopeTabs = el('div', 'gmah-scope-tabs');
       const btnScopeChat = el('button', 'gmah-scope-tab active', tr('scopeChat'));
@@ -313,13 +314,19 @@
       scopeBar.appendChild(scopeTabs);
       scopeBar.appendChild(scopeMeta);
 
+      // Helper: build a clean text-only label wrapper with optional custom-override indicator dot
+      const makeRowLabel = (textKey) => {
+        const wrap = el('span', 'gmah-row-label');
+        const lbl = el('span', '', tr(textKey));
+        const dotCustom = el('span', 'gmah-override-dot');
+        wrap.appendChild(lbl);
+        wrap.appendChild(dotCustom);
+        return { wrap, lbl, dotCustom };
+      };
+
       // Row 1: Master toggle
       const rowMaster = el('div', 'gmah-row');
-      const lblMasterWrap = el('span', 'gmah-row-label');
-      const lblMaster = el('span', '', tr('hudRowMaster'));
-      const dotMasterCustom = el('span', 'gmah-override-dot');
-      lblMasterWrap.appendChild(lblMaster);
-      lblMasterWrap.appendChild(dotMasterCustom);
+      const { wrap: lblMasterWrap, lbl: lblMaster, dotCustom: dotMasterCustom } = makeRowLabel('hudRowMaster');
       rowMaster.appendChild(lblMasterWrap);
       const btnMaster = el('button', 'gmah-pill');
       btnMaster.type = 'button';
@@ -327,11 +334,7 @@
 
       // Row 2: Auto Allow
       const rowAllow = el('div', 'gmah-row');
-      const lblAllowWrap = el('span', 'gmah-row-label');
-      const lblAllow = el('span', '', tr('hudRowAllow'));
-      const dotAllowCustom = el('span', 'gmah-override-dot');
-      lblAllowWrap.appendChild(lblAllow);
-      lblAllowWrap.appendChild(dotAllowCustom);
+      const { wrap: lblAllowWrap, lbl: lblAllow, dotCustom: dotAllowCustom } = makeRowLabel('hudRowAllow');
       rowAllow.appendChild(lblAllowWrap);
       const btnAllow = el('button', 'gmah-pill');
       btnAllow.type = 'button';
@@ -339,11 +342,7 @@
 
       // Row 3: Auto Continue
       const rowContinue = el('div', 'gmah-row');
-      const lblContinueWrap = el('span', 'gmah-row-label');
-      const lblContinue = el('span', '', tr('hudRowContinue'));
-      const dotContinueCustom = el('span', 'gmah-override-dot');
-      lblContinueWrap.appendChild(lblContinue);
-      lblContinueWrap.appendChild(dotContinueCustom);
+      const { wrap: lblContinueWrap, lbl: lblContinue, dotCustom: dotContinueCustom } = makeRowLabel('hudRowContinue');
       rowContinue.appendChild(lblContinueWrap);
       const btnContinue = el('button', 'gmah-pill');
       btnContinue.type = 'button';
@@ -351,11 +350,7 @@
 
       // Row 4: Background Mode + inline optional CDP Kernel Mode pill
       const rowBackground = el('div', 'gmah-row');
-      const lblBackgroundWrap = el('span', 'gmah-row-label');
-      const lblBackground = el('span', '', tr('hudRowBackground'));
-      const dotBackgroundCustom = el('span', 'gmah-override-dot');
-      lblBackgroundWrap.appendChild(lblBackground);
-      lblBackgroundWrap.appendChild(dotBackgroundCustom);
+      const { wrap: lblBackgroundWrap, lbl: lblBackground, dotCustom: dotBackgroundCustom } = makeRowLabel('hudRowBackground');
       rowBackground.appendChild(lblBackgroundWrap);
       const backgroundControls = el('div', 'gmah-row-controls');
       const btnCdpMode = el('button', 'gmah-pill gmah-cdp-pill', 'CDP');
@@ -367,13 +362,27 @@
       backgroundControls.appendChild(btnBackground);
       rowBackground.appendChild(backgroundControls);
 
+      // Collapsible "More Tools" toggle bar (keeps HUD slim by default with clean active count pill)
+      const btnMoreTools = el('button', 'gmah-more-toggle');
+      btnMoreTools.type = 'button';
+      btnMoreTools.title = tr('hudMoreToolsTip');
+      const moreToolsLeft = el('span', 'gmah-more-left');
+      const lblMoreTools = el('span', '', tr('hudMoreTools'));
+      moreToolsLeft.appendChild(lblMoreTools);
+      const moreToolsRight = el('span', 'gmah-more-right');
+      const moreToolsBadges = el('span', 'gmah-more-badges', '');
+      const moreToolsChevron = el('span', 'gmah-more-chevron', '▾');
+      moreToolsRight.appendChild(moreToolsBadges);
+      moreToolsRight.appendChild(moreToolsChevron);
+      btnMoreTools.appendChild(moreToolsLeft);
+      btnMoreTools.appendChild(moreToolsRight);
+
+      const moreToolsWrap = el('div', 'gmah-more-group');
+      moreToolsWrap.style.display = 'none';
+
       // Row 5: Silent Audio Anti-Freeze Keepalive + "?" Why Audio Explainer Button
       const rowSilentAudio = el('div', 'gmah-row');
-      const lblSilentAudioWrap = el('span', 'gmah-row-label');
-      const lblSilentAudio = el('span', '', tr('hudRowSilentAudio'));
-      const dotSilentAudioCustom = el('span', 'gmah-override-dot');
-      lblSilentAudioWrap.appendChild(lblSilentAudio);
-      lblSilentAudioWrap.appendChild(dotSilentAudioCustom);
+      const { wrap: lblSilentAudioWrap, lbl: lblSilentAudio, dotCustom: dotSilentAudioCustom } = makeRowLabel('hudRowSilentAudio');
       rowSilentAudio.appendChild(lblSilentAudioWrap);
       const silentAudioControls = el('div', 'gmah-row-controls');
       const btnSilentAudioWhy = el('button', 'gmah-pill gmah-audio-why-btn', tr('silentAudioWhyBtnShort'));
@@ -385,13 +394,9 @@
       silentAudioControls.appendChild(btnSilentAudio);
       rowSilentAudio.appendChild(silentAudioControls);
 
-      // Row 5: Default Model Lock Toggle + Preset Model Picker Trigger
+      // Row 5b: Default Model Lock Toggle + Preset Model Picker Trigger
       const rowModelLock = el('div', 'gmah-row');
-      const lblModelLockWrap = el('span', 'gmah-row-label');
-      const lblModelLock = el('span', '', tr('hudRowModelLock'));
-      const dotModelLockCustom = el('span', 'gmah-override-dot');
-      lblModelLockWrap.appendChild(lblModelLock);
-      lblModelLockWrap.appendChild(dotModelLockCustom);
+      const { wrap: lblModelLockWrap, lbl: lblModelLock, dotCustom: dotModelLockCustom } = makeRowLabel('hudRowModelLock');
       rowModelLock.appendChild(lblModelLockWrap);
       const modelLockControls = el('div', 'gmah-row-controls');
       const btnModelPick = el('button', 'gmah-pill gmah-pill-action gmah-model-pick', tr('modelUnset'));
@@ -403,13 +408,9 @@
       modelLockControls.appendChild(btnModelLock);
       rowModelLock.appendChild(modelLockControls);
 
-      // Row 5b: 3-state Auto-Summarize & Fresh Chat Handoff (inline turn input + 3-color mode pill + sleek drawer toggle)
+      // Row 5c: 3-state Auto-Summarize & Fresh Chat Handoff (inline turn input + 3-color mode pill + sleek drawer toggle)
       const rowHandoff = el('div', 'gmah-row');
-      const lblHandoffWrap = el('span', 'gmah-row-label');
-      const lblHandoff = el('span', '', tr('hudRowHandoff'));
-      const dotHandoffCustom = el('span', 'gmah-override-dot');
-      lblHandoffWrap.appendChild(lblHandoff);
-      lblHandoffWrap.appendChild(dotHandoffCustom);
+      const { wrap: lblHandoffWrap, lbl: lblHandoff, dotCustom: dotHandoffCustom } = makeRowLabel('hudRowHandoff');
       rowHandoff.appendChild(lblHandoffWrap);
       const handoffControls = el('div', 'gmah-row-controls');
       const handoffTurnsBox = el('label', 'gmah-handoff-turns-box');
@@ -459,11 +460,7 @@
 
       // Row 6: Auto-Branch on >10 Consecutive Errors Toggle (opt-in, default OFF)
       const rowErrorBranch = el('div', 'gmah-row');
-      const lblErrorBranchWrap = el('span', 'gmah-row-label');
-      const lblErrorBranch = el('span', '', tr('hudRowErrorBranch'));
-      const dotErrorBranchCustom = el('span', 'gmah-override-dot');
-      lblErrorBranchWrap.appendChild(lblErrorBranch);
-      lblErrorBranchWrap.appendChild(dotErrorBranchCustom);
+      const { wrap: lblErrorBranchWrap, lbl: lblErrorBranch, dotCustom: dotErrorBranchCustom } = makeRowLabel('hudRowErrorBranch');
       rowErrorBranch.appendChild(lblErrorBranchWrap);
       const btnErrorBranch = el('button', 'gmah-pill');
       btnErrorBranch.type = 'button';
@@ -489,7 +486,7 @@
       const actions = el('div', 'gmah-actions');
       const btnEmergency = el('button', 'gmah-action-stop', tr('btnEmergency'));
       btnEmergency.type = 'button';
-      const btnDetailedSettings = el('button', 'gmah-action-settings', `⚙ ${tr('btnDetailedSettings')}`);
+      const btnDetailedSettings = el('button', 'gmah-action-settings', tr('btnDetailedSettings'));
       btnDetailedSettings.type = 'button';
       btnDetailedSettings.title = tr('btnDetailedSettingsTip');
       const btnLogs = el('button', '', tr('btnLogs'));
@@ -501,15 +498,22 @@
       // Collapsible Panel
       const panel = el('div', 'gmah-panel');
 
+      // Primary controls grouped cleanly inside a subtle surface card
+      const primaryGroup = el('div', 'gmah-primary-group');
+      primaryGroup.appendChild(rowMaster);
+      primaryGroup.appendChild(rowAllow);
+      primaryGroup.appendChild(rowContinue);
+      primaryGroup.appendChild(rowBackground);
+
+      moreToolsWrap.appendChild(rowSilentAudio);
+      moreToolsWrap.appendChild(rowHandoff);
+      moreToolsWrap.appendChild(rowModelLock);
+      moreToolsWrap.appendChild(rowErrorBranch);
+
       body.appendChild(scopeBar);
-      body.appendChild(rowMaster);
-      body.appendChild(rowAllow);
-      body.appendChild(rowContinue);
-      body.appendChild(rowBackground);
-      body.appendChild(rowSilentAudio);
-      body.appendChild(rowHandoff);
-      body.appendChild(rowModelLock);
-      body.appendChild(rowErrorBranch);
+      body.appendChild(primaryGroup);
+      body.appendChild(btnMoreTools);
+      body.appendChild(moreToolsWrap);
       body.appendChild(waitBar);
       body.appendChild(handoffBanner);
       body.appendChild(statusBox);
@@ -838,6 +842,13 @@
       btnBackground.addEventListener('click', () => {
         if (cb.onToggleBackground) cb.onToggleBackground(editScope);
       });
+      btnMoreTools.addEventListener('click', () => {
+        moreToolsOpen = !moreToolsOpen;
+        moreToolsWrap.style.display = moreToolsOpen ? 'flex' : 'none';
+        moreToolsChevron.textContent = moreToolsOpen ? '▴' : '▾';
+        btnMoreTools.className = moreToolsOpen ? 'gmah-more-toggle open' : 'gmah-more-toggle';
+        ensureInViewport();
+      });
       btnSilentAudio.addEventListener('click', () => {
         if (cb.onToggleSilentAudio) cb.onToggleSilentAudio(undefined, editScope);
       });
@@ -944,6 +955,11 @@
         lblBackground,
         dotBackgroundCustom,
         btnBackground,
+        btnMoreTools,
+        lblMoreTools,
+        moreToolsBadges,
+        moreToolsChevron,
+        moreToolsWrap,
         rowSilentAudio,
         lblSilentAudio,
         dotSilentAudioCustom,
@@ -1640,6 +1656,22 @@
       els.lblAllow.textContent = tr('hudRowAllow');
       els.lblContinue.textContent = tr('hudRowContinue');
       els.lblBackground.textContent = tr('hudRowBackground');
+      if (els.lblMoreTools) {
+        els.lblMoreTools.textContent = tr('hudMoreTools');
+      }
+      if (els.btnMoreTools) {
+        els.btnMoreTools.title = tr('hudMoreToolsTip');
+      }
+      if (els.moreToolsBadges) {
+        let activeCount = 0;
+        if (view.silentAudioKeepalive) activeCount += 1;
+        const hm = (view.handoffMode || state.handoffMode || 'semi').toLowerCase();
+        if (hm !== 'off') activeCount += 1;
+        if (view.modelLockEnabled && view.preferredModel) activeCount += 1;
+        if (view.autoBranchOnRepeatedError) activeCount += 1;
+        els.moreToolsBadges.textContent = activeCount > 0 ? `${activeCount}/4` : '';
+        els.moreToolsBadges.style.display = activeCount > 0 ? 'inline-flex' : 'none';
+      }
       if (els.lblSilentAudio) {
         els.lblSilentAudio.textContent = tr('hudRowSilentAudio');
       }
@@ -1664,7 +1696,7 @@
         els.lblErrorBranch.textContent = tr('hudRowErrorBranch');
       }
       if (els.btnDetailedSettings) {
-        els.btnDetailedSettings.textContent = `⚙ ${tr('btnDetailedSettings')}`;
+        els.btnDetailedSettings.textContent = tr('btnDetailedSettings');
         els.btnDetailedSettings.title = tr('btnDetailedSettingsTip');
       }
       els.btnLogs.textContent = tr('btnLogs');
@@ -1975,10 +2007,14 @@
         cap: dailyCapLabel
       });
       if (cbState.tripped) {
-        els.statusBox.className = 'gmah-status alert';
+        const isHardStop =
+          cbState.reasonCode === 'emergency_stop' ||
+          cbState.reasonCode === 'model_unavailable' ||
+          cbState.reasonCode === 'anti_bot';
+        els.statusBox.className = isHardStop ? 'gmah-status stopped' : 'gmah-status alert';
         els.statusBox.textContent = `${tr('hudStatusBreaker', { reason: cbState.reason })}\n${countsText}`;
       } else if (!s.enabled) {
-        els.statusBox.className = 'gmah-status';
+        els.statusBox.className = 'gmah-status paused';
         els.statusBox.textContent = `${tr('hudStatusPaused')}\n${countsText}`;
       } else if (state.stallRecoveryActive) {
         els.statusBox.className = 'gmah-status alert';
@@ -1987,14 +2023,14 @@
         els.statusBox.className = 'gmah-status alert';
         els.statusBox.textContent = `${state.lastStatusText || tr('hudStatusStallFallback')}\n${countsText}`;
       } else if (state.isGenerating) {
-        els.statusBox.className = 'gmah-status';
+        els.statusBox.className = 'gmah-status running';
         els.statusBox.textContent = `${tr('hudStatusGenerating')}\n${countsText}`;
       } else if (state.isNonChatPage) {
-        els.statusBox.className = 'gmah-status';
+        els.statusBox.className = 'gmah-status paused';
         els.statusBox.textContent = `${tr('hudStatusNonChat')}\n${countsText}`;
       } else {
         const statusLine = state.lastStatusText || tr('hudStatusMonitoring');
-        els.statusBox.className = 'gmah-status';
+        els.statusBox.className = 'gmah-status running';
         els.statusBox.textContent = `${statusLine}\n${countsText}`;
       }
 

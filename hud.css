@@ -30,22 +30,25 @@
 
 #gmah-hud .gmah-card {
   background: #1f1f1f;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 10px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36), 0 0 0 1px rgba(0, 0, 0, 0.2);
-  padding: 10px 11px;
-  width: 274px;
+  background-color: rgba(29, 29, 31, 0.96);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.44), 0 2px 6px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  padding: 10px 12px;
+  width: 288px;
   max-width: calc(100vw - 16px);
   max-height: calc(100vh - 36px);
   display: flex;
   flex-direction: column;
-  transition: box-shadow 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+  transition: box-shadow 0.16s ease, background 0.16s ease, border-color 0.16s ease;
 }
 
 #gmah-hud .gmah-card.minimized {
   width: auto;
-  padding: 6px 10px;
-  border-radius: 8px;
+  padding: 7px 11px;
+  border-radius: 10px;
 }
 
 #gmah-hud .gmah-header {
@@ -107,15 +110,18 @@
 
 #gmah-hud .gmah-dot.active {
   background: #2daa7e;
+  box-shadow: 0 0 0 3px rgba(45, 170, 126, 0.22);
 }
 
 #gmah-hud .gmah-dot.warn {
   background: #d9730d;
+  box-shadow: 0 0 0 3px rgba(217, 115, 13, 0.22);
   animation: gmah-pulse 1.8s ease-in-out infinite;
 }
 
 #gmah-hud .gmah-dot.stopped {
   background: #eb5757;
+  box-shadow: 0 0 0 3px rgba(235, 87, 87, 0.22);
 }
 
 @keyframes gmah-pulse {
@@ -124,15 +130,22 @@
 }
 
 #gmah-hud .gmah-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  min-width: 22px;
   background: transparent;
   border: 1px solid transparent;
   color: #9b9a97;
   cursor: pointer;
-  padding: 2px 5px;
+  padding: 0 5px;
   border-radius: 5px;
-  font-size: 11.5px;
-  line-height: 1.2;
-  transition: background 0.12s ease, color 0.12s ease;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
 
 #gmah-hud .gmah-icon-btn:hover {
@@ -142,50 +155,56 @@
 
 #gmah-hud .gmah-lang-btn,
 #gmah-hud .gmah-github-btn {
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 500;
-  padding: 2px 5px;
+  padding: 0 6px;
   border-color: rgba(255, 255, 255, 0.08);
   background: rgba(255, 255, 255, 0.03);
 }
 
-#gmah-hud .gmah-theme-btn {
+#gmah-hud .gmah-theme-btn,
+#gmah-hud .gmah-guide-btn,
+#gmah-hud .gmah-min-btn {
   font-size: 11.5px;
-  line-height: 1;
+  padding: 0;
+  width: 22px;
 }
 
 #gmah-hud .gmah-body {
   margin-top: 8px;
   padding-top: 8px;
-  padding-bottom: 2px;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  padding-bottom: 1px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
   overflow-y: auto;
   min-height: 0;
 }
 
-/* Notion-style Scope Bar (This Chat / Global + Chat Tag + Reset) */
+/* Single-Row Sleek Scope Bar: [ This Chat | Global ] + [ #id ] [ Reset ] */
 #gmah-hud .gmah-scope-bar {
   display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 6px 7px;
-  border-radius: 7px;
-  background: #262626;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  margin-bottom: 2px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 30px;
+  padding: 3px 4px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   flex-shrink: 0;
 }
 
 #gmah-hud .gmah-scope-tabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 3px;
-  background: rgba(0, 0, 0, 0.25);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: rgba(0, 0, 0, 0.28);
   padding: 2px;
   border-radius: 6px;
+  flex-shrink: 0;
 }
 
 #gmah-hud .gmah-scope-tab {
@@ -195,64 +214,92 @@
   font-family: inherit;
   font-size: 11px;
   font-weight: 500;
-  padding: 3px 6px;
+  height: 20px;
+  padding: 0 7px;
   border-radius: 4px;
   cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease;
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
 }
 
 #gmah-hud .gmah-scope-tab:hover:not(.active) {
-  color: #d3d3d0;
-  background: rgba(255, 255, 255, 0.04);
+  color: #e2e2df;
+  background: rgba(255, 255, 255, 0.05);
 }
 
 #gmah-hud .gmah-scope-tab.active {
-  background: #333333;
-  color: #f1f1ef;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  background: #38383a;
+  color: #f6f6f4;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 #gmah-hud .gmah-scope-meta {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
 }
 
 #gmah-hud .gmah-chat-chip {
   font-size: 10.5px;
-  color: #9b9a97;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: #a6a5a1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.04);
+  max-width: 82px;
+  height: 20px;
+  line-height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 #gmah-hud .gmah-chat-chip.custom {
-  color: #6eaef5;
-  background: rgba(35, 131, 226, 0.14);
+  color: #79b8ff;
+  background: rgba(35, 131, 226, 0.16);
+  border-color: rgba(35, 131, 226, 0.28);
 }
 
 #gmah-hud .gmah-scope-reset {
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: transparent;
-  color: #9b9a97;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.04);
+  color: #b7b6b2;
   font-family: inherit;
   font-size: 10px;
   font-weight: 500;
-  padding: 1px 6px;
-  border-radius: 4px;
+  padding: 0 5px;
+  border-radius: 5px;
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: background 0.12s ease, color 0.12s ease;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
 
 #gmah-hud .gmah-scope-reset:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: #e6e6e4;
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #f1f1ef;
+}
+
+/* Primary Grouped Card Surface */
+#gmah-hud .gmah-primary-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 8px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.028);
+  border: 1px solid rgba(255, 255, 255, 0.068);
+  flex-shrink: 0;
 }
 
 /* Notion Property Rows */
@@ -261,7 +308,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 3px 5px;
+  min-height: 28px;
+  padding: 2px 5px;
   margin: 0 -5px;
   border-radius: 6px;
   flex-shrink: 0;
@@ -304,7 +352,11 @@
 
 /* Notion Subtle Select / Status Pills */
 #gmah-hud .gmah-pill {
-  padding: 2px 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 8px;
   border-radius: 5px;
   border: 1px solid rgba(255, 255, 255, 0.09);
   background: rgba(255, 255, 255, 0.045);
@@ -313,7 +365,8 @@
   font-family: inherit;
   font-size: 11px;
   font-weight: 500;
-  line-height: 1.35;
+  line-height: 1;
+  white-space: nowrap;
   transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
 }
 
@@ -530,44 +583,68 @@
 
 #gmah-hud .gmah-status {
   font-size: 11px;
-  color: #9b9a97;
-  background: #262626;
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 6px;
-  padding: 6px 8px;
-  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  color: #a8a7a3;
+  background: rgba(255, 255, 255, 0.032);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-left: 2.5px solid rgba(255, 255, 255, 0.16);
+  border-radius: 7px;
+  padding: 6px 9px;
+  line-height: 1.48;
   word-break: break-word;
-  margin-top: 2px;
+  margin-top: 0;
   flex-shrink: 0;
 }
 
+#gmah-hud .gmah-status.running {
+  border-left-color: #2daa7e;
+  color: #c2c1bd;
+}
+
+#gmah-hud .gmah-status.paused {
+  border-left-color: #6b6b68;
+  color: #9b9a97;
+}
+
 #gmah-hud .gmah-status.alert {
-  color: #e8a85a;
+  color: #eeb266;
   background: rgba(217, 115, 13, 0.12);
-  border-color: rgba(217, 115, 13, 0.26);
+  border-color: rgba(217, 115, 13, 0.28);
+  border-left-color: #d9730d;
+}
+
+#gmah-hud .gmah-status.stopped {
+  color: #f49595;
+  background: rgba(235, 87, 87, 0.12);
+  border-color: rgba(235, 87, 87, 0.28);
+  border-left-color: #eb5757;
 }
 
 /* Bottom Action Row */
 #gmah-hud .gmah-actions {
   display: flex;
-  gap: 5px;
-  margin-top: 2px;
+  gap: 6px;
+  margin-top: 1px;
   flex-shrink: 0;
 }
 
 #gmah-hud .gmah-actions button {
   flex: 1;
-  padding: 4px 5px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  background: rgba(255, 255, 255, 0.04);
-  color: #d4d4d1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 29px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.045);
+  color: #d8d8d5;
   font-family: inherit;
   font-size: 11px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
 }
 
 #gmah-hud .gmah-actions button:hover {
@@ -1517,4 +1594,132 @@
 
 #gmah-hud.gmah-theme-light .gmah-guide-dot.active {
   background: #2383e2;
+}
+
+/* Minimalist Collapsible More Tools Drawer */
+#gmah-hud .gmah-more-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  height: 26px;
+  padding: 0 6px;
+  margin-top: 2px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.025);
+  color: #9b9a97;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+#gmah-hud .gmah-more-toggle:hover,
+#gmah-hud .gmah-more-toggle.open {
+  background: rgba(255, 255, 255, 0.055);
+  border-color: rgba(255, 255, 255, 0.13);
+  color: #e6e6e4;
+}
+
+#gmah-hud .gmah-more-left,
+#gmah-hud .gmah-more-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+#gmah-hud .gmah-more-badges {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.07);
+  color: #c2c1bd;
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+#gmah-hud .gmah-more-chevron {
+  font-size: 10px;
+  color: #9b9a97;
+}
+
+#gmah-hud .gmah-more-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 8px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.022);
+  border: 1px solid rgba(255, 255, 255, 0.065);
+  flex-shrink: 0;
+}
+
+#gmah-hud.gmah-theme-light .gmah-card {
+  background: rgba(255, 255, 255, 0.97);
+  border-color: rgba(55, 53, 47, 0.13);
+  box-shadow: 0 12px 30px rgba(15, 15, 15, 0.1), 0 2px 6px rgba(15, 15, 15, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+#gmah-hud.gmah-theme-light .gmah-primary-group,
+#gmah-hud.gmah-theme-light .gmah-more-group {
+  background: #f7f6f3;
+  border-color: rgba(55, 53, 47, 0.09);
+}
+
+#gmah-hud.gmah-theme-light .gmah-status {
+  background: #f7f6f3;
+  border-color: rgba(55, 53, 47, 0.09);
+  border-left-color: rgba(55, 53, 47, 0.22);
+  color: #55534d;
+}
+
+#gmah-hud.gmah-theme-light .gmah-status.running {
+  border-left-color: #0f7b6c;
+  color: #37352f;
+}
+
+#gmah-hud.gmah-theme-light .gmah-status.paused {
+  border-left-color: #9b9a97;
+  color: #787774;
+}
+
+#gmah-hud.gmah-theme-light .gmah-status.alert {
+  background: #fef7ec;
+  border-color: rgba(217, 115, 13, 0.25);
+  border-left-color: #d9730d;
+  color: #a65508;
+}
+
+#gmah-hud.gmah-theme-light .gmah-status.stopped {
+  background: #fdf2f2;
+  border-color: rgba(235, 87, 87, 0.25);
+  border-left-color: #d44c47;
+  color: #b83732;
+}
+
+#gmah-hud.gmah-theme-light .gmah-more-toggle {
+  border-color: rgba(55, 53, 47, 0.12);
+  background: #f7f6f3;
+  color: #5f5e59;
+}
+
+#gmah-hud.gmah-theme-light .gmah-more-toggle:hover,
+#gmah-hud.gmah-theme-light .gmah-more-toggle.open {
+  background: #efeee9;
+  border-color: rgba(55, 53, 47, 0.2);
+  color: #37352f;
+}
+
+#gmah-hud.gmah-theme-light .gmah-more-badges {
+  background: rgba(55, 53, 47, 0.08);
+  color: #55534d;
 }

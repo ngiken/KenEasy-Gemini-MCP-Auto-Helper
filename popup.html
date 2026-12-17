@@ -14,22 +14,22 @@
         <div class="brand-info">
           <div class="brand-title-row">
             <h1 data-i18n="popupTitle">Gemini MCP 助手</h1>
-            <span class="badge-beta" id="popupBetaBadge" data-i18n="betaBadge" data-i18n-title="betaBadgeTitle" title="正式发布版 (v5.0.0)">v5.0.0</span>
+            <span class="badge-beta" id="popupBetaBadge" data-i18n="betaBadge" data-i18n-title="betaBadgeTitle" title="正式发布版 (v5.0.1)">v5.0.1</span>
           </div>
           <p class="subtitle" data-i18n="popupSubtitle">后台自动允许 · 无推荐自动续接 · 预设模型锁定</p>
         </div>
       </div>
       <div class="header-controls">
         <div class="appearance-inline">
-          <button type="button" id="btnOpenGitHub" class="btn secondary btn-sm github-btn" data-i18n="githubBtnLabel" data-i18n-title="githubBtnTitle" title="打开 GitHub 项目主页">GitHub</button>
-          <button type="button" id="btnOpenGuide" class="btn secondary btn-sm guide-btn" data-i18n="guideBtnLabel" data-i18n-title="guideBtnTitle">📖 教程</button>
+          <button type="button" id="btnOpenGitHub" class="btn secondary btn-header github-btn" data-i18n="githubBtnLabel" data-i18n-title="githubBtnTitle" title="打开 GitHub 项目主页">GitHub</button>
+          <button type="button" id="btnOpenGuide" class="btn secondary btn-header guide-btn" data-i18n="guideBtnLabel" data-i18n-title="guideBtnTitle">教程</button>
           <select id="language" class="select-lang" aria-label="Language">
             <option value="zh-CN">简体中文</option>
             <option value="zh-TW">繁體中文</option>
             <option value="en">English</option>
             <option value="ja">日本語</option>
           </select>
-          <button type="button" id="btnToggleTheme" class="btn secondary btn-sm theme-btn">🌙 深色模式</button>
+          <button type="button" id="btnToggleTheme" class="btn secondary btn-header theme-btn">深色模式</button>
         </div>
         <label class="switch" title="总开关" data-i18n-title="popupMasterTitle">
           <input type="checkbox" id="enabled" />
@@ -41,10 +41,10 @@
     <section class="card popup-guide-card" id="popupGuideCard" style="display: none;"></section>
 
     <section class="card cdp-auth-card" id="cdpAuthCard" style="display: none;">
-      <div class="cdp-auth-title" data-i18n="cdpAuthBannerTitle">⚡ 一键授权并开启 CDP 后台防冻结模式</div>
+      <div class="cdp-auth-title" data-i18n="cdpAuthBannerTitle">一键授权并开启 CDP 后台防冻结模式</div>
       <p class="cdp-auth-desc" data-i18n="cdpAuthBannerDesc">Chrome 要求在独立窗口点击确认 debugger 权限。授权后最小化也能满血运行并使用原生可信点击（页面顶部会出现 Chrome 调试提示条）。</p>
       <div class="cdp-auth-actions">
-        <button type="button" id="btnCdpGrantNow" class="btn primary btn-sm" data-i18n="cdpAuthGrantBtn">⚡ 立即授权并开启 CDP</button>
+        <button type="button" id="btnCdpGrantNow" class="btn primary btn-sm" data-i18n="cdpAuthGrantBtn">立即授权并开启 CDP</button>
         <button type="button" id="btnCdpAuthDismiss" class="btn ghost btn-sm" data-i18n="cdpAuthCloseBtn">暂不开启</button>
       </div>
     </section>
@@ -64,353 +64,378 @@
       </div>
     </section>
 
-    <div class="dashboard-grid">
-      <div class="dashboard-col-left">
-        <section class="card chat-control-card" id="chatControlCard" style="display: none;">
-          <div class="card-header-row">
-            <div class="chat-header-left">
-              <h2 data-i18n="secCurrentChat">当前对话独立控制</h2>
-              <span class="chat-id-pill" id="chatLabel" data-i18n="chatLabelNew">新对话</span>
+    <nav class="popup-tabs" id="popupTabs" role="tablist">
+      <button type="button" id="btnTabCore" class="popup-tab active" data-tab="core" role="tab" aria-selected="true" data-i18n="popupTabCore">常用控制</button>
+      <button type="button" id="btnTabModel" class="popup-tab" data-tab="model" role="tab" aria-selected="false" data-i18n="popupTabModel">模型与交接</button>
+      <button type="button" id="btnTabSafety" class="popup-tab" data-tab="safety" role="tab" aria-selected="false" data-i18n="popupTabSafety">安全与通知</button>
+      <button type="button" id="btnTabKeywords" class="popup-tab" data-tab="keywords" role="tab" aria-selected="false" data-i18n="popupTabKeywords">关键词</button>
+    </nav>
+
+    <!-- Tab 1: Essentials (Current Chat + Core Automation) -->
+    <div class="tab-panel active" id="tabPanelCore" data-tab-panel="core">
+      <div class="dashboard-grid">
+        <div class="dashboard-col-left">
+          <section class="card chat-control-card" id="chatControlCard" style="display: none;">
+            <div class="card-header-row">
+              <div class="chat-header-left">
+                <h2 data-i18n="secCurrentChat">当前对话独立控制</h2>
+                <span class="chat-id-pill" id="chatLabel" data-i18n="chatLabelNew">新对话</span>
+              </div>
+              <div class="chat-header-right">
+                <span class="chat-mode-tag" id="chatOverrideBadge" data-i18n="scopeFollowGlobal">跟随全局</span>
+                <button type="button" id="btnResetChatOverride" class="btn ghost btn-xs" data-i18n="scopeResetBtn" data-i18n-title="scopeResetTip" style="display: none;">恢复全局</button>
+              </div>
             </div>
-            <div class="chat-header-right">
-              <span class="chat-mode-tag" id="chatOverrideBadge" data-i18n="scopeFollowGlobal">跟随全局</span>
-              <button type="button" id="btnResetChatOverride" class="btn ghost btn-xs" data-i18n="scopeResetBtn" data-i18n-title="scopeResetTip" style="display: none;">恢复全局</button>
+
+            <div class="chat-toggle-grid">
+              <label class="chat-toggle-item">
+                <span data-i18n="hudRowMaster">插件状态</span>
+                <input type="checkbox" id="chatEnabled" />
+              </label>
+              <label class="chat-toggle-item">
+                <span data-i18n="hudRowAllow">自动始终允许</span>
+                <input type="checkbox" id="chatAutoAllow" />
+              </label>
+              <label class="chat-toggle-item">
+                <span data-i18n="hudRowContinue">自动点击继续</span>
+                <input type="checkbox" id="chatAutoContinue" />
+              </label>
+              <label class="chat-toggle-item">
+                <span data-i18n="hudRowBackground">后台切屏运行</span>
+                <input type="checkbox" id="chatBackgroundMode" />
+              </label>
+              <label class="chat-toggle-item">
+                <span data-i18n="hudRowSilentAudio">静音防休眠</span>
+                <input type="checkbox" id="chatSilentAudioKeepalive" />
+              </label>
+              <label class="chat-toggle-item">
+                <span data-i18n="hudRowNotif">桌面通知</span>
+                <input type="checkbox" id="chatStallAlertEnabled" />
+              </label>
+              <label class="chat-toggle-item">
+                <span data-i18n="hudRowStallRecover">超时自动续接</span>
+                <input type="checkbox" id="chatStallAutoRecoverEnabled" />
+              </label>
+              <label class="chat-toggle-item">
+                <span data-i18n="lblChatModelLock">锁定默认模型</span>
+                <input type="checkbox" id="chatModelLockEnabled" />
+              </label>
+              <label class="chat-toggle-item span-2">
+                <span data-i18n="lblChatErrorBranch">超次报错新分支</span>
+                <input type="checkbox" id="chatAutoBranchOnRepeatedError" />
+              </label>
             </div>
-          </div>
 
-          <div class="chat-toggle-grid">
-            <label class="chat-toggle-item">
-              <span data-i18n="hudRowMaster">插件状态</span>
-              <input type="checkbox" id="chatEnabled" />
-            </label>
-            <label class="chat-toggle-item">
-              <span data-i18n="hudRowAllow">自动始终允许</span>
-              <input type="checkbox" id="chatAutoAllow" />
-            </label>
-            <label class="chat-toggle-item">
-              <span data-i18n="hudRowContinue">自动点击继续</span>
-              <input type="checkbox" id="chatAutoContinue" />
-            </label>
-            <label class="chat-toggle-item">
-              <span data-i18n="hudRowBackground">后台切屏运行</span>
-              <input type="checkbox" id="chatBackgroundMode" />
-            </label>
-            <label class="chat-toggle-item">
-              <span data-i18n="hudRowSilentAudio">静音防休眠</span>
-              <input type="checkbox" id="chatSilentAudioKeepalive" />
-            </label>
-            <label class="chat-toggle-item">
-              <span data-i18n="hudRowNotif">桌面通知</span>
-              <input type="checkbox" id="chatStallAlertEnabled" />
-            </label>
-            <label class="chat-toggle-item">
-              <span data-i18n="hudRowStallRecover">超时自动续接</span>
-              <input type="checkbox" id="chatStallAutoRecoverEnabled" />
-            </label>
-            <label class="chat-toggle-item">
-              <span data-i18n="lblChatModelLock">锁定默认模型</span>
-              <input type="checkbox" id="chatModelLockEnabled" />
-            </label>
-            <label class="chat-toggle-item">
-              <span data-i18n="lblChatErrorBranch">超次报错新分支</span>
-              <input type="checkbox" id="chatAutoBranchOnRepeatedError" />
-            </label>
-          </div>
-
-          <div class="chat-action-row">
-            <button type="button" id="btnChatEmergency" class="btn danger btn-sm" data-i18n="chatEmergencyBtn">仅停本对话</button>
-          </div>
-        </section>
-
-        <section class="card">
-          <h2 data-i18n="secModelLock">默认模型锁定与自动切换</h2>
-          <label class="toggle-row">
-            <span data-i18n="lblModelLockEnable">启用默认模型锁定（偏离自动切回，不可用时报错停止）</span>
-            <input type="checkbox" id="modelLockEnabled" />
-          </label>
-          <p class="hint-text" data-i18n="modelPresetHint">直接点选预设模型（无需自动抓取，彻底避免乱码）</p>
-          <div class="model-preset-chips" id="modelPresetChips"></div>
-          <div class="thinking-level-block">
-            <span class="sub-section-label" data-i18n="lblThinkingLevel">思考等级（Thinking Level）</span>
-            <div class="thinking-level-chips" id="thinkingLevelChips"></div>
-          </div>
-          <div class="model-input-bar">
-            <input type="text" id="preferredModel" maxlength="80" placeholder="例如：Auto、4 Hydrogen、4 Neon、4 Carbon" data-i18n-placeholder="phPreferredModel" />
-            <button type="button" id="btnSwitchModelNow" class="btn secondary btn-sm" data-i18n="btnSwitchModelNow">🔄 立即切回</button>
-          </div>
-        </section>
-
-        <section class="card">
-          <h2 data-i18n="lblHandoffSection">自动总结交接并换新对话</h2>
-          <label class="field">
-            <span data-i18n="lblHandoffMode">换新对话模式（灰：关闭 / 黄：半自动提醒 / 绿：全自动）</span>
-            <select id="handoffMode">
-              <option value="off" data-i18n="handoffModeOff">关闭</option>
-              <option value="semi" data-i18n="handoffModeSemi">半自动</option>
-              <option value="auto" data-i18n="handoffModeAuto">全自动</option>
-            </select>
-          </label>
-          <div class="grid-2">
-            <label class="field">
-              <span data-i18n="lblHandoffTurnThreshold">触发轮数阈值 (推荐 15 轮)</span>
-              <input type="number" id="handoffTurnThreshold" min="5" max="100" step="1" />
-              <div class="model-preset-chips handoff-turn-presets" id="handoffTurnPresets"></div>
-            </label>
-            <label class="field">
-              <span data-i18n="lblHandoffPressureThreshold">估算上下文压力阈值 (%)</span>
-              <input type="number" id="handoffPressureThreshold" min="30" max="98" step="1" />
-            </label>
-          </div>
-          <label class="field">
-            <span data-i18n="lblHandoffMcpName">目标 @MCP 名称（留空自动识别当前对话）</span>
-            <input type="text" id="handoffMcpName" maxlength="80" placeholder="自动识别（如 Desktop Commander）" data-i18n-placeholder="phHandoffMcpName" />
-          </label>
-        </section>
-      </div>
-
-      <div class="dashboard-col-right">
-        <section class="card">
-          <h2 data-i18n="secCore">核心自动化</h2>
-          <label class="toggle-row">
-            <span data-i18n="lblAutoAllow">自动点击 MCP「始终允许」</span>
-            <input type="checkbox" id="autoAllow" />
-          </label>
-          <label class="toggle-row">
-            <span data-i18n="lblAutoContinue">自动点击下方「继续」按钮</span>
-            <input type="checkbox" id="autoContinue" />
-          </label>
-          <label class="toggle-row sub">
-            <span data-i18n="lblAutoTypeContinueNoChip">AI 忘记弹出右下角推荐对话时自动输入「继续」</span>
-            <input type="checkbox" id="autoTypeContinueWhenNoChip" />
-          </label>
-          <label class="toggle-row sub">
-            <span data-i18n="lblAutoClickFollowUpCards">自动点击底部推荐建议卡片（关闭可防止自动链式跑完后续步骤）</span>
-            <input type="checkbox" id="autoClickFollowUpCards" />
-          </label>
-          <label class="toggle-row">
-            <span data-i18n="lblAutoErrorRecover">自动检测异常报错并点击重试/加载键继续</span>
-            <input type="checkbox" id="autoErrorRecoverEnabled" />
-          </label>
-          <label class="toggle-row sub">
-            <span data-i18n="lblAutoBranchOnError">连续报错重试超过阈值时自动从此展开新分支继续</span>
-            <input type="checkbox" id="autoBranchOnRepeatedError" />
-          </label>
-          <label class="toggle-row">
-            <span data-i18n="lblBgMode">后台静默运行（切屏 / 最小化不中断）</span>
-            <input type="checkbox" id="backgroundMode" />
-          </label>
-          <label class="toggle-row sub">
-            <span data-i18n="lblBgStealthKeepalive">无感防节流引擎（WebRTC 免手势保活 + Worker 心跳 + Web Lock，零侵入页面）</span>
-            <input type="checkbox" id="bgStealthKeepalive" />
-          </label>
-          <label class="toggle-row sub">
-            <span data-i18n="lblCdpKeepalive">内核级防冻结引擎 CDP 模式（最小化满血运行 + 原生点击，开启后顶部有调试提示条）</span>
-            <input type="checkbox" id="cdpKeepaliveEnabled" />
-          </label>
-          <div class="toggle-row sub audio-keepalive-row">
-            <label class="audio-keepalive-label" for="silentAudioKeepalive">
-              <span data-i18n="lblSilentAudioKeepalive">静音保活音轨（防 Chrome 后台 5 分钟休眠/冻结，完全无声）</span>
-            </label>
-            <div class="audio-keepalive-controls">
-              <button type="button" id="btnSilentAudioWhyPopup" class="btn ghost btn-xs audio-why-pill" data-i18n="silentAudioWhyBtn" data-i18n-title="silentAudioWhyTip">? 为什么有音频</button>
-              <input type="checkbox" id="silentAudioKeepalive" />
+            <div class="chat-action-row">
+              <button type="button" id="btnChatEmergency" class="btn danger btn-sm" data-i18n="chatEmergencyBtn">仅停本对话</button>
             </div>
-          </div>
-          <div class="audio-why-card" id="silentAudioWhyCard" style="display: none;">
-            <div class="audio-why-title" data-i18n="silentAudioWhyTitle">🔊 为什么标签页会显示 🔊 图标？</div>
-            <div class="audio-why-lead" data-i18n="silentAudioWhyLead">这是 Chrome 后台防休眠保活机制，全程完全无声。</div>
-            <p class="audio-why-body" data-i18n="silentAudioWhyBody1">Chrome 会自动冻结切到后台超过 5 分钟的普通网页，导致 Gemini 暂停。正在播放音频的标签页不会被冻结。</p>
-            <p class="audio-why-body" data-i18n="silentAudioWhyBody2">开启后插件会通过 Web Audio 播放人耳听不到的极低电平无声音轨，不影响听歌看视频；关闭开关或离开页面即停止，🔊 图标随即消失。</p>
-          </div>
-          <label class="toggle-row">
-            <span data-i18n="lblShowHud">在 Gemini 页面显示悬浮窗</span>
-            <input type="checkbox" id="showHud" />
-          </label>
-        </section>
+          </section>
 
-        <section class="card action-dock-card">
-          <div class="quick-actions-4">
-            <button type="button" id="btnEmergency" class="btn danger" data-i18n="btnEmergency">紧急停止</button>
-            <button type="button" id="btnEmergencyAll" class="btn danger-outline" data-i18n="btnEmergencyAll">停止全部对话</button>
-            <button type="button" id="btnResetBreaker" class="btn secondary" data-i18n="btnResetBreaker">解除熔断</button>
-            <button type="button" id="btnResetStats" class="btn secondary" data-i18n="btnResetStats">清零计数</button>
-            <button type="button" id="btnResetHudPos" class="btn secondary btn-span-2" data-i18n="btnResetHudPos">复位悬浮窗</button>
-          </div>
-          <footer class="footer">
-            <button type="button" id="btnDefaults" class="btn ghost" data-i18n="btnDefaults">恢复默认</button>
-            <button type="button" id="btnSave" class="btn primary" data-i18n="btnSave">保存设置</button>
-          </footer>
-        </section>
+          <section class="card">
+            <h2 data-i18n="hudRowBackground">后台切屏运行</h2>
+            <label class="toggle-row">
+              <span data-i18n="lblBgMode">后台静默运行（切屏 / 最小化不中断）</span>
+              <input type="checkbox" id="backgroundMode" />
+            </label>
+            <label class="toggle-row sub">
+              <span data-i18n="lblBgStealthKeepalive">无感防节流引擎（WebRTC 免手势保活 + Worker 心跳 + Web Lock，零侵入页面）</span>
+              <input type="checkbox" id="bgStealthKeepalive" />
+            </label>
+            <label class="toggle-row sub">
+              <span data-i18n="lblCdpKeepalive">内核级防冻结引擎 CDP 模式（最小化满血运行 + 原生点击，开启后顶部有调试提示条）</span>
+              <input type="checkbox" id="cdpKeepaliveEnabled" />
+            </label>
+            <div class="toggle-row sub audio-keepalive-row">
+              <label class="audio-keepalive-label" for="silentAudioKeepalive">
+                <span data-i18n="lblSilentAudioKeepalive">静音保活音轨（防 Chrome 后台 5 分钟休眠/冻结，完全无声）</span>
+              </label>
+              <div class="audio-keepalive-controls">
+                <button type="button" id="btnSilentAudioWhyPopup" class="btn ghost btn-xs audio-why-pill" data-i18n="silentAudioWhyBtn" data-i18n-title="silentAudioWhyTip">? 为什么有音频</button>
+                <input type="checkbox" id="silentAudioKeepalive" />
+              </div>
+            </div>
+            <div class="audio-why-card" id="silentAudioWhyCard" style="display: none;">
+              <div class="audio-why-title" data-i18n="silentAudioWhyTitle">为什么标签页会显示音频图标？</div>
+              <div class="audio-why-lead" data-i18n="silentAudioWhyLead">这是 Chrome 后台防休眠保活机制，全程完全无声。</div>
+              <p class="audio-why-body" data-i18n="silentAudioWhyBody1">Chrome 会自动冻结切到后台超过 5 分钟的普通网页，导致 Gemini 暂停。正在播放音频的标签页不会被冻结。</p>
+              <p class="audio-why-body" data-i18n="silentAudioWhyBody2">开启后插件会通过 Web Audio 播放人耳听不到的极低电平无声音轨，不影响听歌看视频；关闭开关或离开页面即停止，音频图标随即消失。</p>
+            </div>
+            <label class="toggle-row sub">
+              <span data-i18n="lblPreventDiscard">防止 Chrome 休眠丢弃 Gemini 标签页</span>
+              <input type="checkbox" id="preventTabDiscard" />
+            </label>
+            <label class="toggle-row">
+              <span data-i18n="lblShowHud">在 Gemini 页面显示悬浮窗</span>
+              <input type="checkbox" id="showHud" />
+            </label>
+          </section>
+        </div>
+
+        <div class="dashboard-col-right">
+          <section class="card">
+            <h2 data-i18n="secCore">核心自动化</h2>
+            <label class="toggle-row">
+              <span data-i18n="lblAutoAllow">自动点击 MCP「始终允许」</span>
+              <input type="checkbox" id="autoAllow" />
+            </label>
+            <label class="toggle-row sub">
+              <span data-i18n="lblPreferAlways">优先选择「始终允许」（推荐）</span>
+              <input type="checkbox" id="preferAlwaysAllow" />
+            </label>
+            <label class="toggle-row sub">
+              <span data-i18n="lblFallbackSingle">无始终允许时回退点「允许一次」</span>
+              <input type="checkbox" id="fallbackSingleAllow" />
+            </label>
+            <label class="toggle-row">
+              <span data-i18n="lblAutoContinue">自动点击下方「继续」按钮</span>
+              <input type="checkbox" id="autoContinue" />
+            </label>
+            <label class="toggle-row sub">
+              <span data-i18n="lblAutoTypeContinueNoChip">AI 忘记弹出右下角推荐对话时自动输入「继续」</span>
+              <input type="checkbox" id="autoTypeContinueWhenNoChip" />
+            </label>
+            <label class="toggle-row sub">
+              <span data-i18n="lblAutoClickFollowUpCards">自动点击底部推荐建议卡片（关闭可防止自动链式跑完后续步骤）</span>
+              <input type="checkbox" id="autoClickFollowUpCards" />
+            </label>
+            <label class="toggle-row">
+              <span data-i18n="lblAutoErrorRecover">自动检测异常报错并点击重试/加载键继续</span>
+              <input type="checkbox" id="autoErrorRecoverEnabled" />
+            </label>
+            <label class="toggle-row sub">
+              <span data-i18n="lblAutoBranchOnError">连续报错重试超过阈值时自动从此展开新分支继续</span>
+              <input type="checkbox" id="autoBranchOnRepeatedError" />
+            </label>
+          </section>
+
+          <section class="card utility-bar-card">
+            <div class="utility-actions-3">
+              <button type="button" id="btnEmergencyAll" class="btn danger-outline btn-sm" data-i18n="btnEmergencyAll">停止全部对话</button>
+              <button type="button" id="btnResetStats" class="btn secondary btn-sm" data-i18n="btnResetStats">清零计数</button>
+              <button type="button" id="btnResetHudPos" class="btn secondary btn-sm" data-i18n="btnResetHudPos">复位悬浮窗</button>
+            </div>
+          </section>
+        </div>
       </div>
     </div>
 
-    <div class="drawer-stack">
-      <details class="card advanced-card keyword-manager-card" id="keywordManagerCard">
-        <summary class="advanced-summary">
-          <span>🏷 <span data-i18n="secKeywordManager">检测关键词可视化管理</span></span>
-          <span class="summary-chevron" aria-hidden="true">▾</span>
-        </summary>
-        <div class="advanced-body keyword-manager-body">
-          <div class="kw-header-row">
-            <div class="kw-tabs" id="keywordGroupTabs" role="tablist"></div>
-            <button type="button" id="btnRestoreGroupKeywords" class="btn ghost btn-xs" data-i18n="kwRestoreGroupBtn">恢复本组默认词</button>
-          </div>
-          <p class="hint-text kw-group-desc" id="keywordGroupDesc"></p>
-          <div class="kw-controls-row">
-            <input type="text" id="keywordFilterInput" class="kw-input" maxlength="60" placeholder="搜索/筛选当前分组关键词..." data-i18n-placeholder="kwSearchPlaceholder" />
-            <div class="kw-add-row">
-              <input type="text" id="keywordAddInput" class="kw-input" maxlength="80" placeholder="输入新关键词（回车添加）" data-i18n-placeholder="kwAddPlaceholder" />
-              <button type="button" id="btnAddKeyword" class="btn secondary btn-sm" data-i18n="kwAddBtn">+ 添加</button>
+    <!-- Tab 2: Model Lock & Auto-Handoff -->
+    <div class="tab-panel" id="tabPanelModel" data-tab-panel="model">
+      <div class="dashboard-grid">
+        <div class="dashboard-col-left">
+          <section class="card">
+            <h2 data-i18n="secModelLock">默认模型锁定与自动切换</h2>
+            <label class="toggle-row">
+              <span data-i18n="lblModelLockEnable">启用默认模型锁定（偏离自动切回，不可用时报错停止）</span>
+              <input type="checkbox" id="modelLockEnabled" />
+            </label>
+            <p class="hint-text" data-i18n="modelPresetHint">直接点选预设模型（无需自动抓取，彻底避免乱码）</p>
+            <div class="model-preset-chips" id="modelPresetChips"></div>
+            <div class="thinking-level-block">
+              <span class="sub-section-label" data-i18n="lblThinkingLevel">思考等级（Thinking Level）</span>
+              <div class="thinking-level-chips" id="thinkingLevelChips"></div>
             </div>
-          </div>
-          <div class="kw-summary" id="keywordCountSummary"></div>
-          <div class="kw-chip-list" id="keywordChipList"></div>
-        </div>
-      </details>
-
-      <details class="card advanced-card" id="advancedSettingsDetails">
-          <summary class="advanced-summary">
-            <span>⚙ <span data-i18n="secAdvanced">高级与安全设置</span></span>
-            <span class="summary-chevron" aria-hidden="true">▾</span>
-          </summary>
-          <div class="advanced-body">
-            <div class="advanced-group">
-              <h3 data-i18n="secCore">核心自动化</h3>
-              <label class="toggle-row">
-                <span data-i18n="lblPreferAlways">优先选择「始终允许」（推荐）</span>
-                <input type="checkbox" id="preferAlwaysAllow" />
-              </label>
-              <label class="toggle-row">
-                <span data-i18n="lblFallbackSingle">无始终允许时回退点「允许一次」</span>
-                <input type="checkbox" id="fallbackSingleAllow" />
-              </label>
-              <label class="toggle-row">
-                <span data-i18n="lblPreventDiscard">防止 Chrome 休眠丢弃 Gemini 标签页</span>
-                <input type="checkbox" id="preventTabDiscard" />
-              </label>
-              <div class="grid-2">
-                <label class="field">
-                  <span data-i18n="lblMissingChipDelay">无推荐对话等待 (秒)</span>
-                  <input type="number" id="missingChipContinueDelaySec" min="1" max="60" step="1" />
-                </label>
-                <label class="field">
-                  <span data-i18n="lblModelMaxRetries">切回失败重试上限</span>
-                  <input type="number" id="maxModelSwitchRetries" min="1" max="10" step="1" />
-                </label>
-              </div>
-              <div class="grid-2">
-                <label class="field">
-                  <span data-i18n="lblErrorBranchThreshold">触发新分支连续报错阈值 (次)</span>
-                  <input type="number" id="errorBranchThreshold" min="3" max="50" step="1" />
-                </label>
-                <label class="field">
-                  <span data-i18n="lblMaxErrorBranches">单次任务最多自动分支次数</span>
-                  <input type="number" id="maxErrorBranchesPerTask" min="1" max="5" step="1" />
-                </label>
-              </div>
+            <div class="model-input-bar">
+              <input type="text" id="preferredModel" maxlength="80" placeholder="例如：Auto、4 Hydrogen、4 Neon、4 Carbon" data-i18n-placeholder="phPreferredModel" />
+              <button type="button" id="btnSwitchModelNow" class="btn secondary btn-sm" data-i18n="btnSwitchModelNow">立即切回</button>
+            </div>
+            <div class="grid-2">
               <label class="field">
-                <span data-i18n="lblMissingChipPrompt">无推荐对话时自动发送文字</span>
-                <input type="text" id="missingChipContinuePrompt" maxlength="200" placeholder="默认：继续" data-i18n-placeholder="phMissingChipPrompt" />
+                <span data-i18n="lblModelMaxRetries">切回失败重试上限</span>
+                <input type="number" id="maxModelSwitchRetries" min="1" max="10" step="1" />
               </label>
-              <label class="toggle-row">
+              <label class="toggle-row compact-toggle">
                 <span data-i18n="lblStopOnModelUnavailable">目标模型不可用或反复被切回时立即报错停止</span>
                 <input type="checkbox" id="stopOnModelUnavailable" />
               </label>
             </div>
+          </section>
+        </div>
 
-            <div class="advanced-group">
-              <div class="card-header-row">
-                <h3 data-i18n="secNotif">桌面通知提醒 (连接超时 / 卡死)</h3>
-                <button type="button" id="btnToggleNotif" class="btn secondary btn-xs" data-i18n="btnNotifOn">桌面通知：开启</button>
-              </div>
-              <label class="toggle-row">
-                <span data-i18n="lblStallEnable">连接 / 卡死超时发送电脑桌面通知</span>
-                <input type="checkbox" id="stallAlertEnabled" />
-              </label>
-              <div class="inline-field">
-                <label class="field">
-                  <span data-i18n="lblStallMinutes">连接超时提醒阈值 (分钟)</span>
-                  <input type="number" id="stallAlertMinutes" min="1" max="60" step="1" />
-                </label>
-                <button type="button" id="btnTestNotif" class="btn secondary btn-sm" data-i18n="btnTestNotif">测试通知</button>
-              </div>
-              <label class="toggle-row">
-                <span data-i18n="lblStallRecoverEnable">超时卡住时自动终止对话并发送续接文字</span>
-                <input type="checkbox" id="stallAutoRecoverEnabled" />
-              </label>
-              <div class="grid-2">
-                <label class="field">
-                  <span data-i18n="lblStallRecoverMinutes">自动终止续接阈值 (分钟)</span>
-                  <input type="number" id="stallAutoRecoverMinutes" min="1" max="60" step="1" />
-                </label>
-                <label class="field">
-                  <span data-i18n="lblStallRecoverMax">单次任务最多自动恢复次数</span>
-                  <input type="number" id="maxStallRecoveriesPerTask" min="1" max="20" step="1" />
-                </label>
-              </div>
+        <div class="dashboard-col-right">
+          <section class="card">
+            <h2 data-i18n="lblHandoffSection">自动总结交接并换新对话</h2>
+            <label class="field">
+              <span data-i18n="lblHandoffMode">换新对话模式（灰：关闭 / 黄：半自动提醒 / 绿：全自动）</span>
+              <select id="handoffMode">
+                <option value="off" data-i18n="handoffModeOff">关闭</option>
+                <option value="semi" data-i18n="handoffModeSemi">半自动</option>
+                <option value="auto" data-i18n="handoffModeAuto">全自动</option>
+              </select>
+            </label>
+            <div class="grid-2">
               <label class="field">
-                <span data-i18n="lblStallRecoverPrompt">自定义续接发送文字</span>
-                <input type="text" id="stallAutoRecoverPrompt" maxlength="200" placeholder="默认：继续，刚才mcp连接断开了" data-i18n-placeholder="phStallRecoverPrompt" />
-              </label>
-              <button type="button" id="btnForceRecover" class="btn secondary btn-sm" data-i18n="popupBtnForceRecover">⚡ 立即终止并发送续接文字</button>
-            </div>
-
-            <div class="advanced-group">
-              <h3 data-i18n="secBreaker">防刷额度熔断保护</h3>
-              <div class="grid-2">
-                <label class="field">
-                  <span data-i18n="lblMaxTask">单次任务继续上限</span>
-                  <input type="number" id="maxContinuesPerTask" min="1" max="100" step="1" />
-                </label>
-                <label class="field">
-                  <span data-i18n="lblDailyCap">每日继续总上限 (0=无上限)</span>
-                  <input type="number" id="dailyContinueLimit" min="0" max="10000" step="1" />
-                </label>
-                <label class="field">
-                  <span data-i18n="lblCooldown">继续冷却 (秒)</span>
-                  <input type="number" id="continueCooldownSec" min="1" max="120" step="0.5" />
-                </label>
-                <label class="field">
-                  <span data-i18n="lblSettle">输出停稳等待 (秒)</span>
-                  <input type="number" id="idleSettleSec" min="0.5" max="30" step="0.2" />
-                </label>
-              </div>
-              <label class="toggle-row">
-                <span data-i18n="lblStopCompletion">检测到「全部完成」等完工信号时跳过继续</span>
-                <input type="checkbox" id="stopOnCompletionCues" />
-              </label>
-              <label class="toggle-row">
-                <span data-i18n="lblStopStagnant">输出无新进展 / 重复时自动熔断</span>
-                <input type="checkbox" id="stopOnStagnantOutput" />
-              </label>
-              <label class="toggle-row">
-                <span data-i18n="lblStopQuota">检测到限流 / 额度 / 报错提示时立刻熔断</span>
-                <input type="checkbox" id="stopOnQuotaOrError" />
-              </label>
-              <label class="toggle-row">
-                <span data-i18n="lblStopOnHighRiskActions">高风险操作停机闸门（遇 git commit / push / 删除 / 发布 / 建库暂停确认）</span>
-                <input type="checkbox" id="stopOnHighRiskActions" />
-              </label>
-              <label class="toggle-row">
-                <span data-i18n="lblHumanPacing">拟人防降速节流（随机延迟 + 逐字输入，降低限流风险）</span>
-                <input type="checkbox" id="humanPacingEnabled" />
-              </label>
-            </div>
-
-            <div class="advanced-group">
-              <h3 data-i18n="secCustom">自定义匹配词（可选，换行或逗号分隔）</h3>
-              <label class="field">
-                <span data-i18n="lblCustomAllow">额外「始终允许」关键词</span>
-                <textarea id="customAlwaysAllowKeywords" rows="2" placeholder="例如：始终同意、允许此工具" data-i18n-placeholder="phCustomAllow"></textarea>
+                <span data-i18n="lblHandoffTurnThreshold">触发轮数阈值 (推荐 15 轮)</span>
+                <input type="number" id="handoffTurnThreshold" min="5" max="100" step="1" />
+                <div class="model-preset-chips handoff-turn-presets" id="handoffTurnPresets"></div>
               </label>
               <label class="field">
-                <span data-i18n="lblCustomCont">额外「继续」关键词</span>
-                <textarea id="customContinueKeywords" rows="2" placeholder="例如：继续下一步、接着写" data-i18n-placeholder="phCustomCont"></textarea>
+                <span data-i18n="lblHandoffPressureThreshold">估算上下文压力阈值 (%)</span>
+                <input type="number" id="handoffPressureThreshold" min="30" max="98" step="1" />
               </label>
             </div>
-          </div>
-      </details>
+            <label class="field">
+              <span data-i18n="lblHandoffMcpName">目标 @MCP 名称（留空自动识别当前对话）</span>
+              <input type="text" id="handoffMcpName" maxlength="80" placeholder="自动识别（如 Desktop Commander）" data-i18n-placeholder="phHandoffMcpName" />
+            </label>
+          </section>
+        </div>
+      </div>
     </div>
+
+    <!-- Tab 3: Safety, Breaker & Notifications -->
+    <div class="tab-panel" id="tabPanelSafety" data-tab-panel="safety">
+      <div class="dashboard-grid" id="advancedSettingsDetails">
+        <div class="dashboard-col-left">
+          <section class="card">
+            <h2 data-i18n="secBreaker">防刷额度熔断保护</h2>
+            <div class="grid-2">
+              <label class="field">
+                <span data-i18n="lblMaxTask">单次任务继续上限</span>
+                <input type="number" id="maxContinuesPerTask" min="1" max="100" step="1" />
+              </label>
+              <label class="field">
+                <span data-i18n="lblDailyCap">每日继续总上限 (0=无上限)</span>
+                <input type="number" id="dailyContinueLimit" min="0" max="10000" step="1" />
+              </label>
+              <label class="field">
+                <span data-i18n="lblCooldown">继续冷却 (秒)</span>
+                <input type="number" id="continueCooldownSec" min="1" max="120" step="0.5" />
+              </label>
+              <label class="field">
+                <span data-i18n="lblSettle">输出停稳等待 (秒)</span>
+                <input type="number" id="idleSettleSec" min="0.5" max="30" step="0.2" />
+              </label>
+            </div>
+            <label class="toggle-row">
+              <span data-i18n="lblStopCompletion">检测到「全部完成」等完工信号时跳过继续</span>
+              <input type="checkbox" id="stopOnCompletionCues" />
+            </label>
+            <label class="toggle-row">
+              <span data-i18n="lblStopStagnant">输出无新进展 / 重复时自动熔断</span>
+              <input type="checkbox" id="stopOnStagnantOutput" />
+            </label>
+            <label class="toggle-row">
+              <span data-i18n="lblStopQuota">检测到限流 / 额度 / 报错提示时立刻熔断</span>
+              <input type="checkbox" id="stopOnQuotaOrError" />
+            </label>
+            <label class="toggle-row">
+              <span data-i18n="lblStopOnHighRiskActions">高风险操作停机闸门（遇 git commit / push / 删除 / 发布暂停确认）</span>
+              <input type="checkbox" id="stopOnHighRiskActions" />
+            </label>
+            <label class="toggle-row">
+              <span data-i18n="lblHumanPacing">拟人防降速节流（随机延迟 + 逐字输入，降低限流风险）</span>
+              <input type="checkbox" id="humanPacingEnabled" />
+            </label>
+          </section>
+        </div>
+
+        <div class="dashboard-col-right">
+          <section class="card">
+            <div class="card-header-row">
+              <h2 data-i18n="secNotif">桌面通知提醒 (连接超时 / 卡死)</h2>
+              <button type="button" id="btnToggleNotif" class="btn secondary btn-xs" data-i18n="btnNotifOn">桌面通知：开启</button>
+            </div>
+            <label class="toggle-row">
+              <span data-i18n="lblStallEnable">连接 / 卡死超时发送电脑桌面通知</span>
+              <input type="checkbox" id="stallAlertEnabled" />
+            </label>
+            <div class="inline-field">
+              <label class="field">
+                <span data-i18n="lblStallMinutes">连接超时提醒阈值 (分钟)</span>
+                <input type="number" id="stallAlertMinutes" min="1" max="60" step="1" />
+              </label>
+              <button type="button" id="btnTestNotif" class="btn secondary btn-sm" data-i18n="btnTestNotif">测试通知</button>
+            </div>
+            <label class="toggle-row">
+              <span data-i18n="lblStallRecoverEnable">超时卡住时自动终止对话并发送续接文字</span>
+              <input type="checkbox" id="stallAutoRecoverEnabled" />
+            </label>
+            <div class="grid-2">
+              <label class="field">
+                <span data-i18n="lblStallRecoverMinutes">自动终止续接阈值 (分钟)</span>
+                <input type="number" id="stallAutoRecoverMinutes" min="1" max="60" step="1" />
+              </label>
+              <label class="field">
+                <span data-i18n="lblStallRecoverMax">单次任务最多自动恢复次数</span>
+                <input type="number" id="maxStallRecoveriesPerTask" min="1" max="20" step="1" />
+              </label>
+            </div>
+            <label class="field">
+              <span data-i18n="lblStallRecoverPrompt">自定义续接发送文字</span>
+              <input type="text" id="stallAutoRecoverPrompt" maxlength="200" placeholder="默认：继续，刚才mcp连接断开了" data-i18n-placeholder="phStallRecoverPrompt" />
+            </label>
+            <button type="button" id="btnForceRecover" class="btn secondary btn-sm" data-i18n="popupBtnForceRecover">立即终止并发送续接文字</button>
+
+            <div class="grid-2">
+              <label class="field">
+                <span data-i18n="lblMissingChipDelay">无推荐对话等待 (秒)</span>
+                <input type="number" id="missingChipContinueDelaySec" min="1" max="60" step="1" />
+              </label>
+              <label class="field">
+                <span data-i18n="lblErrorBranchThreshold">触发新分支连续报错阈值 (次)</span>
+                <input type="number" id="errorBranchThreshold" min="3" max="50" step="1" />
+              </label>
+            </div>
+            <div class="grid-2">
+              <label class="field">
+                <span data-i18n="lblMissingChipPrompt">无推荐对话时自动发送文字</span>
+                <input type="text" id="missingChipContinuePrompt" maxlength="200" placeholder="默认：继续" data-i18n-placeholder="phMissingChipPrompt" />
+              </label>
+              <label class="field">
+                <span data-i18n="lblMaxErrorBranches">单次任务最多自动分支次数</span>
+                <input type="number" id="maxErrorBranchesPerTask" min="1" max="5" step="1" />
+              </label>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab 4: Keyword Manager & Custom Rules -->
+    <div class="tab-panel" id="tabPanelKeywords" data-tab-panel="keywords">
+      <section class="card keyword-manager-card" id="keywordManagerCard">
+        <div class="card-header-row">
+          <h2 data-i18n="secKeywordManager">检测关键词可视化管理</h2>
+          <button type="button" id="btnRestoreGroupKeywords" class="btn ghost btn-xs" data-i18n="kwRestoreGroupBtn">恢复本组默认词</button>
+        </div>
+        <div class="kw-tabs" id="keywordGroupTabs" role="tablist"></div>
+        <p class="hint-text kw-group-desc" id="keywordGroupDesc"></p>
+        <div class="kw-controls-row">
+          <input type="text" id="keywordFilterInput" class="kw-input" maxlength="60" placeholder="搜索/筛选当前分组关键词..." data-i18n-placeholder="kwSearchPlaceholder" />
+          <div class="kw-add-row">
+            <input type="text" id="keywordAddInput" class="kw-input" maxlength="80" placeholder="输入新关键词（回车添加）" data-i18n-placeholder="kwAddPlaceholder" />
+            <button type="button" id="btnAddKeyword" class="btn secondary btn-sm" data-i18n="kwAddBtn">+ 添加</button>
+          </div>
+        </div>
+        <div class="kw-summary" id="keywordCountSummary"></div>
+        <div class="kw-chip-list" id="keywordChipList"></div>
+
+        <div class="advanced-group custom-kw-group">
+          <h3 data-i18n="secCustom">自定义匹配词（可选，换行或逗号分隔）</h3>
+          <div class="grid-2">
+            <label class="field">
+              <span data-i18n="lblCustomAllow">额外「始终允许」关键词</span>
+              <textarea id="customAlwaysAllowKeywords" rows="2" placeholder="例如：始终同意、允许此工具" data-i18n-placeholder="phCustomAllow"></textarea>
+            </label>
+            <label class="field">
+              <span data-i18n="lblCustomCont">额外「继续」关键词</span>
+              <textarea id="customContinueKeywords" rows="2" placeholder="例如：继续下一步、接着写" data-i18n-placeholder="phCustomCont"></textarea>
+            </label>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="card action-dock-card popup-footer-dock">
+      <div class="footer-dock-row">
+        <button type="button" id="btnEmergency" class="btn danger btn-sm" data-i18n="btnEmergency">紧急停止</button>
+        <button type="button" id="btnResetBreaker" class="btn secondary btn-sm" data-i18n="btnResetBreaker">解除熔断</button>
+        <button type="button" id="btnDefaults" class="btn ghost btn-sm" data-i18n="btnDefaults">恢复默认</button>
+        <button type="button" id="btnSave" class="btn primary btn-sm" data-i18n="btnSave">保存设置</button>
+      </div>
+    </section>
+
     <div id="toast" class="toast" aria-live="polite"></div>
   </div>
 

@@ -128,9 +128,13 @@
         const turnFp = computeResponseFingerprint(turns) || '';
         const hasConnecting = Boolean(this.detectConnectingStatus(roots, turns, userQueries));
         const hasToolOrThinking = hasActiveToolOrThinking(this.doc, this.win, roots, turns);
-        const graceMs = isBg
+        const hasLiveSendBtn = Boolean(findSendButton(this.doc, this.win, roots));
+        let graceMs = isBg
           ? Math.max(2200, this.settings.idleSettleMs)
           : Math.max(2800, this.settings.idleSettleMs + 800);
+        if (hasLiveSendBtn && !hasConnecting && !hasToolOrThinking) {
+          graceMs = Math.min(graceMs, 1400);
+        }
 
         if (this.bgNoStopSinceAt === 0 || turnFp !== this.bgNoStopTurnFp) {
           this.bgNoStopSinceAt = now;
@@ -713,20 +717,10 @@
           const fallbackDeadlineMs = targetSendSettleMs + STALL_SEND_FALLBACK_MS;
 
           if (sendBtn) {
-            if (this.cdpState === 'active' && this.onMainWorldClick) {
-              this.triggerMainWorldClick(sendBtn, 1, 'send', 'Send', {
-                prevQueryCount: stallQueries.length,
-                manual: Boolean(sr.manual)
-              });
-            } else {
-              this.clickFn(sendBtn, this.win, 1, this.randomFn);
-              if (!inputEl || readPromptInputText(inputEl).length > 0) {
-                this.triggerMainWorldClick(sendBtn, 2, 'send', 'Send', {
-                  prevQueryCount: stallQueries.length,
-                  manual: Boolean(sr.manual)
-                });
-              }
-            }
+            this.dispatchSingleSendClick(sendBtn, inputEl, now, {
+              prevQueryCount: stallQueries.length,
+              manual: Boolean(sr.manual)
+            });
             method = 'button';
             targetEl = sendBtn;
           } else if (sinceFill < fallbackDeadlineMs) {
@@ -743,18 +737,22 @@
               retryInMs: Math.max(200, Math.min(500, fallbackDeadlineMs - sinceFill))
             };
           } else if (inputEl) {
-            dispatchEnterKey(inputEl, this.win);
-            if (isBackgroundOrUnfocused(this.doc, this.win) || readPromptInputText(inputEl).length > 0) {
+            if (isBackgroundOrUnfocused(this.doc, this.win) && this.onMainWorldFillPrompt) {
               this.triggerMainWorldFillPrompt(inputEl, sr.promptText, true, {
                 onlyIfStillPresent: true,
                 prevQueryCount: stallQueries.length,
                 manual: Boolean(sr.manual)
               });
+            } else {
+              dispatchEnterKey(inputEl, this.win);
             }
             method = 'enter';
             targetEl = inputEl;
           } else {
             return abortRecovery('logStallRecoverFailed');
+          }
+          if (typeof this.markPromptSentGuard === 'function') {
+            this.markPromptSentGuard(now, 8000);
           }
 
           const promptText = sr.promptText;
@@ -826,7 +824,8 @@
             hadStopButton,
             element: targetEl,
             recoveryCount: this.stallRecoveryCount,
-            maxRecoveries: this.settings.maxStallRecoveriesPerTask
+            maxRecoveries: this.settings.maxStallRecoveriesPerTask,
+            pendingRetryInMs: textRemainsAfterStallSend ? 1900 : 0
           };
         }
 
@@ -835,6 +834,7 @@
       }
 
       // 2. Check if a new stall auto-recovery should start
+      if (this.recentPromptSendGuardUntil > 0 && now < this.recentPromptSendGuardUntil) return null;
       if (!stallInfo || !stallInfo.stalled) return null;
       if (this.stallRecoveryBlockedFp && this.stallRecoveryBlockedFp === stallInfo.fp) return null;
 
@@ -1234,10 +1234,19 @@
         if (kwHit) {
           const retryBtn = findRetryButtonNear(n, this.doc, this.win);
           const dismissBtn = findDismissButtonInside(n, this.doc, this.win);
-          // If Gemini already recovered from a tool error and finished writing a long substantive reply
-          // in the latest turn, ignore historical non-retryable tool-error cards inside that turn.
-          if (!retryBtn && latestTurn && latestTurnTextLen > 360 && containsDeep(latestTurn, n)) {
-            continue;
+          // If Gemini already recovered from a tool error and finished writing a substantive or formatted reply
+          // in the latest turn, ignore historical non-retryable tool-error/status cards inside that turn.
+          if (!retryBtn && latestTurn && containsDeep(latestTurn, n)) {
+            let hasFormattedReply = false;
+            try {
+              hasFormattedReply = Boolean(
+                typeof latestTurn.querySelector === 'function' &&
+                  latestTurn.querySelector('pre, code, ul, ol, h1, h2, h3, h4, table')
+              );
+            } catch (_) {}
+            if (latestTurnTextLen > 240 || hasFormattedReply) {
+              continue;
+            }
           }
           return {
             kind: retryBtn ? 'error_banner_with_retry' : 'error_banner',
@@ -1262,6 +1271,27 @@
             return null;
           }
           if (D.containsKeyword(latestText, hardQuotaKws)) return null;
+          let looksLikeNormalReplyTurn = false;
+          if (latestTurn && typeof latestTurn.querySelector === 'function') {
+            try {
+              if (latestTurn.querySelector('pre, code, ul, ol, h1, h2, h3, h4, table')) {
+                looksLikeNormalReplyTurn = true;
+              }
+            } catch (_) {}
+          }
+          if (!looksLikeNormalReplyTurn && latestTurn && typeof latestTurn.querySelectorAll === 'function') {
+            try {
+              const turnBtns = latestTurn.querySelectorAll('button, [role="button"], mat-chip, mat-action-chip');
+              for (let b = 0; b < turnBtns.length; b++) {
+                const bt = String((turnBtns[b] && (turnBtns[b].innerText || turnBtns[b].textContent)) || '').trim();
+                if (/^\s*[↪↳↵↩]?\s*(?:yes(?:\s*,?\s*please)?|continue|proceed|继续|繼續|好的(?:[，,\s]*(?:继续|繼續))?)\s*$/i.test(bt)) {
+                  looksLikeNormalReplyTurn = true;
+                  break;
+                }
+              }
+            } catch (_) {}
+          }
+          if (looksLikeNormalReplyTurn) return null;
           const kwHit =
             D.containsKeyword(latestText, transientKws) ||
             (latestText.length <= 24 && !NON_ERROR_RESOLUTION_RE.test(latestText)
@@ -1418,14 +1448,9 @@
         let targetEl = null;
 
         if (sendBtn) {
-          if (this.cdpState === 'active' && this.onMainWorldClick) {
-            this.triggerMainWorldClick(sendBtn, 1, 'send', 'Send', { prevQueryCount: errQueries.length });
-          } else {
-            this.clickFn(sendBtn, this.win, 1, this.randomFn);
-            if (!inputEl || readPromptInputText(inputEl).length > 0) {
-              this.triggerMainWorldClick(sendBtn, 2, 'send', 'Send', { prevQueryCount: errQueries.length });
-            }
-          }
+          this.dispatchSingleSendClick(sendBtn, inputEl, now, {
+            prevQueryCount: errQueries.length
+          });
           method = 'button';
           targetEl = sendBtn;
         } else if (sinceFill < settleMs + STALL_SEND_FALLBACK_MS) {
@@ -1440,18 +1465,22 @@
             retryInMs: Math.max(200, Math.min(500, settleMs + STALL_SEND_FALLBACK_MS - sinceFill))
           };
         } else if (inputEl) {
-          dispatchEnterKey(inputEl, this.win);
-          if (isBgNow || readPromptInputText(inputEl).length > 0) {
+          if (isBgNow && this.onMainWorldFillPrompt) {
             this.triggerMainWorldFillPrompt(inputEl, ef.promptText, true, {
               onlyIfStillPresent: true,
               prevQueryCount: errQueries.length
             });
+          } else {
+            dispatchEnterKey(inputEl, this.win);
           }
           method = 'enter';
           targetEl = inputEl;
         } else {
           this.errorContinueFlow = null;
           return null;
+        }
+        if (typeof this.markPromptSentGuard === 'function') {
+          this.markPromptSentGuard(now, 8000);
         }
 
         const isBranchFallback = Boolean(ef.isBranchFallback);
@@ -1471,7 +1500,8 @@
             this.handledContinueTurns.add(errTurnNode);
           }
         }
-        if (inputEl && readPromptInputText(inputEl).length > 0) {
+        const textRemainsAfterErrSend = Boolean(inputEl && readPromptInputText(inputEl).length > 0);
+        if (textRemainsAfterErrSend) {
           this.pendingPromptSendVerify = {
             promptText,
             inputEl,
@@ -1507,7 +1537,8 @@
             branchCount: this.errorBranchCount,
             maxBranches,
             element: targetEl,
-            retryInMs: 600
+            retryInMs: 600,
+            pendingRetryInMs: textRemainsAfterErrSend ? 1900 : 0
           };
         }
 
@@ -1519,7 +1550,8 @@
           count: this.consecutiveErrorCount,
           max: threshold,
           element: targetEl,
-          retryInMs: this.settings.errorRecoverCooldownMs
+          retryInMs: this.settings.errorRecoverCooldownMs,
+          pendingRetryInMs: textRemainsAfterErrSend ? 1900 : 0
         };
       }
 
@@ -1727,9 +1759,14 @@
 
       // 5. Within 1..threshold retries: Priority 1 -> click Retry/Reload icon button directly
       if (errInfo.retryBtn) {
-        this.clickFn(errInfo.retryBtn, this.win, 1, this.randomFn);
-        if (isBgNow || this.consecutiveErrorCount >= 2) {
+        if (this.cdpState === 'active' && this.onMainWorldClick) {
+          // Single-channel CDP click (never clickFn + CDP double-click onto an expanding menu!)
           this.triggerMainWorldClick(errInfo.retryBtn, this.consecutiveErrorCount, 'error_retry', 'Retry');
+        } else {
+          this.clickFn(errInfo.retryBtn, this.win, 1, this.randomFn);
+          if (isBgNow || this.consecutiveErrorCount >= 2) {
+            this.triggerMainWorldClick(errInfo.retryBtn, this.consecutiveErrorCount, 'error_retry', 'Retry');
+          }
         }
         this.recordAutomatedAction(now);
         this.lastMutationAt = now;
@@ -2093,14 +2130,9 @@
         let targetEl = null;
 
         if (sendBtn) {
-          if (this.cdpState === 'active' && this.onMainWorldClick) {
-            this.triggerMainWorldClick(sendBtn, 1, 'send', 'Send', { prevQueryCount: queries.length });
-          } else {
-            this.clickFn(sendBtn, this.win, 1, this.randomFn);
-            if (!inputEl || readPromptInputText(inputEl).length > 0) {
-              this.triggerMainWorldClick(sendBtn, 2, 'send', 'Send', { prevQueryCount: queries.length });
-            }
-          }
+          this.dispatchSingleSendClick(sendBtn, inputEl, now, {
+            prevQueryCount: queries.length
+          });
           method = 'button';
           targetEl = sendBtn;
         } else if (sinceFill < settleMs + STALL_SEND_FALLBACK_MS) {
@@ -2115,18 +2147,22 @@
             retryInMs: Math.max(200, Math.min(500, settleMs + STALL_SEND_FALLBACK_MS - sinceFill))
           };
         } else if (inputEl) {
-          dispatchEnterKey(inputEl, this.win);
-          if (isBgNow || readPromptInputText(inputEl).length > 0) {
+          if (isBgNow && this.onMainWorldFillPrompt) {
             this.triggerMainWorldFillPrompt(inputEl, mc.promptText, true, {
               onlyIfStillPresent: true,
               prevQueryCount: queries.length
             });
+          } else {
+            dispatchEnterKey(inputEl, this.win);
           }
           method = 'enter';
           targetEl = inputEl;
         } else {
           this.missingChipContinue = null;
           return null;
+        }
+        if (typeof this.markPromptSentGuard === 'function') {
+          this.markPromptSentGuard(now, 8000);
         }
 
         const promptText = mc.promptText;
@@ -2192,7 +2228,7 @@
           element: targetEl,
           taskContinueCount: this.taskContinueCount,
           dailyContinueCount: this.stats.continueCount,
-          pendingRetryInMs: textRemainsAfterSend ? 1300 : 0
+          pendingRetryInMs: textRemainsAfterSend ? 1900 : 0
         };
       }
 
@@ -2465,6 +2501,7 @@
       if (
         this.isGenerating ||
         this.manualStopBlocked ||
+        Boolean(findStopButton(this.doc, this.win, searchRoots, false)) ||
         hasPendingUserQueryAfterLatestTurn(turns, queries) ||
         queries.length > v.prevQueryCount ||
         (v.fp && currentFp && currentFp !== v.fp) ||
@@ -2487,11 +2524,21 @@
       const curText = readPromptInputText(inputEl);
       const normCur = D.normalizeText(curText);
       const normPrompt = D.normalizeText(v.promptText);
+      const compactCur = normCur.replace(/\s+/g, '');
+      const compactPrompt = normPrompt.replace(/\s+/g, '');
+      const handoffTail =
+        v.handoff && compactPrompt.length >= 16
+          ? compactPrompt.slice(-Math.min(28, compactPrompt.length))
+          : '';
       const matchesDraft = Boolean(
         normCur &&
           (normCur === normPrompt ||
-            (v.appendAfterMention && normCur.includes(normPrompt)) ||
-            (v.handoff && normCur.includes('=== handoff start ===')))
+            (compactCur && compactPrompt && (compactCur === compactPrompt || compactCur.includes(compactPrompt))) ||
+            (v.appendAfterMention && (normCur.includes(normPrompt) || (compactPrompt && compactCur.includes(compactPrompt)))) ||
+            (v.handoff &&
+              (normCur.includes('=== handoff start ===') ||
+                normCur.includes('=== handoff end ===') ||
+                (handoffTail && compactCur.includes(handoffTail)))))
       );
       if (!matchesDraft) {
         // Composer was cleared (sent!) or user edited the draft -> stop verifying
@@ -2500,7 +2547,7 @@
       }
 
       const elapsed = now - v.sentAt;
-      if (elapsed < 1200) {
+      if (elapsed < 1800) {
         return null;
       }
 
@@ -2517,21 +2564,42 @@
       let method = 'enter';
       let targetEl = inputEl;
       if (sendBtn) {
-        this.clickFn(sendBtn, this.win, v.attempts + 1, this.randomFn);
+        // Strictly single-channel retry: NEVER fire clickFn + mainWorldFillPrompt(..., autoSend:true) back-to-back!
+        if (v.attempts >= 2 && this.onMainWorldFillPrompt) {
+          this.triggerMainWorldFillPrompt(inputEl, v.promptText, true, {
+            onlyIfStillPresent: true,
+            allowRetry: true,
+            prevQueryCount: v.prevQueryCount,
+            handoff: Boolean(v.handoff || v.source === 'handoff'),
+            manual: Boolean(v.manual || v.source === 'manual_stall_recover'),
+            appendAfterMention: Boolean(v.appendAfterMention)
+          });
+        } else {
+          this.dispatchSingleSendClick(sendBtn, inputEl, now, {
+            attempt: 1,
+            allowRetry: true,
+            preferMainWorld: true,
+            prevQueryCount: v.prevQueryCount,
+            handoff: Boolean(v.handoff || v.source === 'handoff'),
+            manual: Boolean(v.manual || v.source === 'manual_stall_recover')
+          });
+        }
         method = 'button';
         targetEl = sendBtn;
-      } else {
-        dispatchEnterKey(inputEl, this.win);
-      }
-
-      if (readPromptInputText(inputEl).length > 0) {
+      } else if (this.onMainWorldFillPrompt) {
         this.triggerMainWorldFillPrompt(inputEl, v.promptText, true, {
           onlyIfStillPresent: true,
+          allowRetry: true,
           prevQueryCount: v.prevQueryCount,
           handoff: Boolean(v.handoff || v.source === 'handoff'),
           manual: Boolean(v.manual || v.source === 'manual_stall_recover'),
           appendAfterMention: Boolean(v.appendAfterMention)
         });
+      } else {
+        dispatchEnterKey(inputEl, this.win);
+      }
+      if (typeof this.markPromptSentGuard === 'function') {
+        this.markPromptSentGuard(now, 8000);
       }
       this.lastMutationAt = now;
       this.addLog(`🔁 检测到「${v.promptText}」滞留在输入框，自动补发 (${v.attempts}/2)`);
@@ -2543,7 +2611,7 @@
         attempt: v.attempts,
         max: 2,
         element: targetEl,
-        pendingRetryInMs: v.attempts < 2 ? 1300 : 0
+        pendingRetryInMs: v.attempts < 2 ? 1900 : 0
       };
     }
   }

@@ -165,18 +165,28 @@
     'button[aria-label*="Stop" i]',
     'button[aria-label*="停止"]',
     'button[aria-label*="取消生成"]',
+    'button[aria-label*="取消回答"]',
+    'button[aria-label*="取消回覆"]',
+    'button[aria-label*="停止回答"]',
+    'button[aria-label*="停止回覆"]',
     'button[aria-label*="终止"]',
     'button[aria-label*="終止"]',
     'button[aria-label*="中止"]',
     'button[aria-label*="Stop generating" i]',
     'button[aria-label*="Stop response" i]',
+    'button[aria-label*="Cancel response" i]',
+    'button[aria-label*="Cancel generating" i]',
+    'button[aria-label*="生成を停止"]',
+    'button[aria-label*="生成をキャンセル"]',
     '[data-test-id*="stop-button"]',
     '[data-test-id*="stop_button"]',
     'button.stop-button',
     'button.stop',
     '.send-button.stop',
     '[role="button"][aria-label*="Stop" i]',
-    '[role="button"][aria-label*="停止"]'
+    '[role="button"][aria-label*="停止"]',
+    '[role="button"][aria-label*="Cancel response" i]',
+    '[role="button"][aria-label*="取消回答"]'
   ];
 
   const LOADING_SELECTORS = [
@@ -358,17 +368,8 @@
     'truncate table',
     'npm publish',
     'gh release',
-    'gh repo create',
     'push to remote',
     'push to github',
-    'create repo',
-    'create repository',
-    'new repo',
-    'new repository',
-    '新建仓库',
-    '创建仓库',
-    '新建 github',
-    '创建 github',
     '推送到远程',
     '推送远程',
     '推送到 github',
@@ -1396,7 +1397,154 @@
   const CONTINUATION_YES_TEXT_RE =
     /^\s*[↪↳↵↩]?\s*(?:yes(?:\s*,?\s*please)?|ok|okay|continue|proceed|继续|繼續|好的(?:[，,\s]*(?:继续|繼續))?)\s*$/i;
   const NON_ARROW_ICON_RE =
-    /\b(?:thumb_up|thumb_down|content_copy|copy|refresh|replay|autorenew|sync|edit|share|more_vert|more_horiz|stop|stop_circle|send|close|delete|mic|volume|flag|report|warning|error)\b/i;
+    /\b(?:thumb_up|thumb_down|content_copy|copy|refresh|replay|autorenew|sync|edit|share|more_vert|more_horiz|stop|stop_circle|send|close|delete|mic|volume|flag|report|warning|error|undo|tune)\b/i;
+
+  const MODIFY_OR_UNDO_BUTTON_RE =
+    /\b(?:undo|longer|shorter|simpler|more\s+casual|more\s+professional|modify\s+response|modify\s+this\s+response|tune)\b|撤销|撤銷|更长|更長|更短|更简单|更簡單|更随意|更隨意|更专业|更專業|修改回答|修改回覆|调整回答|調整回答|元に戻す|長くする|短くする|シンプルに/i;
+
+  const FEEDBACK_TOOLBAR_ICON_SET = new Set([
+    'thumb_up',
+    'thumb_down',
+    'thumb_up_off_alt',
+    'thumb_down_off_alt',
+    'share',
+    'ios_share',
+    'content_copy',
+    'copy_all',
+    'more_vert',
+    'more_horiz',
+    'volume_up',
+    'listen',
+    'undo',
+    'tune',
+    'flag',
+    'fact_check',
+    'export_notes'
+  ]);
+
+  const FEEDBACK_TOOLBAR_LABEL_RE =
+    /\b(?:good\s+response|bad\s+response|thumbs?\s*(?:up|down)|copy(?:\s+response)?|share(?:\s+&\s+export)?|more\s+(?:options|actions)|listen|read\s+aloud|undo|modify\s+response|longer|shorter|simpler|more\s+casual|more\s+professional|double-check\s+response)\b|好评|好評|差评|差評|点赞|點讚|踩|复制|複製|分享|导出|匯出|更多选项|更多選項|朗读|朗讀|撤销|撤銷|修改回答|修改回覆|更长|更長|更短|更简单|更簡單/i;
+
+  function isResponseFeedbackToolbarButton(btn) {
+    if (!btn || btn.nodeType !== 1) return false;
+    try {
+      const lbl = getElementLabel(btn);
+      const aria = (btn.getAttribute && (btn.getAttribute('aria-label') || btn.getAttribute('title'))) || '';
+      const combined = `${lbl} ${aria}`.trim();
+      if (combined && (MODIFY_OR_UNDO_BUTTON_RE.test(combined) || FEEDBACK_TOOLBAR_LABEL_RE.test(combined))) {
+        return true;
+      }
+      if (typeof btn.querySelectorAll === 'function') {
+        const icons = btn.querySelectorAll(
+          'mat-icon, .material-icons, .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .google-symbols'
+        );
+        for (let i = 0; i < icons.length; i++) {
+          const ic = icons[i];
+          if (!ic) continue;
+          const fi =
+            (ic.getAttribute &&
+              (ic.getAttribute('fonticon') || ic.getAttribute('data-mat-icon-name'))) ||
+            '';
+          const txt = D.normalizeText(fi || ic.textContent || '');
+          if (txt && FEEDBACK_TOOLBAR_ICON_SET.has(txt)) {
+            return true;
+          }
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function isInsideResponseFeedbackToolbar(btn) {
+    if (!btn || btn.nodeType !== 1) return false;
+    let cur = null;
+    try {
+      cur = btn.parentElement || (btn.getRootNode && btn.getRootNode().host) || null;
+    } catch (_) {}
+    const visited = new Set();
+    for (let depth = 0; depth < 3 && cur; depth++) {
+      if (visited.has(cur)) break;
+      visited.add(cur);
+      const tag = (cur.tagName || '').toUpperCase();
+      if (
+        tag === 'BODY' ||
+        tag === 'HTML' ||
+        tag === 'MAIN' ||
+        tag === 'MODEL-RESPONSE' ||
+        tag === 'MESSAGE-CONTENT' ||
+        tag === 'FOLLOW-UP' ||
+        tag === 'FOLLOW-UP-CARD' ||
+        tag === 'ELICITATION' ||
+        tag === 'ELICITATIONS-GROUP'
+      ) {
+        break;
+      }
+      try {
+        const cls =
+          typeof cur.className === 'string'
+            ? cur.className
+            : (cur.getAttribute && cur.getAttribute('class')) || '';
+        const testId = (cur.getAttribute && cur.getAttribute('data-test-id')) || '';
+        // Never climb out of a follow-up / continuation card into a shared response footer!
+        if (
+          FOLLOWUP_CARD_HINT_RE.test(cls) ||
+          FOLLOWUP_CARD_HINT_RE.test(testId) ||
+          (cur.getAttribute && (cur.getAttribute('data-query') || cur.getAttribute('data-followup-query') || cur.getAttribute('data-prompt')))
+        ) {
+          return false;
+        }
+        const isActionBarWrapper =
+          tag === 'MESSAGE-ACTIONS' ||
+          tag === 'RESPONSE-ACTIONS' ||
+          /\b(message-actions|response-actions|action-bar|action-buttons|feedback-buttons|buttons-container)\b/i.test(cls);
+        if (isActionBarWrapper) {
+          if (typeof cur.querySelectorAll === 'function') {
+            const sibs = cur.querySelectorAll('button, [role="button"]');
+            if (sibs.length >= 2 && sibs.length <= 12) {
+              for (let i = 0; i < sibs.length; i++) {
+                const sib = sibs[i];
+                if (!sib || sib === btn || containsDeep(sib, btn) || containsDeep(btn, sib)) continue;
+                if (isResponseFeedbackToolbarButton(sib)) {
+                  return true;
+                }
+              }
+              if (sibs.length >= 3) {
+                return true;
+              }
+            }
+          }
+          return false;
+        }
+        // Only inspect direct sibling buttons in the immediate parent (depth 0) when not inside an explicit action bar,
+        // so a standalone right-side continuation button sharing a broad footer with a nested toolbar div is never misclassified.
+        if (depth === 0 && cur.children && typeof cur.children.length === 'number') {
+          let directBtnSibCount = 0;
+          let hasFeedbackDirectSib = false;
+          for (let i = 0; i < cur.children.length; i++) {
+            const ch = cur.children[i];
+            if (!ch || ch === btn || containsDeep(ch, btn) || containsDeep(btn, ch)) continue;
+            const cTag = (ch.tagName || '').toUpperCase();
+            const cRole = (ch.getAttribute && (ch.getAttribute('role') || '').toLowerCase()) || '';
+            if (cTag === 'BUTTON' || cRole === 'button') {
+              directBtnSibCount += 1;
+              if (isResponseFeedbackToolbarButton(ch)) {
+                hasFeedbackDirectSib = true;
+              }
+            }
+          }
+          if (hasFeedbackDirectSib && directBtnSibCount <= 10) {
+            return true;
+          }
+        }
+      } catch (_) {}
+      try {
+        cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+      } catch (_) {
+        cur = null;
+      }
+    }
+    return false;
+  }
 
   function hasContinuationArrowVisual(el, rawLabel) {
     if (typeof rawLabel === 'string' && /^\s*[↪↳↵↩]/.test(rawLabel)) {
@@ -1433,6 +1581,15 @@
       for (let i = 0; i < btns.length; i++) {
         const b = btns[i];
         if (!b || b.hidden === true) continue;
+        // Exclude Gemini's response feedback/modify toolbar icons (👍 👎 ↻Redo ↶Undo Share Copy ⋮)
+        // so a single right-side [Yes]/[继续] pill sharing a footer container is never miscounted as multi-option!
+        if (
+          isResponseFeedbackToolbarButton(b) ||
+          isInsideResponseFeedbackToolbar(b) ||
+          (b.getAttribute && (b.getAttribute('aria-haspopup') === 'menu' || b.getAttribute('aria-haspopup') === 'listbox'))
+        ) {
+          continue;
+        }
         // Skip nested inner buttons inside a parent button/chip
         let nested = false;
         let p = b.parentElement || null;
@@ -1457,8 +1614,34 @@
     if (!el || el.nodeType !== 1) return false;
     const raw = typeof rawLabel === 'string' ? rawLabel.trim() : '';
     if (!raw) return false;
+    if (MODIFY_OR_UNDO_BUTTON_RE.test(raw) || isResponseFeedbackToolbarButton(el) || isInsideResponseFeedbackToolbar(el)) {
+      return false;
+    }
+    if (!CONTINUATION_YES_TEXT_RE.test(raw)) return false;
     const hasArrow = hasContinuationArrowVisual(el, raw);
-    if (!hasArrow || !CONTINUATION_YES_TEXT_RE.test(raw)) return false;
+    const isChipOrFollowUp = isFollowUpChipElement(el, raw);
+    const isExplicitYesPlease = /^\s*[↪↳↵↩]?\s*(?:yes\s*,\s*please|继续|繼續|continue|proceed)\s*$/i.test(raw);
+    if (!hasArrow && !isChipOrFollowUp && !isExplicitYesPlease) {
+      // Allow plain "Yes" / "好的" only when inside an explicit follow-up / latestTurn single-option bar
+      let hasFollowUpWrapper = false;
+      let wCur = el.parentElement || (el.getRootNode && el.getRootNode().host) || null;
+      let wDepth = 0;
+      while (wCur && wCur.nodeType === 1 && wDepth++ < 4) {
+        const wTag = (wCur.tagName || '').toUpperCase();
+        const wCls = typeof wCur.className === 'string' ? wCur.className : '';
+        if (
+          wTag === 'FOLLOW-UP' ||
+          wTag === 'FOLLOW-UP-CARD' ||
+          FOLLOWUP_CARD_HINT_RE.test(wCls) ||
+          (wCur.getAttribute && (wCur.getAttribute('data-query') || wCur.getAttribute('data-followup-query')))
+        ) {
+          hasFollowUpWrapper = true;
+          break;
+        }
+        wCur = wCur.parentElement || (wCur.getRootNode && wCur.getRootNode().host) || null;
+      }
+      if (!hasFollowUpWrapper) return false;
+    }
     if (hasNegativeSiblingInGroup(el)) return false;
 
     let cur = el.parentElement || (el.getRootNode && el.getRootNode().host) || null;
@@ -1507,7 +1690,7 @@
       }
     }
 
-    // Real Gemini DOM often places the single [↳ Yes] pill inside its own footer wrapper
+    // Real Gemini DOM often places the single [↳ Yes] / [Yes, Please] pill inside its own footer wrapper
     // (or directly at the bottom of latestTurn) right below the bold question sentence
     // (e.g. "现在就把这 4 处底层 Bug 一次性修复...？"). Since any multi-button wrapper already
     // returned false above, inspect the tail of latestTurn as the fallback context!
@@ -1905,7 +2088,16 @@
       target.dispatchEvent(new w.MouseEvent('click', upOpts));
     }
     // On late background thaw retries (attempt >= 3), also send Enter activation for focused Material buttons
-    if (tryNum >= 3 && typeof target.dispatchEvent === 'function') {
+    // NEVER send Enter on Send/Stop toggle buttons: if click() already submitted and morphed the button to Stop,
+    // a follow-up Enter key immediately cancels the brand-new generation!
+    const isSendOrStopToggle = Boolean(
+      isStopButtonElement(el) ||
+        isStopButtonElement(target) ||
+        (el && el.getAttribute && el.getAttribute('data-gmah-sent-at')) ||
+        (target && target.getAttribute && target.getAttribute('data-gmah-sent-at')) ||
+        (typeof target.className === 'string' && /\bsend-button\b/i.test(target.className))
+    );
+    if (tryNum >= 3 && !isSendOrStopToggle && typeof target.dispatchEvent === 'function') {
       dispatchEnterKey(target, w);
     }
   }
@@ -2126,7 +2318,9 @@
   }
 
   const STOP_ICON_SELECTOR =
-    'mat-icon[fonticon="stop"],mat-icon[fonticon="stop_circle"],mat-icon[data-mat-icon-name="stop"],mat-icon[data-mat-icon-name="stop_circle"],.stop-icon';
+    'mat-icon[fonticon="stop"],mat-icon[fonticon="stop_circle"],mat-icon[fonticon="square"],mat-icon[data-mat-icon-name="stop"],mat-icon[data-mat-icon-name="stop_circle"],mat-icon[data-mat-icon-name="square"],.stop-icon';
+
+  const STOP_ICON_TEXT_SET = new Set(['stop', 'stop_circle', 'square']);
 
   function isStopButtonElement(el) {
     if (!el || el.nodeType !== 1) return false;
@@ -2143,16 +2337,31 @@
           if (el.querySelector(STOP_ICON_SELECTOR)) return true;
         } catch (_) {}
       }
+      if (typeof el.querySelectorAll === 'function') {
+        try {
+          const icons = el.querySelectorAll(
+            'mat-icon, .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .google-symbols'
+          );
+          for (let i = 0; i < icons.length; i++) {
+            const icTxt = D.normalizeText(icons[i].textContent || '');
+            if (STOP_ICON_TEXT_SET.has(icTxt)) return true;
+          }
+        } catch (_) {}
+      }
       const aria = D.normalizeText((el.getAttribute && el.getAttribute('aria-label')) || '');
       const lbl = D.normalizeText(getElementLabel(el));
       const combined = `${aria} ${lbl}`;
       return (
         /\bstop\b/i.test(combined) ||
+        /\bcancel\s+(?:response|generating|generation)\b/i.test(combined) ||
         combined.includes('停止') ||
         combined.includes('取消生成') ||
+        combined.includes('取消回答') ||
+        combined.includes('取消回覆') ||
         combined.includes('终止') ||
         combined.includes('終止') ||
-        combined.includes('中止')
+        combined.includes('中止') ||
+        combined.includes('生成をキャンセル')
       );
     } catch (_) {
       return false;
@@ -2349,10 +2558,31 @@
   function readPromptInputText(el) {
     if (!el) return '';
     const tag = (el.tagName || '').toUpperCase();
-    const raw =
-      tag === 'TEXTAREA' || tag === 'INPUT'
-        ? String(el.value || '')
-        : String(readNodeTextFast(el));
+    let raw = '';
+    if (tag === 'TEXTAREA' || tag === 'INPUT') {
+      raw = String(el.value || '');
+    } else if (el.children && el.children.length > 0) {
+      let hasBlockChild = false;
+      for (let i = 0; i < el.children.length; i++) {
+        const ct = ((el.children[i] && el.children[i].tagName) || '').toUpperCase();
+        if (ct === 'P' || ct === 'DIV' || ct === 'LI' || ct === 'BLOCKQUOTE' || ct === 'PRE') {
+          hasBlockChild = true;
+          break;
+        }
+      }
+      if (hasBlockChild) {
+        const nodes = el.childNodes && el.childNodes.length ? el.childNodes : el.children;
+        const parts = [];
+        for (let i = 0; i < nodes.length; i++) {
+          if (nodes[i]) parts.push(String(nodes[i].textContent || ''));
+        }
+        raw = parts.join('\n');
+      } else {
+        raw = String(readNodeTextFast(el));
+      }
+    } else {
+      raw = String(readNodeTextFast(el));
+    }
     return raw.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
   }
 
@@ -2420,11 +2650,28 @@
     // Quill processes paste asynchronously via setTimeout, which causes a double insert ("继续继续")!
     const normWs = (s) => String(s || '').replace(/\s+/g, ' ').trim();
     const targetNorm = normWs(cleanText);
+    const hasNewline = /\r?\n/.test(cleanText);
+    const cls =
+      typeof el.className === 'string'
+        ? el.className
+        : (el.getAttribute && el.getAttribute('class')) || '';
+    const isQuillEditor = /\bql-editor\b/i.test(cls);
+
     if (normWs(readPromptInputText(el)) === targetNorm) {
+      if (el.classList && typeof el.classList.remove === 'function') {
+        try { el.classList.remove('ql-blank'); } catch (_) {}
+      }
+      dispatchSyntheticEvent(el, 'beforeinput', w, { inputType: 'insertText', data: cleanText });
+      dispatchSyntheticEvent(el, 'input', w, { inputType: 'insertText', data: cleanText });
+      dispatchSyntheticEvent(el, 'compositionend', w);
+      dispatchSyntheticEvent(el, 'change', w);
       return true;
     }
+
+    // For multiline text in Quill .ql-editor, build <p> paragraphs directly instead of execCommand('insertText'),
+    // because Chrome/Quill often collapses or truncates multiline execCommand strings to the first line.
     let insertedByCommand = false;
-    if (d && typeof d.execCommand === 'function') {
+    if (!hasNewline && d && typeof d.execCommand === 'function') {
       try {
         if (w && typeof w.getSelection === 'function' && typeof d.createRange === 'function') {
           const range = d.createRange();
@@ -2450,11 +2697,7 @@
           el.classList.remove('ql-blank');
         } catch (_) {}
       }
-      const cls =
-        typeof el.className === 'string'
-          ? el.className
-          : (el.getAttribute && el.getAttribute('class')) || '';
-      if (/\bql-editor\b/i.test(cls) && d && typeof d.createElement === 'function') {
+      if ((isQuillEditor || hasNewline) && d && typeof d.createElement === 'function' && typeof el.appendChild === 'function') {
         try {
           el.textContent = '';
           const lines = cleanText.split(/\r?\n/);
@@ -2473,8 +2716,27 @@
       } else {
         el.textContent = cleanText;
       }
+      if (w && typeof w.getSelection === 'function' && d && typeof d.createRange === 'function') {
+        try {
+          const range = d.createRange();
+          const lastP = el.lastElementChild;
+          range.selectNodeContents(lastP || el);
+          range.collapse(false);
+          const sel = w.getSelection();
+          if (sel) {
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+        } catch (_) {}
+      }
       dispatchSyntheticEvent(el, 'beforeinput', w, { inputType: 'insertText', data: cleanText });
       dispatchSyntheticEvent(el, 'input', w, { inputType: 'insertText', data: cleanText });
+      dispatchSyntheticEvent(el, 'compositionend', w);
+      if (w && typeof w.KeyboardEvent === 'function' && typeof el.dispatchEvent === 'function') {
+        try {
+          el.dispatchEvent(new w.KeyboardEvent('keyup', { key: cleanText.slice(-1) || ' ', bubbles: true, composed: true }));
+        } catch (_) {}
+      }
       dispatchSyntheticEvent(el, 'change', w);
     }
 
@@ -2645,7 +2907,23 @@
 
   function isRetryButtonElement(btn, doc, win) {
     if (!btn || btn.nodeType !== 1) return false;
-    if (isIgnoredAncestor(btn) || isStopButtonElement(btn)) return false;
+    if (isIgnoredAncestor(btn) || isStopButtonElement(btn) || isInsideMenu(btn)) return false;
+    // NEVER treat Gemini's bottom-left Modify/Redo dropdown trigger (aria-haspopup="menu") or Undo/Longer/Shorter
+    // buttons inside the response feedback toolbar as an error-retry button!
+    try {
+      if (btn.getAttribute) {
+        const hasPopup = (btn.getAttribute('aria-haspopup') || '').toLowerCase();
+        if (hasPopup === 'menu' || hasPopup === 'listbox' || hasPopup === 'true' || hasPopup === 'dialog') {
+          return false;
+        }
+        if (btn.getAttribute('aria-expanded') !== null) {
+          return false;
+        }
+      }
+    } catch (_) {}
+    if (isResponseFeedbackToolbarButton(btn) || isInsideResponseFeedbackToolbar(btn)) {
+      return false;
+    }
     if (!isElementVisible(btn, win, doc, { relaxHiddenLayout: true })) return false;
     try {
       if (typeof btn.querySelector === 'function' && btn.querySelector(RETRY_ICON_SELECTOR)) {
@@ -2665,6 +2943,7 @@
     const aria = (btn.getAttribute && (btn.getAttribute('aria-label') || btn.getAttribute('title'))) || '';
     const combined = `${lbl} ${aria}`.trim();
     if (!combined || combined.length > 64) return false;
+    if (MODIFY_OR_UNDO_BUTTON_RE.test(combined)) return false;
     return Boolean(
       D.matchButtonLabel(lbl, RETRY_BUTTON_KEYWORDS, { maxLen: 40, mode: 'exact_or_contains' }) ||
         D.matchButtonLabel(aria, RETRY_BUTTON_KEYWORDS, { maxLen: 64, mode: 'exact_or_contains' })
@@ -2693,6 +2972,16 @@
     const direct = scanContainer(node);
     if (direct) return direct;
 
+    const nodeTag = (node.tagName || '').toUpperCase();
+    const nodeCls =
+      typeof node.className === 'string'
+        ? node.className
+        : (node.getAttribute && node.getAttribute('class')) || '';
+    const startedAtTurn =
+      nodeTag === 'MODEL-RESPONSE' ||
+      nodeTag === 'MESSAGE-CONTENT' ||
+      /\b(model-response|response-container)\b/i.test(nodeCls);
+
     let parent = null;
     try {
       parent = node.parentElement || (node.getRootNode && node.getRootNode().host) || null;
@@ -2700,8 +2989,20 @@
     for (let depth = 0; depth < 4 && parent; depth++) {
       const tag = (parent.tagName || '').toUpperCase();
       if (tag === 'BODY' || tag === 'HTML' || tag === 'MAIN') break;
+      const pCls =
+        typeof parent.className === 'string'
+          ? parent.className
+          : (parent.getAttribute && parent.getAttribute('class')) || '';
+      const isTurnWrapper =
+        tag === 'MODEL-RESPONSE' ||
+        tag === 'MESSAGE-CONTENT' ||
+        /\b(model-response|response-container)\b/i.test(pCls);
+      // Do NOT let an inline status / tool-error node climb all the way out to the full <model-response>
+      // wrapper and grab the response's bottom action bar!
+      if (!startedAtTurn && isTurnWrapper) break;
       const hit = scanContainer(parent);
       if (hit) return hit;
+      if (isTurnWrapper) break;
       try {
         parent = parent.parentElement || (parent.getRootNode && parent.getRootNode().host) || null;
       } catch (_) {
@@ -3016,6 +3317,9 @@
     getLatestUserQueryText,
     hasConsecutiveDuplicateUserQuery,
     isSingleOptionContinuationBar,
+    isResponseFeedbackToolbarButton,
+    isInsideResponseFeedbackToolbar,
+    MODIFY_OR_UNDO_BUTTON_RE,
     isFollowUpRecommendationCard,
     extractActionRiskContext,
     detectHighRiskAction,

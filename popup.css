@@ -26,8 +26,8 @@ body {
   background: #191919;
   color: #e6e6e4;
   font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", Helvetica, "PingFang SC", "Microsoft YaHei", sans-serif;
-  font-size: 12.5px;
-  line-height: 1.44;
+  font-size: 12px;
+  line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   transition: background 0.16s ease, color 0.16s ease;
 }
@@ -298,12 +298,13 @@ body::-webkit-scrollbar-thumb:hover {
 }
 
 .select-lang {
-  flex: 1;
+  flex: 0 0 auto;
+  height: 26px;
   background: #191919;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 5px;
   color: #e6e6e4;
-  padding: 4px 8px;
+  padding: 0 8px;
   font-size: 11px;
   font-family: inherit;
   outline: none;
@@ -327,10 +328,11 @@ body::-webkit-scrollbar-thumb:hover {
 }
 
 .stat-item {
-  background: #202020;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 7px;
-  padding: 6px 10px;
+  background: #212123;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 9px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  padding: 7px 11px;
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -351,6 +353,7 @@ body::-webkit-scrollbar-thumb:hover {
 .stat-item strong {
   font-size: 12.5px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: #f1f1ef;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -383,10 +386,11 @@ body::-webkit-scrollbar-thumb:hover {
 
 /* Notion Flat Cards */
 .card {
-  background: #202020;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
-  padding: 9px 11px;
+  background: #212123;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 10px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -519,11 +523,11 @@ body::-webkit-scrollbar-thumb:hover {
 }
 
 .card h2 {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
-  color: #9b9a97;
+  color: #c2c1bd;
   letter-spacing: 0.01em;
-  margin-bottom: 1px;
+  margin-bottom: 2px;
 }
 
 .card-header-row h2 {
@@ -541,6 +545,7 @@ body::-webkit-scrollbar-thumb:hover {
   margin: 0 -6px;
   border-radius: 6px;
   cursor: pointer;
+  font-size: 12px;
   color: #e6e6e4;
   transition: background 0.12s ease;
 }
@@ -550,9 +555,9 @@ body::-webkit-scrollbar-thumb:hover {
 }
 
 .toggle-row.sub {
-  padding-left: 16px;
+  padding-left: 14px;
   color: #a8a7a3;
-  font-size: 11.5px;
+  font-size: 11px;
 }
 
 .toggle-row input[type="checkbox"] {
@@ -595,6 +600,12 @@ body::-webkit-scrollbar-thumb:hover {
   transition: border-color 0.12s ease, box-shadow 0.12s ease;
 }
 
+.field input[type="number"],
+.field input[type="text"],
+.field select {
+  height: 30px;
+}
+
 .field input[type="number"]:focus,
 .field input[type="text"]:focus,
 .field select:focus,
@@ -620,9 +631,13 @@ body::-webkit-scrollbar-thumb:hover {
 
 /* Buttons */
 .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 6px;
-  padding: 7px 12px;
+  padding: 0 12px;
+  height: 30px;
   font-size: 12px;
   font-weight: 500;
   font-family: inherit;
@@ -636,18 +651,25 @@ body::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.09);
 }
 
+.btn-header {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
 .btn-sm {
-  padding: 5px 10px;
-  font-size: 11.5px;
+  padding: 0 10px;
+  font-size: 12px;
   white-space: nowrap;
   height: 30px;
 }
 
 .btn-xs {
-  padding: 2px 6px;
-  font-size: 10px;
-  height: 20px;
-  border-radius: 4px;
+  padding: 0 7px;
+  font-size: 11px;
+  height: 22px;
+  border-radius: 5px;
 }
 
 .btn.primary {
@@ -1605,4 +1627,113 @@ body.theme-light .field select.handoff-mode-auto {
   border-color: rgba(15, 123, 108, 0.36);
   background: #edf6f3;
   color: #0f7b6c;
+}
+
+/* 4-Tab Clean Navigation + Slim Bottom Dock */
+.popup-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: 9px;
+  background: #141416;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.popup-tab {
+  border: 1px solid transparent;
+  background: transparent;
+  color: #9b9a97;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  height: 29px;
+  padding: 0 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.keyword-manager-card {
+  gap: 8px;
+}
+
+.popup-tab:hover:not(.active) {
+  background: rgba(255, 255, 255, 0.05);
+  color: #e6e6e4;
+}
+
+.popup-tab.active {
+  background: #2b2b2f;
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #f6f6f4;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.tab-panel {
+  display: none;
+}
+
+.tab-panel.active {
+  display: block;
+}
+
+.utility-bar-card {
+  padding: 7px 9px;
+}
+
+.utility-actions-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.popup-footer-dock {
+  padding: 7px 10px;
+}
+
+.footer-dock-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.custom-kw-group {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.compact-toggle {
+  align-self: end;
+}
+
+body.theme-light .popup-tabs {
+  background: #f2f1ee;
+  border-color: rgba(55, 53, 47, 0.12);
+}
+
+body.theme-light .popup-tab {
+  color: #6b6a65;
+}
+
+body.theme-light .popup-tab:hover:not(.active) {
+  background: rgba(55, 53, 47, 0.06);
+  color: #37352f;
+}
+
+body.theme-light .popup-tab.active {
+  background: #ffffff;
+  border-color: rgba(35, 131, 226, 0.35);
+  color: #1f6ec0;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+}
+
+body.theme-light .custom-kw-group {
+  border-top-color: rgba(55, 53, 47, 0.1);
 }

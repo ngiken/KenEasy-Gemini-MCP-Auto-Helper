@@ -251,7 +251,7 @@ function createEnv(url, opts) {
     hidden: Boolean(o.hidden),
     visibilityState: o.hidden ? 'hidden' : 'visible',
     activeElement: null,
-    createElement(tag) { return new MockEl(tag, doc); },
+    createElement(tag, elOpts) { return new MockEl(tag, doc, elOpts); },
     getElementById(id) { return doc.documentElement.querySelector(`#${id}`); },
     querySelector(sel) { return doc.documentElement.querySelector(sel); },
     querySelectorAll(sel) { return doc.documentElement.querySelectorAll(sel); },
@@ -1081,6 +1081,810 @@ function runTests(test) {
     pendingAttachCb();
     assert.strictEqual(attached.has(10), false, 'mid-flight disabled attach must immediately detach');
     assert.strictEqual(raceRes.reason, 'disabled_during_attach');
+  });
+
+  // =========================================================================
+  // 7. Anti-Immediate-Cancel Guard: No Send->Stop Double-Click & Fresh Chat Shield
+  // =========================================================================
+  test('v5.0.1 anti-cancel guard: single-channel Send never hits morphed Stop, blocks Enter on Send/Stop, and shields new chats from background ModelGuard', () => {
+    // 1) Sending via missing-chip / handoff must NEVER double-click a Send button that morphs into Stop in-place
+    const { doc, win } = createEnv(`${ORIGIN}/app`, { hidden: true, focused: false });
+    let now = 500000;
+    const editor = doc.createElement('div', {
+      className: 'ql-editor',
+      attrs: { contenteditable: 'true', role: 'textbox' }
+    });
+    const sendStopBtn = doc.createElement('button', {
+      className: 'send-button',
+      attrs: { 'aria-label': 'Send message' }
+    });
+    let cancelHits = 0;
+    let enterEvents = 0;
+    sendStopBtn.addEventListener('keydown', (ev) => {
+      if (ev && ev.key === 'Enter') enterEvents += 1;
+    });
+    sendStopBtn.addEventListener('click', () => {
+      if (sendStopBtn.className.includes('stop')) {
+        cancelHits += 1;
+        return;
+      }
+      // Realistic Gemini: Send button morphs into Stop in-place while Quill clears editor asynchronously!
+      sendStopBtn.className = 'send-button stop';
+      sendStopBtn.setAttribute('aria-label', 'Cancel response');
+      sendStopBtn.appendChild(doc.createElement('mat-icon', { attrs: { fonticon: 'square' }, text: 'square' }));
+    });
+    doc.body.appendChild(editor);
+    doc.body.appendChild(sendStopBtn);
+
+    const mwClicks = [];
+    const mwFills = [];
+    const engine = new GmahEngine({
+      doc,
+      win,
+      now: () => now,
+      settings: { enabled: true, modelLockEnabled: false, humanPacingEnabled: false },
+      onMainWorldClick: (p) => {
+        mwClicks.push(p);
+        withGlobalDom(doc, win, () => {
+          mainWorldClickByToken(p.token, p.attempt, p.kind, p.guardOpts);
+        });
+      },
+      onMainWorldFillPrompt: (p) => {
+        mwFills.push(p);
+        withGlobalDom(doc, win, () => {
+          mainWorldFillPromptByToken(p.token, p.text, p.autoSend, p.guardOpts);
+        });
+      }
+    });
+
+    // Deliver a new-chat handoff in background tab -> must send cleanly via single channel and NEVER click morphed Stop!
+    const summary = '1. 核心目标：验证新对话发送后不会被立刻取消\n5. 下一步：继续执行任务';
+    engine.setPendingNewChatHandoff({
+      summaryText: summary,
+      mcpName: '',
+      createdAt: now,
+      expiresAt: now + 120000
+    });
+    assert.strictEqual(engine.scanOnce().reason, 'handoff_fill_settle');
+    now += 500;
+    const sentRes = engine.scanOnce();
+    assert.strictEqual(sentRes.action, 'handoff_new_chat_sent');
+    assert.strictEqual(mwClicks.length, 1, 'Background handoff Send must execute via single MAIN-world click');
+    assert.strictEqual(cancelHits, 0, 'Must NEVER cancel newly sent conversation by clicking morphed Stop');
+
+    // Even if composer still holds text after 2.5s, morphed Stop button ("Cancel response" / square icon) cancels pendingPromptSendVerify!
+    now += 2500;
+    engine.scanOnce();
+    assert.strictEqual(engine.pendingPromptSendVerify, null, 'Visible morphed Stop button must clear pendingPromptSendVerify');
+    assert.strictEqual(cancelHits, 0);
+
+    // 2) Hardware guard in background.js: recently_sent timestamp, "Cancel response" / square Stop icon, and NO Enter on attempt>=3 for send
+    withGlobalDom(doc, win, () => {
+      const freshBtn = doc.createElement('button', {
+        className: 'send-button',
+        attrs: { 'aria-label': 'Send message', 'data-gmah-click-target': 'tok-send-once' }
+      });
+      let freshEnters = 0;
+      freshBtn.addEventListener('keydown', (ev) => {
+        if (ev && ev.key === 'Enter') freshEnters += 1;
+      });
+      doc.body.appendChild(freshBtn);
+      editor.textContent = '继续';
+      // Remove morphed stop button first so freshBtn is tested cleanly
+      sendStopBtn.remove();
+
+      const firstRes = mainWorldClickByToken('tok-send-once', 3, 'send', null);
+      assert.strictEqual(firstRes.clicked, true);
+      assert.strictEqual(freshEnters, 0, 'mainWorldClickByToken(kind="send") must NEVER dispatch Enter even on attempt >= 3');
+
+      // Immediate second send click on same button within 2.5s MUST be blocked as recently_sent!
+      freshBtn.setAttribute('data-gmah-click-target', 'tok-send-dup');
+      const dupClick = mainWorldClickByToken('tok-send-dup', 1, 'send', null);
+      assert.strictEqual(dupClick.clicked, false);
+      assert.strictEqual(dupClick.reason, 'recently_sent');
+
+      freshBtn.setAttribute('data-gmah-click-target', 'tok-send-cdp-dup');
+      const dupCdp = mainWorldLocateClickTargetByToken('tok-send-cdp-dup', 'send', null);
+      assert.strictEqual(dupCdp.blocked, true);
+      assert.strictEqual(dupCdp.reason, 'recently_sent');
+
+      editor.setAttribute('data-gmah-fill-target', 'tok-fill-dup');
+      const dupFill = mainWorldFillPromptByToken('tok-fill-dup', '继续', true, null);
+      assert.strictEqual(dupFill.sent, false);
+      assert.strictEqual(dupFill.reason, 'recently_sent');
+
+      // Localized "取消回答" Stop button is blocked in MAIN-world send
+      const zhCancelBtn = doc.createElement('button', {
+        className: 'send-button',
+        attrs: { 'aria-label': '取消回答', 'data-gmah-click-target': 'tok-zh-cancel' }
+      });
+      doc.body.appendChild(zhCancelBtn);
+      const zhBlocked = mainWorldClickByToken('tok-zh-cancel', 1, 'send', { allowRetry: true });
+      assert.strictEqual(zhBlocked.clicked, false);
+      assert.strictEqual(zhBlocked.reason, 'already_sending');
+    });
+
+    // 3) Fresh chat (/app -> /app/<newId>) + immediate tab switch MUST shield ModelGuard from popping open menu and interrupting first turn
+    const envNew = createEnv(`${ORIGIN}/app`, { hidden: false, focused: true });
+    const header = envNew.doc.createElement('header');
+    const switcher = envNew.doc.createElement('button', {
+      className: 'gds-mode-switch-button',
+      attrs: { 'data-test-id': 'bard-mode-menu-button', 'aria-haspopup': 'menu' },
+      text: 'Auto'
+    });
+    header.appendChild(switcher);
+    envNew.doc.body.appendChild(header);
+
+    let nowNew = 800000;
+    const engNew = new GmahEngine({
+      doc: envNew.doc,
+      win: envNew.win,
+      now: () => nowNew,
+      settings: { enabled: true, modelLockEnabled: true, preferredModel: '4 Neon' }
+    });
+    // User sends first prompt on /app -> URL transitions to /app/brand-new-123 and user immediately switches tabs (hidden=true)
+    engNew.onUserManualPrompt();
+    envNew.win.location.href = `${ORIGIN}/app/brand-new-123`;
+    envNew.doc.hidden = true;
+    envNew.doc._focused = false;
+    nowNew += 300;
+    const scanRightAfterSend = engNew.scanOnce();
+    assert.notStrictEqual(scanRightAfterSend.action, 'model_switch_open', 'ModelGuard MUST NOT pop open model menu right after sending a new chat even when hidden');
+    assert.strictEqual(switcher.clickCount, 0);
+
+    // After 8s guard window expires (and chat is idle with no Stop button), ModelGuard resumes normally
+    nowNew += 8500;
+    const scanAfterGuard = engNew.scanOnce();
+    assert.strictEqual(scanAfterGuard.action, 'model_switch_open');
+    assert.strictEqual(switcher.clickCount, 1);
+  });
+
+  // =========================================================================
+  // 8. Never Click Left Redo/Undo or Modify Menu "Longer" — Click Right Yes/继续
+  // =========================================================================
+  test('v5.0.1 anti-misclick guard: never clicks bottom-left Redo/Undo or Longer menu, and reliably clicks right-side Yes / Yes, Please / 继续 in foreground & background', () => {
+    const {
+      isSingleOptionContinuationBar,
+      isFollowUpRecommendationCard,
+      findOpenModelMenu
+    } = require('../content.js');
+
+    // 1) Realistic Gemini turn: historical tool-error status inside turn + left feedback toolbar (👍 👎 ↻Redo ↶Undo Share Copy)
+    //    + right-side single [Yes, Please] button sharing the SAME footer wrapper!
+    {
+      const { doc, win } = createEnv(`${ORIGIN}/app/redo-undo-longer-guard`, { hidden: true, focused: false });
+      const turn = doc.createElement('model-response');
+      const toolStatus = doc.createElement('div', {
+        className: 'tool-call-error',
+        attrs: { role: 'status' },
+        text: 'Tool error: command timed out'
+      });
+      const prose = doc.createElement('p', {
+        text: '已完成上一轮工具排查并修复了报错问题。要不要现在继续执行剩余修复并跑完测试？'
+      });
+      const code = doc.createElement('code', { text: 'error_recover_retry' });
+      prose.appendChild(code);
+      turn.appendChild(toolStatus);
+      turn.appendChild(prose);
+
+      // Shared footer wrapper holding BOTH left feedback toolbar AND right continuation pill
+      const footer = doc.createElement('div', { className: 'response-footer' });
+      const toolbar = doc.createElement('div', { className: 'response-actions' });
+      const thumbUp = doc.createElement('button', { attrs: { 'aria-label': 'Good response' } });
+      thumbUp.appendChild(doc.createElement('mat-icon', { attrs: { fonticon: 'thumb_up' }, text: 'thumb_up' }));
+      const thumbDown = doc.createElement('button', { attrs: { 'aria-label': 'Bad response' } });
+      thumbDown.appendChild(doc.createElement('mat-icon', { attrs: { fonticon: 'thumb_down' }, text: 'thumb_down' }));
+      const redoBtn = doc.createElement('button', {
+        attrs: { 'aria-label': 'Redo', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }
+      });
+      redoBtn.appendChild(doc.createElement('mat-icon', { attrs: { fonticon: 'refresh' }, text: 'refresh' }));
+      const undoBtn = doc.createElement('button', { attrs: { 'aria-label': 'Undo' }, text: 'Undo' });
+      undoBtn.appendChild(doc.createElement('mat-icon', { attrs: { fonticon: 'undo' }, text: 'undo' }));
+      const copyBtn = doc.createElement('button', { attrs: { 'aria-label': 'Copy' } });
+      copyBtn.appendChild(doc.createElement('mat-icon', { attrs: { fonticon: 'content_copy' }, text: 'content_copy' }));
+      toolbar.appendChild(thumbUp);
+      toolbar.appendChild(thumbDown);
+      toolbar.appendChild(redoBtn);
+      toolbar.appendChild(undoBtn);
+      toolbar.appendChild(copyBtn);
+      footer.appendChild(toolbar);
+
+      // Right-side single continuation pill (even WITHOUT arrow glyph!)
+      const rightWrap = doc.createElement('div', { className: 'follow-up-card' });
+      rightWrap.appendChild(doc.createElement('span', { text: '继续执行剩余修复并跑完测试？' }));
+      const rightYesBtn = doc.createElement('button', { text: 'Yes, Please' });
+      rightWrap.appendChild(rightYesBtn);
+      footer.appendChild(rightWrap);
+      turn.appendChild(footer);
+      doc.body.appendChild(turn);
+
+      // Verify single-option continuation bar ignores left toolbar icons and recognizes right-side Yes, Please
+      assert.strictEqual(isSingleOptionContinuationBar(rightYesBtn, 'Yes, Please', turn), true);
+      assert.strictEqual(isFollowUpRecommendationCard(rightYesBtn, 'Yes, Please', turn), null);
+      assert.strictEqual(isSingleOptionContinuationBar(undoBtn, 'Undo', turn), false);
+      assert.strictEqual(isSingleOptionContinuationBar(redoBtn, 'Redo', turn), false);
+
+      const mwClicks = [];
+      let now = 900000;
+      const engine = new GmahEngine({
+        doc,
+        win,
+        now: () => now,
+        settings: {
+          enabled: true,
+          autoContinue: true,
+          autoErrorRecoverEnabled: true,
+          autoClickFollowUpCards: false,
+          humanPacingEnabled: false,
+          backgroundMode: true
+        },
+        onMainWorldClick: (p) => mwClicks.push(p)
+      });
+
+      const res = engine.scanOnce();
+      assert.strictEqual(res.action, 'clicked_continue', 'Must click right-side Yes, Please instead of error_recover_retry on left Redo');
+      assert.strictEqual(rightYesBtn.clickCount, 1, 'Right-side Yes, Please must be clicked');
+      assert.strictEqual(redoBtn.clickCount, 0, 'Left-side Redo MUST NEVER be clicked');
+      assert.strictEqual(undoBtn.clickCount, 0, 'Left-side Undo MUST NEVER be clicked');
+      assert.ok(mwClicks.some((c) => c.kind === 'continue'), 'Hidden background tab must escalate right-side Continue to MAIN world');
+    }
+
+    // 2) Short reply mentioning "error" with left Redo + open Modify menu ("Shorter"/"Longer"/"Redo with 4 Neon")
+    //    + right-side "Yes": ModelGuard ignores Modify menu, ErrorRecovery ignores left Redo & menu, Auto-Continue clicks right Yes!
+    {
+      const { doc, win } = createEnv(`${ORIGIN}/app/modify-menu-longer-guard`);
+      const turn = doc.createElement('model-response', { text: '刚才的 error 已经定位，是否继续修复？' });
+      const actions = doc.createElement('div', { className: 'message-actions' });
+      const thumbUp = doc.createElement('button', { attrs: { 'aria-label': 'Good response' } });
+      thumbUp.appendChild(doc.createElement('mat-icon', { attrs: { fonticon: 'thumb_up' } }));
+      const redoNoPopup = doc.createElement('button', { attrs: { 'aria-label': 'Redo' } });
+      redoNoPopup.appendChild(doc.createElement('mat-icon', { attrs: { fonticon: 'refresh' } }));
+      actions.appendChild(thumbUp);
+      actions.appendChild(redoNoPopup);
+      turn.appendChild(actions);
+
+      const followUp = doc.createElement('div', { className: 'follow-up-card' });
+      followUp.appendChild(doc.createElement('span', { text: '继续修复这个问题？' }));
+      const yesBtn = doc.createElement('button', { text: 'Yes' });
+      followUp.appendChild(yesBtn);
+      turn.appendChild(followUp);
+      doc.body.appendChild(turn);
+
+      // Even if a Modify/Redo menu panel is open in DOM with Shorter / Longer / Redo with 4 Neon:
+      const modifyMenu = doc.createElement('div', { className: 'mat-mdc-menu-panel', attrs: { role: 'menu' } });
+      const tryAgainOpt = doc.createElement('button', { attrs: { role: 'menuitem' }, text: 'Try again' });
+      const shorterOpt = doc.createElement('button', { attrs: { role: 'menuitem' }, text: 'Shorter' });
+      const longerOpt = doc.createElement('button', { attrs: { role: 'menuitem' }, text: 'Longer' });
+      const redoModelOpt = doc.createElement('button', { attrs: { role: 'menuitem' }, text: 'Redo with 4 Neon' });
+      modifyMenu.appendChild(tryAgainOpt);
+      modifyMenu.appendChild(shorterOpt);
+      modifyMenu.appendChild(longerOpt);
+      modifyMenu.appendChild(redoModelOpt);
+      doc.body.appendChild(modifyMenu);
+
+      assert.strictEqual(
+        findOpenModelMenu(doc, win, null, null, '4 Neon'),
+        null,
+        'Modify response menu (Shorter/Longer/Redo with 4 Neon) MUST NEVER be mistaken for Model Picker'
+      );
+
+      const engine = new GmahEngine({
+        doc,
+        win,
+        now: () => 950000,
+        settings: {
+          enabled: true,
+          autoContinue: true,
+          autoErrorRecoverEnabled: true,
+          modelLockEnabled: false,
+          humanPacingEnabled: false
+        }
+      });
+
+      const res = engine.scanOnce();
+      assert.strictEqual(res.action, 'clicked_continue');
+      assert.strictEqual(yesBtn.clickCount, 1, 'Must click right-side Yes');
+      assert.strictEqual(redoNoPopup.clickCount, 0, 'Must NEVER click Redo inside feedback toolbar');
+      assert.strictEqual(longerOpt.clickCount, 0, 'Must NEVER click Longer');
+      assert.strictEqual(shorterOpt.clickCount, 0, 'Must NEVER click Shorter');
+      assert.strictEqual(tryAgainOpt.clickCount, 0, 'Must NEVER click menu Try again');
+    }
+  });
+
+  // =========================================================================
+  // 9. Minimalist HUD + Collapsible More Tools + 4-Tab Popup
+  // =========================================================================
+  test('v5.0.1 minimalist HUD & 4-tab Popup: clean text rows without emoji clutter, collapsible secondary tools with numeric badge, and 4-tab Popup', () => {
+    const { createHud } = require('../hud.js');
+    const { doc, win } = createEnv(`${ORIGIN}/app/slim-hud-minimal`);
+    withGlobalDom(doc, win, () => {
+      const hud = createHud({});
+      const rootEl = hud.mount();
+      hud.update({
+        conversationKey: 'chat:slim1',
+        settings: D.mergeSettings({
+          enabled: true,
+          autoAllow: true,
+          autoContinue: true,
+          backgroundMode: true,
+          silentAudioKeepalive: true,
+          handoffMode: 'semi',
+          modelLockEnabled: true,
+          preferredModel: '4 Neon',
+          autoBranchOnRepeatedError: false
+        }),
+        globalSettings: D.mergeSettings({}),
+        chatOverride: {},
+        hasChatOverride: false,
+        stats: D.createEmptyStats(),
+        pageAllowCount: 0,
+        pageContinueCount: 0,
+        taskContinueCount: 0,
+        isGenerating: false,
+        isNonChatPage: false,
+        circuitBreaker: { tripped: false },
+        logs: []
+      });
+
+      // Clean text-only rows without cluttered emoji prefix spans
+      const rows = rootEl.querySelectorAll('.gmah-row');
+      assert.strictEqual(rows.length, 8);
+      assert.strictEqual(rootEl.querySelectorAll('.gmah-row-ico').length, 0, 'Rows should not render cluttered emoji prefix icons');
+
+      // Secondary 4 rows start collapsed inside .gmah-more-group; toggle button displays clean numeric active count
+      const moreToggle = rootEl.querySelector('.gmah-more-toggle');
+      const moreGroup = rootEl.querySelector('.gmah-more-group');
+      const badges = rootEl.querySelector('.gmah-more-badges');
+      assert.ok(moreToggle && moreGroup && badges);
+      assert.strictEqual(moreGroup.style.display, 'none', 'More Tools drawer must start collapsed to keep HUD slim');
+      assert.strictEqual(badges.textContent, '3/4', 'More Tools badge must show clean active count (3/4)');
+      moreToggle.click();
+      assert.strictEqual(moreGroup.style.display, 'flex', 'Clicking More Tools must expand secondary controls');
+      moreToggle.click();
+      assert.strictEqual(moreGroup.style.display, 'none', 'Clicking More Tools again must collapse secondary controls');
+
+      // Bottom action buttons use clean plain labels without emoji clutter
+      const stopBtn = rootEl.querySelector('.gmah-action-stop');
+      const settingsBtn = rootEl.querySelector('.gmah-action-settings');
+      assert.strictEqual(stopBtn.textContent, D.t('zh-CN', 'btnEmergency'));
+      assert.strictEqual(settingsBtn.textContent, D.t('zh-CN', 'btnDetailedSettings'));
+      hud.unmount();
+    });
+
+    // 4-tab Popup navigation switches active tab & panel cleanly
+    const pEnv = createEnv('chrome-extension://test/popup.html');
+    const tabBtns = ['btnTabCore', 'btnTabModel', 'btnTabSafety', 'btnTabKeywords'].map((id, idx) => {
+      const b = pEnv.doc.createElement('button', { id, className: idx === 0 ? 'popup-tab active' : 'popup-tab' });
+      pEnv.doc.body.appendChild(b);
+      return b;
+    });
+    const tabPanels = ['tabPanelCore', 'tabPanelModel', 'tabPanelSafety', 'tabPanelKeywords'].map((id, idx) => {
+      const p = pEnv.doc.createElement('div', { id, className: idx === 0 ? 'tab-panel active' : 'tab-panel' });
+      pEnv.doc.body.appendChild(p);
+      return p;
+    });
+    const popupCtrl = createPopupController(pEnv.doc, {
+      runtime: { lastError: null, sendMessage: (_m, cb) => { if (cb) cb({ ok: true }); } },
+      storage: {
+        local: {
+          get: (_k, cb) => cb({ [D.STORAGE_KEY]: D.mergeSettings({}), [D.STATS_KEY]: D.createEmptyStats() }),
+          set: (_p, cb) => { if (cb) cb(); }
+        }
+      },
+      tabs: { query: (_q, cb) => cb([]) }
+    });
+    popupCtrl.init();
+
+    tabBtns[1].click();
+    assert.ok(tabBtns[1].className.includes('active'));
+    assert.ok(tabPanels[1].className.includes('active'));
+    assert.strictEqual(tabPanels[0].className.includes('active'), false);
+
+    tabBtns[3].click();
+    assert.ok(tabBtns[3].className.includes('active'));
+    assert.ok(tabPanels[3].className.includes('active'));
+    assert.strictEqual(tabPanels[1].className.includes('active'), false);
+  });
+
+  // =========================================================================
+  // 10. Handoff Auto-Send Reliability in Background & After New-Chat Nav
+  // =========================================================================
+  test('v5.0.1 handoff auto-send: background handoff never gets stuck after filling text & post-send retry escalates to MAIN world', () => {
+    const { doc, win } = createEnv(`${ORIGIN}/app`, { hidden: true, focused: false });
+    let now = 1200000;
+    const editor = doc.createElement('div', {
+      className: 'ql-editor',
+      attrs: { contenteditable: 'true', role: 'textbox' }
+    });
+    // Button starts disabled in Angular until input event/text arrives, then becomes enabled
+    const sendBtn = doc.createElement('button', {
+      className: 'send-button',
+      attrs: { 'aria-label': 'Send message' },
+      disabled: true
+    });
+    doc.body.appendChild(editor);
+    doc.body.appendChild(sendBtn);
+
+    const mwClicks = [];
+    const mwFills = [];
+    const engine = new GmahEngine({
+      doc,
+      win,
+      now: () => now,
+      settings: { enabled: true, autoContinue: true, modelLockEnabled: false, humanPacingEnabled: false },
+      onMainWorldFillPrompt: (p) => {
+        mwFills.push(p);
+        // Simulate MAIN-world fill enabling Send button without clearing editor immediately
+        editor.textContent = p.text;
+        sendBtn.disabled = false;
+      },
+      onMainWorldClick: (p) => {
+        mwClicks.push(p);
+      }
+    });
+
+    engine.setPendingNewChatHandoff({
+      summaryText: '1. 核心目标：交接单填好后必须自动发出\n5. 下一步：继续执行',
+      mcpName: '',
+      createdAt: now,
+      expiresAt: now + 120000
+    });
+
+    // Tick 1: fills & waits 450ms settle
+    const r1 = engine.scanOnce();
+    assert.strictEqual(r1.reason, 'handoff_awaiting_send');
+
+    // Tick 2 (+500ms): dispatches single MAIN-world Send click (does NOT stop at filling/pasting!)
+    now += 500;
+    const r2 = engine.scanOnce();
+    assert.strictEqual(r2.action, 'handoff_new_chat_sent');
+    assert.strictEqual(mwClicks.length, 1);
+    assert.strictEqual(r2.pendingRetryInMs, 1900, 'Must schedule 1.9s post-send verify when text still remains in hidden tab');
+
+    // Tick 3 (+1900ms): text still in composer & no Stop button -> post-send verifier retries via MAIN world
+    now += 1900;
+    const r3 = engine.scanOnce();
+    assert.strictEqual(r3.action, 'prompt_send_retry');
+    assert.strictEqual(r3.attempt, 1);
+    assert.strictEqual(mwClicks.length, 2);
+  });
+
+  // =========================================================================
+  // 11. SPA Reused Send Button + @MCP Multiline Quill Handoff + Creation Risk Gate Removal
+  // =========================================================================
+  test('v5.0.1 E2E: SPA reused send-button clears data-gmah-sent-at, @MCP multiline Quill writes <p> paragraphs & unlocks disabled Send, and "新建" is not high-risk', () => {
+    const { detectHighRiskAction, readPromptInputText } = require('../content.js');
+
+    // 1) SPA reused button.send-button with stale data-gmah-sent-at + @MCP mention chip + multiline Quill + disabled->enabled Send
+    {
+      const { doc, win } = createEnv(`${ORIGIN}/app/old-chat-1`, { hidden: false, focused: true });
+      let now = 1500000;
+      let execInsertCalls = 0;
+      // Simulate real Chrome Quill where execCommand('insertText') on multiline strings truncates to line 1!
+      doc.execCommand = (cmd, _ui, val) => {
+        if (cmd === 'insertText') {
+          execInsertCalls += 1;
+          const firstLine = String(val || '').split(/\r?\n/)[0];
+          const p = doc.createElement('p', { text: firstLine });
+          editor.appendChild(p);
+          return true;
+        }
+        return false;
+      };
+
+      const editor = doc.createElement('div', {
+        className: 'ql-editor ql-blank',
+        attrs: { contenteditable: 'true', role: 'textbox' }
+      });
+      const sendBtn = doc.createElement('button', {
+        className: 'send-button',
+        attrs: {
+          'aria-label': 'Send message',
+          // Stale stamp left on the SPA-reused DOM node from previous chat < 500ms ago!
+          'data-gmah-sent-at': String(Date.now())
+        },
+        disabled: true
+      });
+      // Angular unlocks Send button once an input event fires with non-empty text
+      editor.addEventListener('input', () => {
+        if (readPromptInputText(editor).length > 0) {
+          sendBtn.disabled = false;
+        }
+      });
+      let submittedText = '';
+      sendBtn.addEventListener('click', () => {
+        if (sendBtn.disabled) return;
+        submittedText = readPromptInputText(editor);
+        editor.textContent = '';
+      });
+      doc.body.appendChild(editor);
+      doc.body.appendChild(sendBtn);
+
+      const mwClicks = [];
+      const mwFills = [];
+      const engine = new GmahEngine({
+        doc,
+        win,
+        now: () => now,
+        settings: { enabled: true, autoContinue: true, modelLockEnabled: false, humanPacingEnabled: false },
+        onMainWorldFillPrompt: (p) => {
+          mwFills.push(p);
+          withGlobalDom(doc, win, () => {
+            mainWorldFillPromptByToken(p.token, p.text, p.autoSend, p.guardOpts);
+          });
+        },
+        onMainWorldClick: (p) => {
+          mwClicks.push(p);
+          withGlobalDom(doc, win, () => {
+            mainWorldClickByToken(p.token, p.attempt, p.kind, p.guardOpts);
+          });
+        }
+      });
+
+      // Transition from old chat to fresh /app via SPA -> must clear stale data-gmah-sent-at on reused Send button!
+      win.location.href = `${ORIGIN}/app`;
+      engine.onConversationChange(`${ORIGIN}/app`);
+      assert.strictEqual(sendBtn.getAttribute('data-gmah-sent-at'), null, 'onConversationChange must clear stale data-gmah-sent-at on SPA-reused Send button');
+
+      // Pre-place an @Desktop Commander mention chip in the first <p>, simulating mention menu pick
+      const mentionP = doc.createElement('p');
+      const mentionChip = doc.createElement('span', {
+        className: 'mention-chip',
+        attrs: { contenteditable: 'false', 'data-mention': 'Desktop Commander' },
+        text: '@Desktop Commander'
+      });
+      mentionP.appendChild(mentionChip);
+      editor.appendChild(mentionP);
+
+      const multilineSummary = [
+        '1. 核心目标：完整多行交接单测试',
+        '2. 已完成工作：清理冗余图标与多行修复',
+        '3. 下一步：继续执行并验证所有用例'
+      ].join('\n');
+
+      engine.setPendingNewChatHandoff({
+        summaryText: multilineSummary,
+        mcpName: 'Desktop Commander',
+        mentionHandled: true,
+        mentionBoundViaMenu: true,
+        createdAt: now,
+        expiresAt: now + 120000
+      });
+
+      // Tick 1: appends multiline <p> paragraphs after @Desktop Commander without truncating via execCommand, unlocks disabled Send
+      const r1 = engine.scanOnce();
+      assert.strictEqual(r1.action, 'wait');
+      assert.strictEqual(execInsertCalls, 0, 'Multiline handoff must NOT use execCommand("insertText") which truncates Quill to 1 line');
+      assert.strictEqual(sendBtn.disabled, false, 'Input event chain must unlock disabled Send button');
+      assert.ok(editor.querySelector('.mention-chip'), '@Desktop Commander mention chip must stay intact');
+      assert.ok(editor.children.length >= 5, 'Multiline handoff must be written as multiple <p> paragraphs in .ql-editor');
+      const editorTextAfterFill = readPromptInputText(editor);
+      assert.ok(editorTextAfterFill.includes('=== HANDOFF START ==='));
+      assert.ok(editorTextAfterFill.includes('3. 下一步：继续执行并验证所有用例'));
+      assert.ok(editorTextAfterFill.includes('=== HANDOFF END ==='));
+
+      // Tick 2 (+500ms): automatically sends without being blocked by recently_sent or handoff_text_incomplete!
+      now += 500;
+      const r2 = engine.scanOnce();
+      assert.strictEqual(r2.action, 'handoff_new_chat_sent');
+      assert.ok(submittedText.includes('@Desktop Commander'), 'Submitted message must preserve @Desktop Commander');
+      assert.ok(submittedText.includes('3. 下一步：继续执行并验证所有用例'), 'Submitted message must include all lines');
+      assert.strictEqual(readPromptInputText(editor), '', 'Composer must be empty after auto-send');
+    }
+
+    // 2) "新建" / "新建仓库" / "create repo" must NOT trigger high-risk gate; destructive/git-push actions still pause
+    {
+      const { doc } = createEnv(`${ORIGIN}/app/creation-not-high-risk`);
+      const turnCreate = doc.createElement('model-response', {
+        text: '下一步我将新建一个组件文件并新建配置目录，是否继续？'
+      });
+      const contBtn = doc.createElement('button', { text: '继续' });
+      turnCreate.appendChild(contBtn);
+      doc.body.appendChild(turnCreate);
+
+      assert.strictEqual(
+        detectHighRiskAction(contBtn, '继续', [turnCreate], D.DEFAULT_SETTINGS),
+        null,
+        '"新建" must NOT trip the default high-risk action gate'
+      );
+
+      const turnRepo = doc.createElement('model-response', {
+        text: 'Would you like me to create repo and initialize the starter template?'
+      });
+      const yesBtn = doc.createElement('button', { text: 'Continue' });
+      turnRepo.appendChild(yesBtn);
+      assert.strictEqual(
+        detectHighRiskAction(yesBtn, 'Continue', [turnRepo], D.DEFAULT_SETTINGS),
+        null,
+        '"create repo" must NOT trip the default high-risk action gate'
+      );
+
+      // Users who explicitly add "新建" to customHighRiskActionKeywords can still opt in
+      const customSettings = D.mergeSettings({ customHighRiskActionKeywords: ['新建'] });
+      const customHit = detectHighRiskAction(contBtn, '继续', [turnCreate], customSettings);
+      assert.ok(customHit && customHit.keyword === '新建', 'User custom high-risk keyword must still work when opted in');
+
+      // v14 migration strips legacy "新建" / "create repo" from stored highRiskActionKeywords while keeping git push/delete
+      const mig = D.migrateStoredSettings({
+        settingsVersion: 13,
+        highRiskActionKeywords: ['git push', '删除', '新建', '新建仓库', 'create repo'],
+        customHighRiskActionKeywords: ['drop database']
+      });
+      assert.strictEqual(mig.migrated, true);
+      assert.strictEqual(mig.settings.highRiskActionKeywords.includes('新建'), false);
+      assert.strictEqual(mig.settings.highRiskActionKeywords.includes('新建仓库'), false);
+      assert.strictEqual(mig.settings.highRiskActionKeywords.includes('create repo'), false);
+      assert.strictEqual(mig.settings.highRiskActionKeywords.includes('git push'), true);
+      assert.strictEqual(mig.settings.highRiskActionKeywords.includes('删除'), true);
+      assert.strictEqual(mig.settings.customHighRiskActionKeywords.includes('drop database'), true);
+    }
+  });
+
+  // =========================================================================
+  // 12. Single-Row Scope Bar UI Polish & 6 Anti-Stall Runtime Optimizations
+  // =========================================================================
+  test('v5.0.1 anti-stall & polished HUD: single-row scope bar, primary group card, human-pacing survives DOM re-render, CDP retry, sidebar noise filter & fast Send-visible spinner unblock', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const ROOT = path.resolve(__dirname, '..');
+    const { isNoisyMutationTarget } = require('../content.js');
+    const { createHud } = require('../hud.js');
+    const hudCss = fs.readFileSync(path.join(ROOT, 'hud.css'), 'utf8');
+
+    // 1) HUD polished structure: single-row scope bar, grouped primary card, semantic status classes
+    assert.ok(/\.gmah-scope-bar\s*\{[^}]*flex-direction\s*:\s*row/.test(hudCss), 'Scope bar must use single-row horizontal layout');
+    assert.ok(hudCss.includes('.gmah-primary-group') && hudCss.includes('.gmah-status.running') && hudCss.includes('.gmah-status.stopped'));
+
+    const hudEnv = createEnv(`${ORIGIN}/app/polished-hud`);
+    withGlobalDom(hudEnv.doc, hudEnv.win, () => {
+      const hud = createHud({});
+      const rootEl = hud.mount();
+      hud.update({
+        conversationKey: 'chat:abc123def',
+        settings: D.mergeSettings({ enabled: true, autoAllow: true, autoContinue: true }),
+        globalSettings: D.mergeSettings({}),
+        chatOverride: {},
+        hasChatOverride: false,
+        stats: D.createEmptyStats(),
+        pageAllowCount: 1,
+        pageContinueCount: 2,
+        taskContinueCount: 2,
+        isGenerating: false,
+        isNonChatPage: false,
+        circuitBreaker: { tripped: false },
+        logs: []
+      });
+      assert.ok(rootEl.querySelector('.gmah-primary-group'), 'Primary 4 toggles must be wrapped in .gmah-primary-group');
+      assert.ok(rootEl.querySelector('.gmah-status.running'), 'Active monitoring status box must carry .running class');
+
+      hud.update({
+        conversationKey: 'chat:abc123def',
+        settings: D.mergeSettings({ enabled: false }),
+        globalSettings: D.mergeSettings({ enabled: false }),
+        chatOverride: {},
+        hasChatOverride: false,
+        stats: D.createEmptyStats(),
+        pageAllowCount: 1,
+        pageContinueCount: 2,
+        taskContinueCount: 2,
+        isGenerating: false,
+        isNonChatPage: false,
+        circuitBreaker: { tripped: false },
+        logs: []
+      });
+      assert.ok(rootEl.querySelector('.gmah-status.paused'), 'Paused status box must carry .paused class');
+      hud.unmount();
+    });
+
+    // 2) Sidebar / navigation mutations are filtered by isNoisyMutationTarget so they never reset idleSettleMs
+    {
+      const { doc } = createEnv(`${ORIGIN}/app/sidebar-noise`);
+      const nav = doc.createElement('nav');
+      const historyItem = doc.createElement('div', { className: 'conversation-list', text: 'New chat title' });
+      nav.appendChild(historyItem);
+      doc.body.appendChild(nav);
+      assert.strictEqual(isNoisyMutationTarget(historyItem), true, 'Sidebar/nav updates must be ignored as noisy mutations');
+    }
+
+    // 3) Human pacing survives Angular re-rendering a new Continue button DOM node without resetting countdown
+    {
+      const { doc, win } = createEnv(`${ORIGIN}/app/human-rerender`);
+      let now = 2000000;
+      const turn = doc.createElement('model-response', { text: '本轮已完成第一阶段。' });
+      const btn1 = doc.createElement('button', { text: '继续' });
+      turn.appendChild(btn1);
+      doc.body.appendChild(turn);
+
+      const engine = new GmahEngine({
+        doc,
+        win,
+        now: () => now,
+        randomFn: () => 0.5,
+        humanPreClickDelay: true,
+        settings: { enabled: true, autoContinue: true, humanPacingEnabled: true }
+      });
+
+      const r1 = engine.scanOnce();
+      assert.strictEqual(r1.action, 'wait');
+      assert.strictEqual(r1.reason, 'human_pacing');
+      const firstReadyAt = engine.pendingHumanAction.readyAt;
+
+      // Angular replaces btn1 with a brand-new DOM node btn2 having the same label
+      btn1.remove();
+      const btn2 = doc.createElement('button', { text: '继续' });
+      turn.appendChild(btn2);
+
+      now += 600;
+      const r2 = engine.scanOnce();
+      assert.strictEqual(r2.reason, 'human_pacing');
+      assert.strictEqual(engine.pendingHumanAction.readyAt, firstReadyAt, 'DOM node replacement must preserve readyAt instead of restarting countdown');
+
+      now = firstReadyAt + 50;
+      const r3 = engine.scanOnce();
+      assert.strictEqual(r3.action, 'clicked_continue');
+      assert.strictEqual(btn2.clickCount, 1);
+    }
+
+    // 4) CDP active mode enables background safety retries even when focused=true (emulated focus)
+    {
+      const { doc, win } = createEnv(`${ORIGIN}/app/cdp-retry`, { hidden: false, focused: true });
+      let now = 2200000;
+      const turn = doc.createElement('model-response', { text: '等待继续执行下一步' });
+      const contBtn = doc.createElement('button', { text: '继续' });
+      turn.appendChild(contBtn);
+      doc.body.appendChild(turn);
+
+      const mwClicks = [];
+      const engine = new GmahEngine({
+        doc,
+        win,
+        now: () => now,
+        settings: { enabled: true, autoContinue: true, humanPacingEnabled: false },
+        onMainWorldClick: (p) => mwClicks.push(p)
+      });
+      engine.setCdpState('active');
+
+      const c1 = engine.scanOnce();
+      assert.strictEqual(c1.action, 'clicked_continue');
+      assert.strictEqual(c1.pendingRetryInMs, 3500, 'CDP active click must arm safety retry when button remains visible');
+      assert.strictEqual(mwClicks.length, 1);
+
+      // Button stayed in DOM after 3.6s -> CDP safety retry triggers cleanly even though doc.hasFocus() is true!
+      now += 3600;
+      const c2 = engine.scanOnce();
+      assert.strictEqual(c2.action, 'retried_continue');
+      assert.strictEqual(mwClicks.length, 2);
+    }
+
+    // 5) Residual foreground spinner unblocks fast (1.4s instead of 2.8s) when live Send button is already enabled
+    {
+      const { doc, win } = createEnv(`${ORIGIN}/app/fast-spinner-unblock`, { hidden: false, focused: true });
+      let now = 2500000;
+      const turn = doc.createElement('model-response', { text: '阶段一完成，请继续。' });
+      const spinner = doc.createElement('mat-progress-spinner');
+      const contBtn = doc.createElement('button', { text: '继续' });
+      turn.appendChild(spinner);
+      turn.appendChild(contBtn);
+      const sendBtn = doc.createElement('button', { className: 'send-button', attrs: { 'aria-label': 'Send message' } });
+      doc.body.appendChild(turn);
+      doc.body.appendChild(sendBtn);
+
+      const engine = new GmahEngine({
+        doc,
+        win,
+        now: () => now,
+        settings: { enabled: true, autoContinue: true, humanPacingEnabled: false, idleSettleMs: 1800 }
+      });
+
+      const w1 = engine.scanOnce();
+      assert.strictEqual(w1.reason, 'generating');
+
+      // At +1500ms (< 2800ms), live Send button without Stop button unblocks residual spinner!
+      now += 1500;
+      const w2 = engine.scanOnce();
+      assert.strictEqual(w2.action, 'clicked_continue');
+      assert.strictEqual(contBtn.clickCount, 1);
+    }
   });
 }
 

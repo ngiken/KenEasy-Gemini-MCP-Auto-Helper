@@ -1123,17 +1123,21 @@
           tag === 'CIRCLE' ||
           tag === 'RECT' ||
           tag === 'BARD-AVATAR' ||
-          tag === 'LOTTIE-ANIMATION'
+          tag === 'LOTTIE-ANIMATION' ||
+          tag === 'NAV' ||
+          tag === 'ASIDE' ||
+          tag === 'BARD-SIDENAV' ||
+          tag === 'SIDE-NAVIGATION'
         ) {
           return true;
         }
         const role = cur.getAttribute ? (cur.getAttribute('role') || '').toLowerCase() : '';
-        if (role === 'tooltip' || role === 'progressbar' || role === 'status') return true;
+        if (role === 'tooltip' || role === 'progressbar' || role === 'status' || role === 'navigation') return true;
         const cls =
           typeof cur.className === 'string'
             ? cur.className
             : (cur.getAttribute && cur.getAttribute('class')) || '';
-        if (cls && NOISY_CLASS_RE.test(cls)) {
+        if (cls && (NOISY_CLASS_RE.test(cls) || /\b(?:sidenav|side-nav|conversation-list|chat-history|history-list)\b/i.test(cls))) {
           return true;
         }
       } catch (_) {}

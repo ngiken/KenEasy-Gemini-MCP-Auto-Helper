@@ -21,7 +21,7 @@
   </p>
 
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-v5.0.0-16a34a?logo=googlechrome&logoColor=white">
+    <img alt="Version" src="https://img.shields.io/badge/version-v5.0.1-16a34a?logo=googlechrome&logoColor=white">
     <img alt="Manifest" src="https://img.shields.io/badge/manifest-v3-00aeec">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-27c499">
   </p>
@@ -50,11 +50,11 @@
 
 👉 **[前往 Chrome Web Store 一键安装](https://chromewebstore.google.com/detail/keneasy-gemini-mcp-auto-h/dbhnboponfjmdpmkdnbbkdnibghhgmga?hl=zh_CN)** — 点一下直接装好并自动接收更新，不用解压也不用开开发者模式。
 
-### 方式二：本地开发者模式手动安装（v5.0.0）
+### 方式二：本地开发者模式手动安装（v5.0.1）
 
 1. **点击直接下载并解压**安装包：
-   - **[下载 v5.0.0 手动安装完整包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.0.0/KenEasy-Gemini-MCP-Auto-Helper-v5.0.0-manual-install.zip)**
-   - [下载纯净扩展包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.0.0/KenEasy-Gemini-MCP-Auto-Helper-v5.0.0-store.zip)
+   - **[下载 v5.0.1 手动安装完整包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.0.1/KenEasy-Gemini-MCP-Auto-Helper-v5.0.1-manual-install.zip)**
+   - [下载纯净扩展包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.0.1/KenEasy-Gemini-MCP-Auto-Helper-v5.0.1-store.zip)
 2. 打开浏览器扩展页 **`chrome://extensions/`**（Edge 为 **`edge://extensions/`**），开启右上角 **开发者模式**，点击左上角 **加载已解压的扩展程序**。
 3. 选中解压后包含 `manifest.json` 的文件夹，然后打开或刷新 **Google Gemini** 即可开始使用。
 
@@ -143,11 +143,11 @@ Chrome 会自动冻结切到后台超过 5 分钟的普通网页，导致 Gemini
 
 ---
 
-## v4.3.1 主要更新
+## v5.0.1 主要更新
 
-- **防连发「继续」硬熔断与报错恢复加固**：彻底修复异常场景下突然连发十余条「继续」的问题——报错恢复不再绕过等待/待响应状态，忽略最新提问前的历史报错及长回复内残留工具错卡；输入框补发「继续」按报错容器与回合 DOM 节点（`WeakSet`）锁定且连续无进展上限锁死为 2 次；对话末尾连续 2 条无实质回复的「继续」立即触发跨通道 `stagnant_output` 硬熔断。
-- **消除异步清空输入框双发竞态**：为 MAIN 世界填充与点击辅助函数增加 `onlyIfStillPresent` 与 `prevQueryCount` 保护，并移除点击发送后同步补发 `Enter` 的双发逻辑。
-- **完整保留 v4.3.0 安全护栏**：MCP 审批互斥锁、空回复防重发、默认隔离底部推荐卡片、高风险操作停机闸门（`git commit` / `git push` / 删除 / 发布 / 建库）、思考等级持久锁定及彻底全局关闭。
+- **极简悬浮窗与 4 分页控制面板质感升级**：清理全量冗余 Emoji，悬浮窗升级为 `288px` 轻磨砂外框卡片，将「本对话 / 全局默认 + 对话编号 + 恢复全局」整合为清爽单行分段栏，主控区独立分组、状态栏带语义竖条，次要工具折叠进「更多工具」（数字角标），设置面板整合为 4 个清爽分页。
+- **6 项自动运行防卡顿底层优化**：紧急扫描抢占长冷却定时器、拟人等待抗 DOM 重渲染且取消突发延迟双重叠加、CDP 模式同步纳入安全重试与 Worker 心跳、后台定时保留本地兜底、侧边栏历史刷新不再误重置输出停稳、发送按钮亮起后 `1.4s` 快速解除残留转圈动画。
+- **多行交接可靠自动发出与放宽新建停机规则**：多行交接单直接按 `<p>` 段落写入 Quill（完整保留 `@MCP` 芯片），切入新对话自动清除 SPA 复用发送按钮的 `data-gmah-sent-at` 残留并解锁禁用态发送按钮；严格单通道发送防误点停止键、屏蔽左下角重做/撤销菜单，并移除默认高风险词中的「新建 / 建库」类词汇（v14 自动迁移，仍支持自定义添加）。全量 **217/217** 项自动化测试通过。
 
 完整历史版本记录请查看 [CHANGELOG.md](CHANGELOG.md)。
 

@@ -88,6 +88,9 @@
     getLatestUserQueryText,
     hasConsecutiveDuplicateUserQuery,
     isSingleOptionContinuationBar,
+    isResponseFeedbackToolbarButton,
+    isInsideResponseFeedbackToolbar,
+    MODIFY_OR_UNDO_BUTTON_RE,
     isFollowUpRecommendationCard,
     extractActionRiskContext,
     detectHighRiskAction,
@@ -95,6 +98,7 @@
     dispatchHumanHover,
     defaultClickElement,
     findCancelGenerationDialog,
+    isStopButtonElement,
     findStopButton,
     isInsideRichTextareaOrInputArea,
     findPromptInput,
@@ -250,6 +254,9 @@
       this.manualStopAt = 0;
       this.manualStopTurnFp = null;
       this.manualStopUserQueryCount = 0;
+      this.recentPromptSendGuardUntil = 0;
+      this.lastSendClickAt = 0;
+      this.lastSendBtn = null;
 
       // Auto-summarize & handoff to fresh chat state
       this.handoffFlow = null;
@@ -369,6 +376,12 @@
       }
       if (!Number.isFinite(this.manualStopAt) || this.manualStopAt > now) {
         this.manualStopAt = 0;
+      }
+      if (!Number.isFinite(this.recentPromptSendGuardUntil) || this.recentPromptSendGuardUntil > now + 30000) {
+        this.recentPromptSendGuardUntil = 0;
+      }
+      if (!Number.isFinite(this.lastSendClickAt) || this.lastSendClickAt > now) {
+        this.lastSendClickAt = 0;
       }
       if (
         this.pendingPromptSendVerify &&
@@ -1235,6 +1248,81 @@
       }
     }
 
+    clearReusedSendButtonGuard(searchRoots) {
+      this.lastSendBtn = null;
+      this.lastSendClickAt = 0;
+      if (!this.doc) return;
+      try {
+        const roots = Array.isArray(searchRoots) && searchRoots.length > 0
+          ? searchRoots
+          : collectSearchRoots(this.doc.body || this.doc, []);
+        const stamped = queryAllFromRoots(roots, '[data-gmah-sent-at]', []);
+        for (let i = 0; i < stamped.length; i++) {
+          const node = stamped[i];
+          if (node && typeof node.removeAttribute === 'function') {
+            try { node.removeAttribute('data-gmah-sent-at'); } catch (_) {}
+          }
+        }
+      } catch (_) {}
+    }
+
+    markPromptSentGuard(now, durationMs) {
+      const ts = typeof now === 'number' && Number.isFinite(now) ? now : this.safeNow();
+      const dur = typeof durationMs === 'number' && durationMs > 0 ? durationMs : 8000;
+      this.recentPromptSendGuardUntil = Math.max(this.recentPromptSendGuardUntil || 0, ts + dur);
+      if (this.modelGuard && !this.modelGuard.manual) {
+        this.modelGuard = null;
+      }
+    }
+
+    /**
+     * Strictly single-channel Send click executor:
+     * Gemini's Send button (`button.send-button`) morphs IN PLACE into the Stop button (`.send-button.stop`)
+     * milliseconds after clicking. Never fire isolated `clickFn` + MAIN-world `triggerMainWorldClick`
+     * back-to-back on the same Send button, or the second click immediately cancels the new conversation!
+     */
+    dispatchSingleSendClick(sendBtn, inputEl, now, opts) {
+      if (!sendBtn) return { sent: false, reason: 'no_button' };
+      const o = opts && typeof opts === 'object' ? opts : {};
+      if (isStopButtonElement(sendBtn)) {
+        return { sent: false, reason: 'is_stop_button' };
+      }
+      const ts = typeof now === 'number' && Number.isFinite(now) ? now : this.safeNow();
+      if (
+        !o.allowRetry &&
+        this.lastSendBtn === sendBtn &&
+        this.lastSendClickAt > 0 &&
+        ts >= this.lastSendClickAt &&
+        ts - this.lastSendClickAt < 1800
+      ) {
+        return { sent: false, reason: 'recently_sent' };
+      }
+      this.lastSendClickAt = ts;
+      this.lastSendBtn = sendBtn;
+      const guardOpts = Object.assign({}, o);
+      delete guardOpts.attempt;
+      delete guardOpts.preferMainWorld;
+      // Strictly single-channel Send:
+      // - When CDP is active (or on a verified post-send retry with preferMainWorld), use ONLY MAIN-world/CDP.
+      // - Otherwise, use ONLY isolated-world clickFn on attempt 1 (never both in the same frame!).
+      // If a deeply throttled background tab drops the isolated click, stepPendingPromptSendVerify
+      // confirms after 1.8s (zero Stop button, zero generation, text still in composer) and escalates cleanly.
+      if ((this.cdpState === 'active' || o.preferMainWorld === true) && this.onMainWorldClick) {
+        const triggered = this.triggerMainWorldClick(sendBtn, o.attempt || 1, 'send', 'Send', guardOpts);
+        if (triggered) {
+          return { sent: true, channel: this.cdpState === 'active' ? 'cdp' : 'main_world' };
+        }
+      }
+      if (typeof sendBtn.setAttribute === 'function') {
+        try {
+          sendBtn.setAttribute('data-gmah-sent-at', String(Date.now()));
+        } catch (_) {}
+      }
+      this.clickFn(sendBtn, this.win, 1, this.randomFn);
+      void inputEl;
+      return { sent: true, channel: 'isolated' };
+    }
+
     triggerMainWorldClick(el, attempt, kind, label, guardOpts) {
       if (!el || !this.onMainWorldClick) return false;
       const target = resolveClickTarget(el, attempt);
@@ -1402,8 +1490,15 @@
       if (!this.humanPreClickDelay || !this.settings.humanPacingEnabled || !el) {
         return null;
       }
+      const curLabel = D.normalizeText(getElementLabel(el));
       const p = this.pendingHumanAction;
-      if (p && p.kind === kind && p.el === el) {
+      const sameCandidate = Boolean(
+        p &&
+          p.kind === kind &&
+          (p.el === el || (curLabel && p.label && p.label === curLabel))
+      );
+      if (sameCandidate) {
+        p.el = el;
         if (now >= p.readyAt) {
           this.pendingHumanAction = null;
           return null; // Ready to click now!
@@ -1425,21 +1520,24 @@
         };
       }
 
-      // First sight of this candidate button: schedule natural human reaction + reading delay
+      // First sight of this candidate button: schedule natural human reaction + reading delay.
+      // Avoid double-stacking burst delay on Continue (computeEffectiveContinueCooldownMs already paced it).
       let delayMs;
       if (kind === 'allow') {
-        delayMs = this.pickHumanDelay(1100, 2700, 0.18) + this.getBurstExtraDelayMs(now);
+        delayMs = this.pickHumanDelay(850, 1900, 0.14) + Math.round(this.getBurstExtraDelayMs(now) * 0.5);
       } else {
         const textLen = typeof latestText === 'string' ? latestText.length : 0;
-        const readingBonus = Math.min(2200, Math.round(textLen * 1.4));
-        delayMs = this.pickHumanDelay(1800, 4600, 0.2) + readingBonus + this.getBurstExtraDelayMs(now);
+        const readingBonus = Math.min(1400, Math.round(textLen * 0.9));
+        const burstAdd = this.lastContinueClickAt > 0 ? 0 : Math.round(this.getBurstExtraDelayMs(now) * 0.5);
+        delayMs = this.pickHumanDelay(1200, 2800, 0.15) + readingBonus + burstAdd;
       }
-      const hoverOffset = Math.round(delayMs * (0.45 + this.nextRandom() * 0.25));
+      const hoverOffset = Math.round(delayMs * (0.45 + this.nextRandom() * 0.2));
       this.pendingHumanAction = {
         kind,
         el,
+        label: curLabel,
         createdAt: now,
-        hoverAt: now + Math.max(250, hoverOffset),
+        hoverAt: now + Math.max(200, hoverOffset),
         readyAt: now + delayMs,
         hovered: false
       };
@@ -1451,7 +1549,7 @@
         action: 'wait',
         reason: 'human_pacing',
         kind,
-        retryInMs: Math.max(180, Math.min(15000, hoverOffset))
+        retryInMs: Math.max(150, Math.min(10000, hoverOffset))
       };
     }
 
@@ -1624,6 +1722,7 @@
       this.manualStopTurnFp = null;
       this.manualStopUserQueryCount = 0;
       this.pendingPromptSendVerify = null;
+      this.markPromptSentGuard(now, 8000);
       this.resetStallMonitor(true);
       this.stallRecoveryCount = 0;
       this.stallRecoveryBaselineFp = null;
@@ -1674,15 +1773,25 @@
       const prevUrl = this.lastUrl;
       const prevKey = this.conversationKey;
       const prevStallAlert = this.settings ? this.settings.stallAlertEnabled : true;
+      const isNextNonChat = isNonChatGeminiUrl(newUrl);
+      // Do NOT suppress continue when transitioning from fresh /app landing page into a brand-new /app/<id> chat
+      const isFreshChatCreation = isFreshChatLandingUrl(prevUrl) && !isNextNonChat && !isFreshChatLandingUrl(newUrl);
+      this.clearReusedSendButtonGuard();
       this.resetStallMonitor(true);
-      this.resetModelGuardState(false);
+      this.resetModelGuardState(isFreshChatCreation);
       this.modelSwitchFailures = 0;
       this.consecutiveModelReverts = 0;
       this.recentModelSwitchTimestamps = [];
       this.modelUnavailableCooldownUntil = 0;
       this.thinkingLevelCooldownUntil = 0;
-      this.lastModelVerifiedAt = 0;
-      this.lastThinkingLevelVerifiedAt = 0;
+      if (!isFreshChatCreation) {
+        this.lastModelVerifiedAt = 0;
+        this.lastThinkingLevelVerifiedAt = 0;
+      } else {
+        // Brand-new chat just created from /app -> /app/<id>: shield in-flight first generation
+        // from immediate model-menu popups or stall-stop clicks even if user switches tabs right away!
+        this.markPromptSentGuard(this.safeNow(), 8000);
+      }
       this.modelMismatchActive = false;
       this.modelDeferredNarrow = false;
       this.lastModelSuccessTurnFp = null;
@@ -1693,11 +1802,9 @@
       this.stallRecoveryCount = 0;
       this.stallRecoveryBaselineFp = null;
       this.lastUrl = newUrl;
-      this.isNonChatPage = isNonChatGeminiUrl(newUrl);
+      this.isNonChatPage = isNextNonChat;
       const nextKey =
         typeof D.extractConversationKey === 'function' ? D.extractConversationKey(newUrl) : null;
-      // Do NOT suppress continue when transitioning from fresh /app landing page into a brand-new /app/<id> chat
-      const isFreshChatCreation = isFreshChatLandingUrl(prevUrl) && !this.isNonChatPage && !isFreshChatLandingUrl(newUrl);
       if (
         isFreshChatCreation &&
         prevKey === 'landing' &&
@@ -1818,6 +1925,13 @@
         if (this.clickedElements.has(item.el)) continue;
         if (hasClickedSiblingButton(item.el, this.clickedElements, this.clickAttempts)) continue;
         if (D.containsKeyword(item.label, denyKws)) continue;
+        if (
+          (MODIFY_OR_UNDO_BUTTON_RE && MODIFY_OR_UNDO_BUTTON_RE.test(item.label)) ||
+          isResponseFeedbackToolbarButton(item.el) ||
+          isInsideResponseFeedbackToolbar(item.el)
+        ) {
+          continue;
+        }
 
         const lower = D.normalizeText(item.label);
         if (
@@ -1898,7 +2012,7 @@
     }
 
     findBgRetryCandidate(kind, visibleSet, now) {
-      if (!isBackgroundOrUnfocused(this.doc, this.win) || this.clickAttempts.size === 0) return null;
+      if ((!isBackgroundOrUnfocused(this.doc, this.win) && this.cdpState !== 'active') || this.clickAttempts.size === 0) return null;
       for (const [el, entry] of this.clickAttempts.entries()) {
         if (!entry || entry.kind !== kind) continue;
         const policy = this.getBgRetryPolicy(kind, entry.count);
@@ -1912,7 +2026,7 @@
     }
 
     getNextBgRetryDelayMs(visibleSet, now) {
-      if (!isBackgroundOrUnfocused(this.doc, this.win) || this.clickAttempts.size === 0) return 0;
+      if ((!isBackgroundOrUnfocused(this.doc, this.win) && this.cdpState !== 'active') || this.clickAttempts.size === 0) return 0;
       let minRemaining = 0;
       for (const [el, entry] of this.clickAttempts.entries()) {
         if (!entry) continue;
@@ -2009,6 +2123,13 @@
         if (this.clickedElements.has(item.el)) continue;
         if (isInsideMenu(item.el) || isInsideModalDialog(item.el)) continue;
         if (D.containsKeyword(item.label, denyKws)) continue;
+        if (
+          (MODIFY_OR_UNDO_BUTTON_RE && MODIFY_OR_UNDO_BUTTON_RE.test(item.label)) ||
+          isResponseFeedbackToolbarButton(item.el) ||
+          isInsideResponseFeedbackToolbar(item.el)
+        ) {
+          continue;
+        }
         if (isInsideOlderTurn(item.el, turns)) continue;
         if (queries.length > 0 && isBeforeLatestUserQuery(item.el, queries)) continue;
 
@@ -2370,7 +2491,7 @@
               tier: allowHit.tier,
               label: allowHit.item.label,
               element: allowHit.item.el,
-              pendingRetryInMs: isBgNow && !allowAlreadyTookEffect ? BG_ALLOW_RETRY_DELAY_MS : 0
+              pendingRetryInMs: (isBgNow || this.cdpState === 'active') && !allowAlreadyTookEffect ? BG_ALLOW_RETRY_DELAY_MS : 0
             };
           }
 
@@ -2998,26 +3119,33 @@
       this.resetStallMonitor(true);
       if (this.onStatsSave) this.onStatsSave(this.stats, { continue: 1 });
 
-      this.clickFn(contHit.item.el, this.win, 1, this.randomFn);
-      invalidateScanContext();
       const isBgNow = isBackgroundOrUnfocused(this.doc, this.win);
       let clickAlreadyTookEffect = false;
-      if (isBgNow) {
-        const postRoots = collectSearchRoots(this.doc.body || this.doc, []);
-        const postQueries = getUserQueries(this.doc, postRoots);
-        clickAlreadyTookEffect = Boolean(
-          !contHit.item.el.isConnected ||
-            !isElementVisible(contHit.item.el, this.win, this.doc, { relaxHiddenLayout: true }) ||
-            postQueries.length > userQueries.length ||
-            isBeforeLatestUserQuery(contHit.item.el, postQueries) ||
-            findStopButton(this.doc, this.win, postRoots, false)
-        );
-        if (clickAlreadyTookEffect) {
-          this.clickAttempts.delete(contHit.item.el);
-        } else {
-          this.triggerMainWorldClick(contHit.item.el, 1, 'continue', contHit.item.label, {
-            prevQueryCount: userQueries.length
-          });
+      if (this.cdpState === 'active' && this.onMainWorldClick) {
+        // Strictly single-channel CDP click (never isolated clickFn + CDP double-click onto Continue/Stop!)
+        this.triggerMainWorldClick(contHit.item.el, 1, 'continue', contHit.item.label, {
+          prevQueryCount: userQueries.length
+        });
+      } else {
+        this.clickFn(contHit.item.el, this.win, 1, this.randomFn);
+        invalidateScanContext();
+        if (isBgNow) {
+          const postRoots = collectSearchRoots(this.doc.body || this.doc, []);
+          const postQueries = getUserQueries(this.doc, postRoots);
+          clickAlreadyTookEffect = Boolean(
+            !contHit.item.el.isConnected ||
+              !isElementVisible(contHit.item.el, this.win, this.doc, { relaxHiddenLayout: true }) ||
+              postQueries.length > userQueries.length ||
+              isBeforeLatestUserQuery(contHit.item.el, postQueries) ||
+              findStopButton(this.doc, this.win, postRoots, false)
+          );
+          if (clickAlreadyTookEffect) {
+            this.clickAttempts.delete(contHit.item.el);
+          } else {
+            this.triggerMainWorldClick(contHit.item.el, 1, 'continue', contHit.item.label, {
+              prevQueryCount: userQueries.length
+            });
+          }
         }
       }
       const bgTag = isBgNow ? ' [后台]' : '';
@@ -3045,7 +3173,7 @@
         element: contHit.item.el,
         taskContinueCount: this.taskContinueCount,
         dailyContinueCount: this.stats.continueCount,
-        pendingRetryInMs: isBgNow && !clickAlreadyTookEffect ? BG_CONTINUE_RETRY_DELAY_MS : 0
+        pendingRetryInMs: (isBgNow || this.cdpState === 'active') && !clickAlreadyTookEffect ? BG_CONTINUE_RETRY_DELAY_MS : 0
       };
     }
   }
@@ -3146,6 +3274,7 @@
     let observer = null;
     let heartbeatInterval = null;
     let scanTimer = null;
+    let scanTimerDueAt = 0;
     let reconnectTimer = null;
     let bgPort = null;
     let bgKeepaliveLockRelease = null;
@@ -3559,6 +3688,7 @@
           if (!engine.settings.enabled && scanTimer) {
             clearTimeout(scanTimer);
             scanTimer = null;
+            scanTimerDueAt = 0;
           }
           syncBackgroundKeepaliveLock();
           sendToBackground({
@@ -4425,11 +4555,32 @@
         testId.includes('send') ||
         testId.includes('submit') ||
         /\b(send-button|submit)\b/i.test(cls) ||
-        (inComposerArea && hasSendIcon) ||
+        (inComposerArea && (hasSendIcon || (btn.getAttribute && btn.getAttribute('type') === 'submit'))) ||
         isFollowUpChipElement(btn, lbl)
       ) {
         engine.onUserManualPrompt();
       }
+    }
+
+    function scheduleLocalTimer(delay) {
+      if (!isContextAlive() || !settingsReady) return;
+      const safeDelay = Math.max(50, Math.min(30000, Math.round(Number(delay) || 200)));
+      const nextDueAt = Date.now() + safeDelay;
+      // Preempt an existing later timer when an urgent earlier scan arrives (e.g., MCP Allow dialog
+      // appearing while a 3.5s Continue cooldown timer is pending).
+      if (scanTimer) {
+        if (scanTimerDueAt > 0 && nextDueAt >= scanTimerDueAt - 40) return;
+        clearTimeout(scanTimer);
+        scanTimer = null;
+        scanTimerDueAt = 0;
+      }
+      scanTimerDueAt = nextDueAt;
+      scanTimer = setTimeout(() => {
+        scanTimer = null;
+        scanTimerDueAt = 0;
+        if (!isContextAlive() || !canRunScanInCurrentVisibility()) return;
+        runScanAndSchedule();
+      }, safeDelay);
     }
 
     function scheduleFollowupForResult(res) {
@@ -4441,33 +4592,52 @@
             ? res.pendingRetryInMs + 120
             : 0;
       if (nextDelay <= 0) return;
-      if (engine.settings.backgroundMode && isBackgroundOrUnfocused(document, window)) {
+      // When CDP Emulation.setFocusEmulationEnabled(true) is active, document.hasFocus() returns true
+      // even when the browser window is occluded behind another app; always arm SW tick when bgMode + (hidden/unfocused OR CDP active)!
+      const needSwTick = Boolean(
+        engine.settings.backgroundMode &&
+          (isBackgroundOrUnfocused(document, window) || engine.cdpState === 'active')
+      );
+      if (needSwTick) {
         sendToBackground({
           type: 'GMAH_SCHEDULE_TICK',
           delayMs: nextDelay,
           reason: res.reason || res.action || 'bg_followup'
         });
-      } else {
-        const isMultiStep =
-          (typeof res.action === 'string' &&
-            (res.action.startsWith('stall_recover_') ||
-              res.action.startsWith('model_switch_') ||
-              res.action.startsWith('missing_chip_') ||
-              res.action.startsWith('error_recover_') ||
-              res.action.startsWith('error_branch_') ||
-              res.action.startsWith('handoff_') ||
-              res.action === 'prompt_send_retry')) ||
-          (typeof res.reason === 'string' &&
-            (res.reason === 'human_pacing' ||
-              res.reason.startsWith('stall_recover_') ||
-              res.reason.startsWith('model_switch_') ||
-              res.reason.startsWith('missing_chip_') ||
-              res.reason.startsWith('error_recover_') ||
-              res.reason.startsWith('error_branch_') ||
-              res.reason.startsWith('handoff_')));
-        if (isMultiStep) {
-          scheduleScan(nextDelay);
-        }
+        // Always keep a local timer safety net in case the MV3 Service Worker suspends or drops a tick
+        scheduleLocalTimer(nextDelay + 150);
+        return;
+      }
+      const isMultiStep =
+        (typeof res.action === 'string' &&
+          (res.action.startsWith('stall_recover_') ||
+            res.action.startsWith('model_switch_') ||
+            res.action.startsWith('missing_chip_') ||
+            res.action.startsWith('error_recover_') ||
+            res.action.startsWith('error_branch_') ||
+            res.action.startsWith('handoff_') ||
+            res.action === 'clicked_allow' ||
+            res.action === 'clicked_continue' ||
+            res.action === 'retried_allow' ||
+            res.action === 'retried_continue' ||
+            res.action === 'prompt_send_retry')) ||
+        (typeof res.reason === 'string' &&
+          (res.reason === 'human_pacing' ||
+            res.reason === 'settling' ||
+            res.reason === 'cooldown' ||
+            res.reason === 'allow_cooldown' ||
+            res.reason === 'mcp_approval_pending' ||
+            res.reason === 'pending_user_query' ||
+            res.reason === 'generating' ||
+            res.reason === 'connecting' ||
+            res.reason.startsWith('stall_recover_') ||
+            res.reason.startsWith('model_switch_') ||
+            res.reason.startsWith('missing_chip_') ||
+            res.reason.startsWith('error_recover_') ||
+            res.reason.startsWith('error_branch_') ||
+            res.reason.startsWith('handoff_')));
+      if (isMultiStep) {
+        scheduleLocalTimer(nextDelay);
       }
     }
 
@@ -4549,10 +4719,10 @@
             () => {
               if (!isContextAlive() || !settingsReady) return;
               if (!engine.settings.enabled || !engine.settings.backgroundMode) return;
-              if (!isBackgroundOrUnfocused(document, window)) return;
+              if (!isBackgroundOrUnfocused(document, window) && engine.cdpState !== 'active') return;
               if (!canRunScanInCurrentVisibility()) return;
               const nowW = Date.now();
-              if (nowW - lastAnyScanAt >= 900) {
+              if (nowW - lastAnyScanAt >= 800) {
                 runScanAndSchedule();
               }
             },
@@ -4722,6 +4892,7 @@
       if (scanTimer) {
         clearTimeout(scanTimer);
         scanTimer = null;
+        scanTimerDueAt = 0;
       }
       if (reconnectTimer) {
         clearTimeout(reconnectTimer);
@@ -4827,12 +4998,7 @@
         }
         return;
       }
-      if (scanTimer) return;
-      scanTimer = setTimeout(() => {
-        scanTimer = null;
-        if (!isContextAlive() || !canRunScanInCurrentVisibility()) return;
-        runScanAndSchedule();
-      }, delay);
+      scheduleLocalTimer(delay);
     }
 
     if (typeof MutationObserver === 'function' && document.body) {
@@ -4953,9 +5119,15 @@
           }
           if (msg.type === 'GMAH_BG_TICK') {
             if (canRunScanInCurrentVisibility()) {
+              const nowTick = Date.now();
+              const recentMutation = Boolean(
+                engine.lastMutationAt > 0 &&
+                  nowTick - engine.lastMutationAt < Math.max(4000, (engine.settings.idleSettleMs || 1800) + 1500)
+              );
               const isFgIdle = Boolean(
                 observer &&
                   !document.hidden &&
+                  !recentMutation &&
                   !engine.isGenerating &&
                   engine.stallStartAt === 0 &&
                   !engine.stallRecovery &&
@@ -4969,7 +5141,7 @@
                   !engine.pendingPromptSendVerify &&
                   (!engine.clickAttempts || engine.clickAttempts.size === 0) &&
                   lastAnyScanAt > 0 &&
-                  Date.now() - lastAnyScanAt < 4000
+                  nowTick - lastAnyScanAt < 4000
               );
               if (!isFgIdle) {
                 runScanAndSchedule();
@@ -5118,6 +5290,7 @@
           if (!engine.settings.enabled && scanTimer) {
             clearTimeout(scanTimer);
             scanTimer = null;
+            scanTimerDueAt = 0;
           }
           syncBackgroundKeepaliveLock();
           if (engine.settings.enabled && engine.settings.backgroundMode && !bgPort) {
@@ -5153,6 +5326,7 @@
           if (!engine.settings.enabled && scanTimer) {
             clearTimeout(scanTimer);
             scanTimer = null;
+            scanTimerDueAt = 0;
           }
           syncBackgroundKeepaliveLock();
           if (engine.settings.enabled && engine.settings.backgroundMode && !bgPort) {
@@ -5169,6 +5343,7 @@
           if (!engine.settings.enabled && scanTimer) {
             clearTimeout(scanTimer);
             scanTimer = null;
+            scanTimerDueAt = 0;
           }
           syncBackgroundKeepaliveLock();
           sendToBackground({

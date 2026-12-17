@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.0.1] - 2026-12-17
+
+### ✨ Minimalist UI Polish, 6 Anti-Stall Runtime Optimizations, Reliable Multiline Auto-Handoff Send, Anti-Cancel / Anti-Misclick Guards & Relaxed Creation Gate (`manifest.json`, `hud.js`, `hud.css`, `popup.html`, `popup.css`, `popup.js`, `defaults.js`, `content.js`, `background.js`, `src/dom-cache.js`, `src/dom-queries.js`, `src/handoff-flow.js`, `src/model-guard.js`, `src/recovery-flows.js`, `tests/test_v50_toggle_isolation_and_bg_audit.js`)
+- **Minimalist HUD & 4-Tab Popup Polish (`hud.js`, `hud.css`, `popup.html`, `popup.css`, `popup.js`, `defaults.js`)**:
+  - Removed excess emojis from HUD rows, header controls, scope bar, bottom actions, and Popup tabs/cards/switches across all 4 locales (`zh-CN`, `zh-TW`, `en`, `ja`).
+  - Upgraded the floating HUD to a refined `288px` glass-surface card (`12px` radius, dual soft shadows, top hairline inner highlight), consolidated `[This Chat | Global] + Chat ID + Reset` into a single `30px` row, grouped primary 4 controls into a dedicated `.gmah-primary-group` surface, added semantic left-accent status bars (`.running` / `.paused` / `.alert` / `.stopped`) with `tabular-nums`, and paired a slim collapsible **More Tools** drawer with a clean numeric badge (`N/4`).
+  - Streamlined the 660px Popup into 4 crisp tabs (**Essentials**, **Model & Handoff**, **Safety & Alerts**, **Keywords**), standardized typography (`14 / 12 / 11 / 10px`) and control heights (`26px` header, `30px` inputs/dock), polished card surfaces and tab rail contrast, and removed redundant nested `<details>` wrappers in Tabs 3 & 4.
+- **6 Anti-Stall Auto-Run Engine Optimizations (`content.js`, `src/dom-cache.js`, `src/recovery-flows.js`)**:
+  - **Urgent Scan Preemption (`scheduleLocalTimer`)**: Earlier urgent scans (e.g., MCP Allow dialogs arriving during a 3.5s Continue cooldown) now preempt pending longer timers instead of being dropped.
+  - **Re-Render-Safe Human Pacing (`stepHumanPreClickDelay`)**: Preserves countdown across Angular DOM button re-renders by matching `kind + label`, removes double-stacked burst delays on Continue, and tightens natural reaction ranges.
+  - **CDP-Aware Safety Retries & Worker Heartbeat**: Includes `cdpState === 'active'` in background safety retries, `pendingRetryInMs`, and Web Worker heartbeat ticks even when CDP focus emulation reports `hasFocus() === true`.
+  - **Local Fallback Timers & Full Follow-Up Coverage**: Keeps a local `setTimeout` safety net alongside MV3 Service Worker `GMAH_SCHEDULE_TICK` and covers `clicked_allow`, `clicked_continue`, `retried_allow`, and `retried_continue`.
+  - **Sidebar Noise Filtering & Post-Mutation Tick Responsiveness**: Filters Gemini sidebar/navigation mutations (`nav`, `aside`, `bard-sidenav`, `.conversation-list`) out of `idleSettleMs` resets, and prevents `GMAH_BG_TICK` idle-skipping right after recent mutations.
+  - **Fast Residual Spinner Unblock**: Shortens lingering no-Stop spinner grace from `2.8s` to `1.4s` when a live Send button is already enabled and no cancel dialog or active tool/thinking state is present.
+- **Reliable Multiline Auto-Handoff Fill & Auto-Send (`src/dom-queries.js`, `src/handoff-flow.js`, `background.js`, `content.js`, `src/recovery-flows.js`)**:
+  - Fixed Quill `.ql-editor` multiline handoff truncation (previously collapsing to line 1 via `execCommand('insertText')`): multiline handoff bodies now write clean `<p>` paragraphs directly while keeping `@MCP` mention chips intact, remove `ql-blank`, move caret to the end, and fire the full `beforeinput / input / compositionend / keyup / change` event chain to unlock disabled Send buttons; also fixed multiline `<p>` text reading.
+  - Added `clearReusedSendButtonGuard()` on `onConversationChange` and fresh-chat handoff transitions so SPA-reused `button.send-button` nodes no longer inherit stale `data-gmah-sent-at` stamps and get blocked by `recently_sent`.
+  - Relaxed whitespace/newline normalization in `hasCompleteHandoffText`, `mustContain`, and `stepPendingPromptSendVerify`, and added a Send-unlock nudge while waiting on disabled buttons.
+- **Single-Channel Anti-Cancel & Anti-Misclick Protection (`content.js`, `background.js`, `src/dom-queries.js`, `src/model-guard.js`, `src/recovery-flows.js`)**:
+  - Enforced strictly single-channel Send clicks (`dispatchSingleSendClick`) and blocked `Enter` on Send/Stop toggle buttons so an in-place morphed Stop button (`Cancel response` / `取消回答` / `square` icon) is never clicked immediately after sending, plus an 8s fresh-chat shield preventing background `ModelGuard` menu popups during first-turn submission.
+  - Strictly excluded response feedback toolbars (`👍 👎 ↻ Redo ↶ Undo Share Copy`) and Modify menus (`Shorter / Longer / Redo with ...`) from retry and model-picker matching while keeping right-side `Yes / Yes, Please / 继续` continuation bars working in foreground and background.
+- **Relaxed Default High-Risk Action Gate (`defaults.js`, `src/dom-queries.js`)**:
+  - Removed overly strict creation terms (`新建`, `新建仓库`, `创建仓库`, `create repo`, `new repo`, `gh repo create`, etc.) from default `highRiskActionKeywords` and `CRITICAL_UNCONDITIONAL_RISK_KEYWORDS` (retaining destructive/git-push/publish guards), bumped `SETTINGS_VERSION` to `14` to automatically clean legacy stored defaults while preserving user custom keywords.
+- **Verification**: Expanded `tests/test_v50_toggle_isolation_and_bg_audit.js` and verified **217/217** passing tests across consecutive full runs, plus rebuilt and SHA-256 verified all `v5.0.1` store and manual-install packages.
+
+---
+
 ## [5.0.0] - 2026-12-17
 
 ### 🚀 Airtight Toggle-OFF Isolation, Dual Background Anti-Freeze Engine (Stealth + CDP Kernel), Account-Safe Auto-Handoff & Model Guard Hardening (`manifest.json`, `background.js`, `content.js`, `popup.js`, `popup.html`, `hud.js`, `defaults.js`, `src/keepalive.js`, `src/model-guard.js`, `src/recovery-flows.js`, `src/handoff-flow.js`, `src/dom-queries.js`, `tests/test_v50_toggle_isolation_and_bg_audit.js`)

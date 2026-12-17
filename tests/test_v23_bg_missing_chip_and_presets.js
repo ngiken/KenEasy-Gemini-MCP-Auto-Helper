@@ -293,15 +293,23 @@ function runTests(test) {
     assert.strictEqual(mwFillCalls.length, 1);
     assert.strictEqual(mwFillCalls[0].text, '继续');
 
-    // t = +500ms: settles & sends via Send button + MAIN world click
+    // t = +500ms: settles & sends via SINGLE-CHANNEL Send button click (never same-frame dual-click onto Stop!)
     now += 500;
     const r3 = engine.scanOnce();
     assert.strictEqual(r3.action, 'missing_chip_sent');
     assert.strictEqual(r3.method, 'button');
     assert.strictEqual(sendBtn.clickCount, 1);
-    assert.ok(mwClickCalls.some((c) => c.kind === 'send'));
+    assert.strictEqual(mwClickCalls.length, 0, 'Must NOT double-click Send in same frame as clickFn (prevents clicking morphed Stop button)');
     assert.strictEqual(engine.taskContinueCount, 1);
     assert.strictEqual(engine.stats.continueCount, 1);
+
+    // If isolated click was throttled in background and text STILL remains unsent after 1.8s with no Stop button,
+    // post-send verifier cleanly escalates via single-channel MAIN-world click!
+    now += 1900;
+    const rRetry = engine.scanOnce();
+    assert.strictEqual(rRetry.action, 'prompt_send_retry');
+    assert.strictEqual(mwClickCalls.filter((c) => c.kind === 'send').length, 1);
+    assert.strictEqual(sendBtn.clickCount, 1, 'Retry escalation must be single-channel MAIN-world only');
 
     // Same turn will NOT be auto-sent a second time
     now += 6000;
@@ -2286,31 +2294,38 @@ function runTests(test) {
       assert.strictEqual(rSent.action, 'missing_chip_sent');
       assert.strictEqual(rSent.method, 'button');
       assert.strictEqual(arrowSendBtn.clickCount, 1, 'Must click Gemini 4 arrow_upward Send button');
-      assert.strictEqual(mwClicks.some((c) => c.kind === 'send'), true, 'Must escalate foreground send when text still remains');
-      assert.strictEqual(rSent.pendingRetryInMs, 1300);
+      assert.strictEqual(mwClicks.length, 0, 'Must NOT double-click Send in same frame (prevents hitting morphed Stop button)');
+      assert.strictEqual(rSent.pendingRetryInMs, 1900);
 
-      // Before 1.2s: no premature retry
-      now += 800;
+      // Before 1.8s: no premature retry
+      now += 1200;
       const rBefore = engine.scanOnce();
       assert.notStrictEqual(rBefore.action, 'prompt_send_retry');
       assert.strictEqual(arrowSendBtn.clickCount, 1);
 
-      // At >= 1.2s with "继续" STILL stuck in editor: post-send verifier retries without double-counting!
-      now += 500;
+      // At >= 1.8s with "继续" STILL stuck in editor and zero Stop button: post-send verifier retries single-channel without double-counting!
+      now += 700;
       const rRetry1 = engine.scanOnce();
       assert.strictEqual(rRetry1.action, 'prompt_send_retry');
       assert.strictEqual(rRetry1.attempt, 1);
-      assert.strictEqual(arrowSendBtn.clickCount, 2);
-      assert.strictEqual(mwFills.some((f) => f.autoSend === true && f.text === '继续'), true);
+      assert.strictEqual(mwClicks.filter((c) => c.kind === 'send').length, 1, 'Retry #1 escalates via single-channel MAIN-world click');
+      assert.strictEqual(arrowSendBtn.clickCount, 1, 'Retry #1 must NOT double-click isolated button alongside MAIN-world');
       assert.strictEqual(engine.taskContinueCount, 1, 'Retry must NOT double-count taskContinueCount');
       assert.strictEqual(engine.pageContinueCount, 1, 'Retry must NOT double-count pageContinueCount');
       assert.strictEqual(engine.stats.continueCount, 1, 'Retry must NOT double-count daily stats');
 
-      // Once composer clears after retry #1, verification stops cleanly
+      // At >= 1.8s more with text STILL stuck: Retry #2 escalates via single-channel MAIN-world fill+send
+      now += 1900;
+      const rRetry2 = engine.scanOnce();
+      assert.strictEqual(rRetry2.action, 'prompt_send_retry');
+      assert.strictEqual(rRetry2.attempt, 2);
+      assert.strictEqual(mwFills.some((f) => f.autoSend === true && f.text === '继续'), true);
+
+      // Once composer clears after retry #2, verification stops cleanly
       editor.textContent = '';
       now += 2000;
       assert.strictEqual(engine.scanOnce().action, 'noop');
-      assert.strictEqual(arrowSendBtn.clickCount, 2);
+      assert.strictEqual(arrowSendBtn.clickCount, 1);
     }
 
     // 2) mainWorldClickByToken(kind="send") refuses double-send when composer is already empty

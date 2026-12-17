@@ -117,20 +117,41 @@
   }
 
   function hasCompleteHandoffText(currentText, expectedText) {
-    const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+    const norm = (s) => String(s || '').replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\s+/g, ' ').trim();
+    const compact = (s) => norm(s).replace(/\s+/g, '');
     const cur = norm(currentText);
     const exp = norm(expectedText);
     if (!cur || !exp) return false;
     if (cur === exp || cur.includes(exp)) return true;
+    const curCompact = compact(cur);
+    const expCompact = compact(exp);
+    if (curCompact && expCompact && (curCompact === expCompact || curCompact.includes(expCompact))) {
+      return true;
+    }
     const expUpper = exp.toUpperCase();
     const curUpper = cur.toUpperCase();
     if (expUpper.includes(HANDOFF_START_MARKER) && expUpper.includes(HANDOFF_END_MARKER)) {
       if (!curUpper.includes(HANDOFF_START_MARKER) || !curUpper.includes(HANDOFF_END_MARKER)) {
         return false;
       }
+      const startIdx = curUpper.indexOf(HANDOFF_START_MARKER);
+      const endIdx = curUpper.lastIndexOf(HANDOFF_END_MARKER);
+      if (endIdx > startIdx) {
+        const expStartIdx = expUpper.indexOf(HANDOFF_START_MARKER);
+        const expEndIdx = expUpper.lastIndexOf(HANDOFF_END_MARKER);
+        const expInnerLen = Math.max(1, expEndIdx - expStartIdx - HANDOFF_START_MARKER.length);
+        const curInnerLen = endIdx - startIdx - HANDOFF_START_MARKER.length;
+        if (curInnerLen >= Math.floor(expInnerLen * 0.85)) {
+          return true;
+        }
+      }
     }
     const tail = exp.slice(-Math.min(32, exp.length));
-    return cur.length >= Math.floor(exp.length * 0.9) && cur.includes(tail);
+    const tailCompact = compact(tail);
+    return (
+      cur.length >= Math.floor(exp.length * 0.88) &&
+      (cur.includes(tail) || (tailCompact.length >= 8 && curCompact.includes(tailCompact)))
+    );
   }
 
   function copyTextBestEffort(text, doc, win) {
@@ -590,8 +611,11 @@
         try { inputEl.focus({ preventScroll: true }); } catch (_) { inputEl.focus(); }
       }
       const readNow = () => (Q && typeof Q.readPromptInputText === 'function' ? Q.readPromptInputText(inputEl) : String(inputEl.textContent || ''));
-      // 1. Synchronous execCommand('insertText') at collapsed end of last paragraph (never async ClipboardEvent('paste') which double-inserts in Quill!)
-      if (doc && typeof doc.execCommand === 'function') {
+      const hasNewline = /\r?\n/.test(cleanBody);
+      // 1. For single-line text only, try synchronous execCommand('insertText') at collapsed end of last paragraph.
+      //    For multiline text in Quill .ql-editor, skip execCommand (Chrome/Quill frequently drops lines after the first \n)
+      //    and append clean <p> paragraphs directly while keeping the existing @MCP mention paragraph intact.
+      if (!hasNewline && doc && typeof doc.execCommand === 'function') {
         try {
           if (win && typeof win.getSelection === 'function' && typeof doc.createRange === 'function') {
             const range = doc.createRange();
@@ -609,7 +633,7 @@
           }
         } catch (_) {}
       }
-      // 2. DOM fallback: split multiline body into proper Quill <p> paragraphs (never cram \n into one <p>)
+      // 2. Direct <p> paragraph append: preserves existing @MCP mention chip/paragraph while inserting every line cleanly
       if (inputEl.classList && typeof inputEl.classList.remove === 'function') {
         try { inputEl.classList.remove('ql-blank'); } catch (_) {}
       }
@@ -628,6 +652,19 @@
         const cur = String(inputEl.textContent || '');
         inputEl.textContent = cur ? `${cur}\n${cleanBody}` : cleanBody;
       }
+      if (win && typeof win.getSelection === 'function' && doc && typeof doc.createRange === 'function') {
+        try {
+          const range = doc.createRange();
+          const lastChild = inputEl.lastElementChild;
+          range.selectNodeContents(lastChild || inputEl);
+          range.collapse(false);
+          const sel = win.getSelection();
+          if (sel) {
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+        } catch (_) {}
+      }
       if (typeof inputEl.dispatchEvent === 'function' && win) {
         try {
           const beforeEv =
@@ -642,6 +679,12 @@
                 ? new win.Event('input', { bubbles: true, composed: true })
                 : null;
           if (ev) inputEl.dispatchEvent(ev);
+          if (typeof win.Event === 'function') {
+            inputEl.dispatchEvent(new win.Event('compositionend', { bubbles: true, composed: true }));
+          }
+          if (typeof win.KeyboardEvent === 'function') {
+            inputEl.dispatchEvent(new win.KeyboardEvent('keyup', { key: cleanBody.slice(-1) || ' ', bubbles: true, composed: true }));
+          }
           if (typeof win.Event === 'function') {
             inputEl.dispatchEvent(new win.Event('change', { bubbles: true, composed: true }));
           }
@@ -976,6 +1019,10 @@
       this.addLog(`🚀 已复制交接单并正在开启新对话${cleanMcp ? `（@${cleanMcp}）` : ''}...`);
       this.emitState();
 
+      // Clear any stale data-gmah-sent-at stamp on a SPA-reused Send button before entering the new chat
+      if (typeof this.clearReusedSendButtonGuard === 'function') {
+        this.clearReusedSendButtonGuard();
+      }
       // Prefer clicking Gemini's native in-page "New chat" button so Angular SPA stays 100%
       // inside the exact current Google account (never jumps to default/primary account!).
       if (nativeNewChatBtn) {
@@ -1045,6 +1092,16 @@
           return { action: 'wait', reason: 'handoff_fallback_nav', retryInMs: 600 };
         }
         payload.sourceConversationKey = '';
+        if (typeof this.clearReusedSendButtonGuard === 'function') {
+          this.clearReusedSendButtonGuard(searchRoots);
+        }
+      }
+
+      if (!payload.reusedSendCleared) {
+        payload.reusedSendCleared = true;
+        if (typeof this.clearReusedSendButtonGuard === 'function') {
+          this.clearReusedSendButtonGuard(searchRoots);
+        }
       }
 
       if (this.isGenerating || (Q && typeof Q.hasPendingUserQueryAfterLatestTurn === 'function' && Q.hasPendingUserQueryAfterLatestTurn(turns, userQueries))) {
@@ -1214,37 +1271,54 @@
           });
           return { action: 'wait', reason: 'handoff_awaiting_send', retryInMs: 400 };
         }
-        if (now - payload.filledAt < 3500) {
+        if (now - payload.filledAt < 1800) {
+          // Re-nudge Quill/Angular once while waiting if Send button is still disabled
+          if (!payload.sendWakeupSent) {
+            payload.sendWakeupSent = true;
+            if (this.onMainWorldFillPrompt) {
+              this.triggerMainWorldFillPrompt(inputEl, finalTargetText, false, {
+                handoff: true,
+                manual: Boolean(payload.manual),
+                appendAfterMention: Boolean(payload.mentionBoundViaMenu)
+              });
+            } else if (typeof inputEl.dispatchEvent === 'function' && this.win) {
+              try {
+                if (typeof this.win.InputEvent === 'function') {
+                  inputEl.dispatchEvent(new this.win.InputEvent('input', { bubbles: true, cancelable: true, composed: true, inputType: 'insertText', data: ' ' }));
+                } else if (typeof this.win.Event === 'function') {
+                  inputEl.dispatchEvent(new this.win.Event('input', { bubbles: true, composed: true }));
+                }
+                if (typeof this.win.Event === 'function') {
+                  inputEl.dispatchEvent(new this.win.Event('change', { bubbles: true, composed: true }));
+                }
+              } catch (_) {}
+            }
+          }
           return { action: 'wait', reason: 'handoff_awaiting_send', retryInMs: 350 };
         }
-        if (Q && typeof Q.dispatchEnterKey === 'function') {
+        if (this.onMainWorldFillPrompt) {
+          this.triggerMainWorldFillPrompt(inputEl, finalTargetText, true, {
+            onlyIfStillPresent: true,
+            allowRetry: true,
+            prevQueryCount: queriesNow.length,
+            handoff: true,
+            manual: Boolean(payload.manual),
+            appendAfterMention: Boolean(payload.mentionBoundViaMenu)
+          });
+        } else if (Q && typeof Q.dispatchEnterKey === 'function') {
           Q.dispatchEnterKey(inputEl, this.win);
         }
-        this.triggerMainWorldFillPrompt(inputEl, finalTargetText, true, {
-          onlyIfStillPresent: true,
-          prevQueryCount: queriesNow.length,
-          handoff: true,
-          manual: Boolean(payload.manual),
-          appendAfterMention: Boolean(payload.mentionBoundViaMenu)
-        });
-      } else if (this.cdpState === 'active' && this.onMainWorldClick) {
-        // When CDP is active, send via a SINGLE trusted CDP click (never clickFn + CDP double-click onto Stop!)
-        this.triggerMainWorldClick(sendBtn, 1, 'send', 'Send', {
+      } else {
+        this.dispatchSingleSendClick(sendBtn, inputEl, now, {
+          preferMainWorld: Boolean(isBg && this.onMainWorldFillPrompt),
           prevQueryCount: queriesNow.length,
           handoff: true,
           manual: Boolean(payload.manual),
           mustContain: mustContainMarker
         });
-      } else {
-        this.clickFn(sendBtn, this.win, 1, this.randomFn);
-        if (isBg) {
-          this.triggerMainWorldClick(sendBtn, 2, 'send', 'Send', {
-            prevQueryCount: queriesNow.length,
-            handoff: true,
-            manual: Boolean(payload.manual),
-            mustContain: mustContainMarker
-          });
-        }
+      }
+      if (typeof this.markPromptSentGuard === 'function') {
+        this.markPromptSentGuard(now, 8000);
       }
 
       const remainingAfterSend = Q && typeof Q.readPromptInputText === 'function' ? Q.readPromptInputText(inputEl) : '';
@@ -1291,7 +1365,11 @@
       }
       this.addLog(`🚀 已在新对话中注入并发送交接单${mcpName ? `（@${mcpName}）` : ''}`);
       this.emitState();
-      return { action: 'handoff_new_chat_sent', mcpName };
+      return {
+        action: 'handoff_new_chat_sent',
+        mcpName,
+        pendingRetryInMs: remainingAfterSend.length > 0 ? 1900 : 0
+      };
     }
 
     stepHandoffFlow(now, turns, searchRoots, userQueries, flowOpts) {
@@ -1360,37 +1438,32 @@
           }
           const sendBtn = Q && typeof Q.findSendButton === 'function' ? Q.findSendButton(this.doc, this.win, searchRoots) : null;
           if (sendBtn) {
-            if (this.cdpState === 'active' && this.onMainWorldClick) {
-              // Single CDP trusted click — never fire clickFn + CDP back-to-back onto Send/Stop!
-              this.triggerMainWorldClick(sendBtn, 1, 'send', 'Send', {
-                prevQueryCount: queries.length,
-                handoff: true,
-                manual: Boolean(hf.manual)
-              });
-            } else {
-              this.clickFn(sendBtn, this.win, 1, this.randomFn);
-              if (isBg) {
-                this.triggerMainWorldClick(sendBtn, 2, 'send', 'Send', {
-                  prevQueryCount: queries.length,
-                  handoff: true,
-                  manual: Boolean(hf.manual)
-                });
-              }
-            }
+            this.dispatchSingleSendClick(sendBtn, inputEl, now, {
+              preferMainWorld: Boolean(isBg && this.onMainWorldFillPrompt),
+              prevQueryCount: queries.length,
+              handoff: true,
+              manual: Boolean(hf.manual)
+            });
           } else if (now - hf.phaseAt < 2500) {
             if (inputEl && !hf.bgFillRetried) {
               hf.bgFillRetried = true;
               this.triggerMainWorldFillPrompt(inputEl, hf.promptText, false, { handoff: true, manual: Boolean(hf.manual) });
             }
             return { action: 'wait', reason: 'handoff_awaiting_send', retryInMs: 350 };
-          } else if (inputEl && Q && typeof Q.dispatchEnterKey === 'function') {
-            Q.dispatchEnterKey(inputEl, this.win);
-            this.triggerMainWorldFillPrompt(inputEl, hf.promptText, true, {
-              onlyIfStillPresent: true,
-              prevQueryCount: queries.length,
-              handoff: true,
-              manual: Boolean(hf.manual)
-            });
+          } else if (inputEl) {
+            if (isBg && this.onMainWorldFillPrompt) {
+              this.triggerMainWorldFillPrompt(inputEl, hf.promptText, true, {
+                onlyIfStillPresent: true,
+                prevQueryCount: queries.length,
+                handoff: true,
+                manual: Boolean(hf.manual)
+              });
+            } else if (Q && typeof Q.dispatchEnterKey === 'function') {
+              Q.dispatchEnterKey(inputEl, this.win);
+            }
+          }
+          if (typeof this.markPromptSentGuard === 'function') {
+            this.markPromptSentGuard(now, 8000);
           }
           hf.phase = 'awaiting_summary';
           hf.phaseAt = now;
@@ -1398,9 +1471,14 @@
           hf.sentQueryCount = queries.length;
           this.recordAutomatedAction(now);
           this.lastMutationAt = now;
+          const remSummaryText = inputEl && Q && typeof Q.readPromptInputText === 'function' ? Q.readPromptInputText(inputEl) : '';
           this.addLog('📤 已发送结构化交接总结指令，等待 Gemini 输出交接单...');
           this.emitState();
-          return { action: 'handoff_summary_sent', retryInMs: 1200 };
+          return {
+            action: 'handoff_summary_sent',
+            retryInMs: 1200,
+            pendingRetryInMs: remSummaryText.length > 0 ? 2300 : 0
+          };
         }
 
         if (hf.phase === 'awaiting_summary') {
@@ -1441,13 +1519,14 @@
             hf.lastActivityAt = this.lastMutationAt;
           }
 
-          // If the handoff summary prompt is still sitting unsent in the composer after 1.8s, retry sending cleanly
+          // If the handoff summary prompt is still sitting unsent in the composer after 2.2s, retry sending cleanly (single channel!)
           if (
             !this.isGenerating &&
             !pendingQuery &&
             !hasNewTurn &&
+            !(Q && typeof Q.findStopButton === 'function' && Q.findStopButton(this.doc, this.win, searchRoots, false)) &&
             queries.length <= (hf.sentQueryCount || 0) &&
-            now - hf.phaseAt >= 1800 &&
+            now - hf.phaseAt >= 2200 &&
             (hf.sendRetryCount || 0) < 2
           ) {
             const inputEl = Q && typeof Q.findPromptInput === 'function' ? Q.findPromptInput(this.doc, this.win, searchRoots) : null;
@@ -1458,19 +1537,27 @@
               hf.lastActivityAt = now;
               const retrySendBtn = Q && typeof Q.findSendButton === 'function' ? Q.findSendButton(this.doc, this.win, searchRoots) : null;
               if (retrySendBtn) {
-                this.clickFn(retrySendBtn, this.win, hf.sendRetryCount + 1, this.randomFn);
-                this.triggerMainWorldClick(retrySendBtn, hf.sendRetryCount + 1, 'send', 'Send', {
+                this.dispatchSingleSendClick(retrySendBtn, inputEl, now, {
+                  attempt: 1,
+                  allowRetry: true,
+                  preferMainWorld: true,
                   prevQueryCount: queries.length,
                   handoff: true,
                   manual: Boolean(hf.manual)
                 });
-              } else {
+              } else if (this.onMainWorldFillPrompt) {
                 this.triggerMainWorldFillPrompt(inputEl, hf.promptText, true, {
                   onlyIfStillPresent: true,
+                  allowRetry: true,
                   prevQueryCount: queries.length,
                   handoff: true,
                   manual: Boolean(hf.manual)
                 });
+              } else if (Q && typeof Q.dispatchEnterKey === 'function') {
+                Q.dispatchEnterKey(inputEl, this.win);
+              }
+              if (typeof this.markPromptSentGuard === 'function') {
+                this.markPromptSentGuard(now, 8000);
               }
               this.addLog(`🔁 交接总结指令滞留输入框，自动补发 (${hf.sendRetryCount}/2)`);
               this.emitState();

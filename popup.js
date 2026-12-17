@@ -1260,6 +1260,36 @@
         });
       }
 
+      // 4-Tab navigation (Essentials / Model & Handoff / Safety & Alerts / Keywords)
+      const tabSpecs = [
+        { btnId: 'btnTabCore', panelId: 'tabPanelCore', key: 'core' },
+        { btnId: 'btnTabModel', panelId: 'tabPanelModel', key: 'model' },
+        { btnId: 'btnTabSafety', panelId: 'tabPanelSafety', key: 'safety' },
+        { btnId: 'btnTabKeywords', panelId: 'tabPanelKeywords', key: 'keywords' }
+      ];
+      const activatePopupTab = (targetKey) => {
+        for (const item of tabSpecs) {
+          const b = byId(item.btnId);
+          const p = byId(item.panelId);
+          const isMatch = item.key === targetKey;
+          if (b) {
+            b.className = isMatch ? 'popup-tab active' : 'popup-tab';
+            if (typeof b.setAttribute === 'function') {
+              b.setAttribute('aria-selected', isMatch ? 'true' : 'false');
+            }
+          }
+          if (p) {
+            p.className = isMatch ? 'tab-panel active' : 'tab-panel';
+          }
+        }
+      };
+      for (const item of tabSpecs) {
+        const b = byId(item.btnId);
+        if (b) {
+          b.addEventListener('click', () => activatePopupTab(item.key));
+        }
+      }
+
       const autoSyncToggleIds = [
         'autoAllow',
         'preferAlwaysAllow',
