@@ -252,6 +252,7 @@ function runTests(test) {
       'src/dom-queries.js',
       'src/model-guard.js',
       'src/recovery-flows.js',
+      'src/handoff-flow.js',
       'hud.js',
       'content.js'
     ];
@@ -295,6 +296,7 @@ function runTests(test) {
       'GMAH_DOM_QUERIES',
       'GMAH_MODEL_GUARD',
       'GMAH_RECOVERY_FLOWS',
+      'GMAH_HANDOFF_FLOWS',
       'GMAH_HUD',
       'GMAH_ENGINE'
     ]) {

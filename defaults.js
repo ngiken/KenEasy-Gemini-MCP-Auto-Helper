@@ -4,7 +4,7 @@
   const STORAGE_KEY = 'gmah_settings_v1';
   const STATS_KEY = 'gmah_stats_v1';
   const CHAT_OVERRIDES_KEY = 'gmah_chat_overrides_v1';
-  const SETTINGS_VERSION = 12;
+  const SETTINGS_VERSION = 13;
   const MAX_CHAT_OVERRIDES = 100;
   const GITHUB_REPO_URL = 'https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper';
 
@@ -49,7 +49,9 @@
 
   const CHAT_STRING_OVERRIDE_KEYS = [
     'preferredModel',
-    'preferredThinkingLevel'
+    'preferredThinkingLevel',
+    'handoffMode',
+    'handoffMcpName'
   ];
 
   const MODEL_PRESETS = [
@@ -211,6 +213,8 @@
     autoContinue: true,
     backgroundMode: true,
     preventTabDiscard: true,
+    bgStealthKeepalive: true,
+    cdpKeepaliveEnabled: false,
     silentAudioKeepalive: false,
     onboardingCompleted: false,
     showHud: true,
@@ -259,6 +263,12 @@
     modelLockEnabled: true,
     preferredModel: '',
     preferredThinkingLevel: '',
+
+    // Auto-summarize & handoff to fresh chat (3-state: 'off' grey / 'semi' yellow / 'auto' green)
+    handoffMode: 'semi', // 'off' | 'semi' | 'auto'
+    handoffTurnThreshold: 15, // Recommended default: 15 turns; user can pick 10/15/20/30 or any 5..100
+    handoffPressureThreshold: 75, // Estimated context pressure % (30..98)
+    handoffMcpName: '', // Optional custom @MCP name (e.g. "Desktop Commander"); empty = auto-detect from conversation
     disabledDefaultKeywords: [],
     deletedDefaultKeywords: [],
     maxModelSwitchRetries: 3,
@@ -424,15 +434,6 @@
       '请继续',
       '好，继续',
       '好的，继续',
-      '是',
-      '是的',
-      '好',
-      '好的',
-      '确认',
-      '确定',
-      '开始执行',
-      '立即执行',
-      '马上执行',
       '繼續',
       '繼續生成',
       '繼續執行',
@@ -463,22 +464,8 @@
       '接着说',
       '好，繼續',
       '好的，繼續',
-      '確認',
-      '確定',
-      '開始執行',
-      '立即執行',
-      '馬上執行',
-      '係',
-      '係呀',
-      '好呀',
       '唔該繼續',
-      'yes',
       'yes, continue',
-      'yes, proceed',
-      'yes, go ahead',
-      'confirm',
-      'proceed',
-      'go ahead',
       'continue',
       'continue please',
       'continue generating',
@@ -502,9 +489,7 @@
       '生成を続ける',
       '回答を続ける',
       '処理を続行',
-      'はい',
       'はい、続けて',
-      'いいよ',
       'クリックして続行'
     ],
     customAlwaysAllowKeywords: [],
@@ -663,6 +648,14 @@
       'an error occurred',
       'error occurred',
       'encountered an error',
+      'there was a problem',
+      'error generating',
+      'generation failed',
+      'error communicating',
+      'unable to load',
+      'unable to reach',
+      "we couldn't complete",
+      'please try again',
       'couldn\'t load',
       'could not load',
       'failed to load',
@@ -793,9 +786,9 @@
     'zh-CN': {
       langLabel: '简体',
       hudTitle: 'MCP 助手',
-      betaBadge: '4.3.0',
-      betaBadgeTitle: '正式发布版 (4.3.0)',
-      hudTitleTip: '按住左键拖拽 · 点击标题折叠展开 · 4.3.0',
+      betaBadge: '5.0.0',
+      betaBadgeTitle: '正式发布版 (5.0.0)',
+      hudTitleTip: '按住左键拖拽 · 点击标题折叠展开 · 5.0.0',
       minBtnTitle: '最小化 / 展开',
       themeToggleToLight: '切换浅色模式',
       themeToggleToDark: '切换深色模式',
@@ -874,7 +867,7 @@
       inspectAddedAllow: '已加允许 ✓',
       inspectAddCont: '+继续词',
       inspectAddedCont: '已加继续 ✓',
-      logReady: '🚀 Gemini MCP Auto Helper 4.3.0 已就绪',
+      logReady: '🚀 Gemini MCP Auto Helper 5.0.0 已就绪',
       logClickedAllow: '✅ 自动点击[{tag}]：「{label}」',
       logRetriedAllow: '🔁 后台重试点击允许：「{label}」 ({attempt}/{max})',
       logClickedContinue: '▶️ 自动点击继续：「{label}」 ({task}/{max})',
@@ -906,7 +899,7 @@
       tagSingleAllow: '允许',
       popupTitle: 'Gemini MCP 助手',
       popupSubtitle: '后台自动允许 · 无推荐自动续接 · 预设模型锁定',
-      popupBetaNotice: '✅ 正式发布版 (4.3.0)',
+      popupBetaNotice: '✅ 正式发布版 (5.0.0)',
       popupMasterTitle: '总开关',
       popupThemeLight: '☀️ 浅色模式',
       popupThemeDark: '🌙 深色模式',
@@ -1062,7 +1055,7 @@
       logModelLockOn: '🔒 默认模型锁定已开启',
       logModelLockOff: '🔓 默认模型锁定已关闭',
       logPreferredModelSet: '🎯 已设置默认模型为：「{model}」',
-      logModelAutoRecorded: '🎯 检测到你选择了「{model}」，已自动记为默认模型（偏离将自动切回）',
+      logModelAutoRecorded: '🎯 本对话模型已切换为「{model}」（仅影响本对话，全局默认模型不变）',
       secModelLock: '默认模型锁定与自动切换',
       lblModelLockEnable: '启用默认模型锁定（偏离自动切回，不可用时报错停止）',
       lblPreferredModel: '默认工作模型（可点选预设或输入任意模型名）',
@@ -1170,8 +1163,8 @@
       hudToastModelLockOffDetail: '暂停自动校验模型，不再自动切回',
       hudToastModelSetTitle: '🎯 默认模型已设为「{model}」',
       hudToastModelSetDetail: '模型锁定已生效，后续偏离时自动切回',
-      hudToastModelAutoRecordedTitle: '🎯 已自动记住默认模型「{model}」',
-      hudToastModelAutoRecordedDetail: '若 Gemini 后续自动切走将自动切回，可在悬浮窗随时修改',
+      hudToastModelAutoRecordedTitle: '🎯 本对话已切换为「{model}」',
+      hudToastModelAutoRecordedDetail: '仅修改本对话，不影响全局默认模型（改全局默认请到设置面板）',
       hudToastModelSwitchedTitle: '✅ 已自动切回默认模型「{model}」',
       hudToastModelSwitchedDetail: '模型已对齐，自动助手继续正常运行',
       hudToastModelNarrowTitle: '📐 窗口较窄，已暂缓模型校验',
@@ -1195,6 +1188,51 @@
       hudModelStateNarrow: '📐 窄屏暂缓校验（目标：{target}）',
       hudModelStateUnset: '未指定默认模型（点选预设或在 Gemini 中选择）',
       hudRowSilentAudio: '静音防休眠',
+      hudRowCdpMode: '内核保活(CDP)',
+      lblBgStealthKeepalive: '无感防节流引擎（WebRTC 免手势保活 + Worker 心跳 + Web Lock，零侵入页面）',
+      lblCdpKeepalive: '内核级防冻结引擎 CDP 模式（最小化满血运行 + 原生点击，开启后顶部有调试提示条）',
+      cdpPillEnableTip: '开启 CDP 内核级保活与原生点击（需要 debugger 权限，顶部会显示调试横幅）',
+      cdpPillDisableTip: '点击关闭 CDP 内核级保活并断开调试器',
+      cdpStateActive: '⚡ 已接管',
+      cdpStateOff: '已关闭',
+      cdpStateGrantNeeded: '待授权',
+      hudToastCdpOnTitle: '⚡ 已开启「内核保活 (CDP)」',
+      hudToastCdpOnDetail: '已通过内核协议锁死活跃态并启用原生点击，最小化也不中断',
+      hudToastCdpOffTitle: '🔌 已关闭「内核保活 (CDP)」',
+      hudToastCdpOffDetail: '已断开调试器连接，保持默认无感防节流引擎运行',
+      hudToastCdpDeniedTitle: '⚠️ 未授予调试器权限',
+      hudToastCdpDeniedDetail: '未开启 CDP 内核模式；可在详细设置面板中重新授权开启',
+      hudToastCdpOpenPopupDetail: '已打开授权窗口，点击「一键授权并开启 CDP」按钮即可生效',
+      cdpAuthBannerTitle: '⚡ 一键授权并开启 CDP 后台防冻结模式',
+      cdpAuthBannerDesc: 'Chrome 要求在独立窗口点击确认 debugger 权限。授权后最小化也能满血运行并使用原生可信点击（页面顶部会出现 Chrome 调试提示条）。',
+      cdpAuthGrantBtn: '⚡ 立即授权并开启 CDP',
+      cdpAuthEnabledBtn: '✓ CDP 已开启并接管',
+      cdpAuthCloseBtn: '暂不开启',
+      logCdpAttached: '⚡ CDP 内核防冻结引擎已接管当前标签页（活跃锁 + 聚焦伪装 + 原生点击）',
+      logCdpDetached: '🔌 CDP 内核防冻结引擎已断开',
+      logModelHighDemandReverify: '⚠️ 检测到模型高负载/降级提示（「{notice}」），立即校验并尝试切回「{model}」',
+      hudRowHandoff: '总结换新对话',
+      handoffModeOff: '关闭',
+      handoffModeSemi: '半自动',
+      handoffModeAuto: '全自动',
+      hudStatusHandoffSummarizing: '📦 正在生成新对话交接总结...',
+      hudToastHandoffReadyTitle: '📦 已达交接阈值（{turns}轮 · 约{pct}%）',
+      hudToastHandoffReadyDetail: '可点击总结并换新对话，保留上下文与 @MCP 绑定',
+      handoffBannerTitle: '📦 已达 {turns} 轮（估算上下文 {pct}%），建议总结换新对话',
+      handoffBtnRun: '⚡ 总结并换新',
+      handoffBtnSummaryOnly: '📝 仅生成总结',
+      handoffBtnDefer: '+5 轮',
+      handoffTurnsUnit: '轮',
+      handoffTurnsInputTip: '直接填写触发轮数阈值（5–100），回车立即生效',
+      handoffPanelBtnTip: '展开/收起交接面板（立即总结换新、设置 @MCP 与快捷轮数）',
+      handoffPanelStatus: '当前 {turns} / {limit} 轮 · 估算上下文 {pct}%',
+      handoffPanelMcpSave: '保存',
+      lblHandoffSection: '自动总结交接并换新对话',
+      lblHandoffMode: '换新对话模式（灰：关闭 / 黄：半自动提醒 / 绿：全自动）',
+      lblHandoffTurnThreshold: '触发轮数阈值 (推荐 15 轮)',
+      lblHandoffPressureThreshold: '估算上下文压力阈值 (%)',
+      lblHandoffMcpName: '目标 @MCP 名称（留空自动识别当前对话）',
+      phHandoffMcpName: '自动识别（如 Desktop Commander）',
       lblSilentAudioKeepalive: '静音保活音轨（防 Chrome 后台 5 分钟休眠/冻结，完全无声）',
       silentAudioPillEnableTip: '开启后播放无声 Web Audio 音轨，阻止 Chrome 后台冻结本标签页',
       silentAudioPillDisableTip: '点击关闭静音防休眠（标签页 🔊 图标会随即消失）',
@@ -1250,9 +1288,9 @@
     'zh-TW': {
       langLabel: '繁體',
       hudTitle: 'MCP 助手',
-      betaBadge: '4.3.0',
-      betaBadgeTitle: '正式發布版 (4.3.0)',
-      hudTitleTip: '按住左鍵拖曳 · 點擊標題折疊展開 · 4.3.0',
+      betaBadge: '5.0.0',
+      betaBadgeTitle: '正式發布版 (5.0.0)',
+      hudTitleTip: '按住左鍵拖曳 · 點擊標題折疊展開 · 5.0.0',
       minBtnTitle: '最小化 / 展開',
       themeToggleToLight: '切換淺色模式',
       themeToggleToDark: '切換深色模式',
@@ -1331,7 +1369,7 @@
       inspectAddedAllow: '已加允許 ✓',
       inspectAddCont: '+繼續詞',
       inspectAddedCont: '已加繼續 ✓',
-      logReady: '🚀 Gemini MCP Auto Helper 4.3.0 已就緒',
+      logReady: '🚀 Gemini MCP Auto Helper 5.0.0 已就緒',
       logClickedAllow: '✅ 自動點擊[{tag}]：「{label}」',
       logRetriedAllow: '🔁 背景重試點擊允許：「{label}」 ({attempt}/{max})',
       logClickedContinue: '▶️ 自動點擊繼續：「{label}」 ({task}/{max})',
@@ -1363,7 +1401,7 @@
       tagSingleAllow: '允許',
       popupTitle: 'Gemini MCP 助手',
       popupSubtitle: '背景自動允許 · 無推薦自動續接 · 預設模型鎖定',
-      popupBetaNotice: '✅ 正式發布版 (4.3.0)',
+      popupBetaNotice: '✅ 正式發布版 (5.0.0)',
       popupMasterTitle: '總開關',
       popupThemeLight: '☀️ 淺色模式',
       popupThemeDark: '🌙 深色模式',
@@ -1519,7 +1557,7 @@
       logModelLockOn: '🔒 預設模型鎖定已開啟',
       logModelLockOff: '🔓 預設模型鎖定已關閉',
       logPreferredModelSet: '🎯 已設定預設模型為：「{model}」',
-      logModelAutoRecorded: '🎯 偵測到你選擇了「{model}」，已自動記為預設模型（偏離將自動切回）',
+      logModelAutoRecorded: '🎯 本對話模型已切換為「{model}」（僅影響本對話，全域預設模型不變）',
       secModelLock: '預設模型鎖定與自動切換',
       lblModelLockEnable: '啟用預設模型鎖定（偏離自動切回，不可用時報錯停止）',
       lblPreferredModel: '預設工作模型（點選上方預設，或手動輸入）',
@@ -1627,8 +1665,8 @@
       hudToastModelLockOffDetail: '暫停自動校驗模型，不再自動切回',
       hudToastModelSetTitle: '🎯 預設模型已設為「{model}」',
       hudToastModelSetDetail: '模型鎖定已生效，後續偏離時自動切回',
-      hudToastModelAutoRecordedTitle: '🎯 已自動記住預設模型「{model}」',
-      hudToastModelAutoRecordedDetail: '若 Gemini 後續自動切走將自動切回，可在懸浮窗隨時修改',
+      hudToastModelAutoRecordedTitle: '🎯 本對話已切換為「{model}」',
+      hudToastModelAutoRecordedDetail: '僅修改本對話，不影響全域預設模型（改全域預設請至設定面板）',
       hudToastModelSwitchedTitle: '✅ 已自動切回預設模型「{model}」',
       hudToastModelSwitchedDetail: '模型已對齊，自動助手繼續正常運行',
       hudToastModelNarrowTitle: '📐 視窗較窄，已暫緩模型校驗',
@@ -1652,6 +1690,51 @@
       hudModelStateNarrow: '📐 窄窗暫緩校驗（目標：{target}）',
       hudModelStateUnset: '未指定預設模型（點選預設或在 Gemini 中選擇）',
       hudRowSilentAudio: '靜音防休眠',
+      hudRowCdpMode: '核心保活(CDP)',
+      lblBgStealthKeepalive: '無感防節流引擎（WebRTC 免手勢保活 + Worker 心跳 + Web Lock，零侵入頁面）',
+      lblCdpKeepalive: '核心級防凍結引擎 CDP 模式（最小化滿血運行 + 原生點擊，開啟後頂部有除錯提示條）',
+      cdpPillEnableTip: '開啟 CDP 核心級保活與原生點擊（需要 debugger 權限，頂部會顯示除錯橫幅）',
+      cdpPillDisableTip: '點擊關閉 CDP 核心級保活並中斷除錯器',
+      cdpStateActive: '⚡ 已接管',
+      cdpStateOff: '已關閉',
+      cdpStateGrantNeeded: '待授權',
+      hudToastCdpOnTitle: '⚡ 已開啟「核心保活 (CDP)」',
+      hudToastCdpOnDetail: '已透過核心協定鎖定活躍狀態並啟用原生點擊，最小化也不中斷',
+      hudToastCdpOffTitle: '🔌 已關閉「核心保活 (CDP)」',
+      hudToastCdpOffDetail: '已中斷除錯器連線，維持預設無感防節流引擎運行',
+      hudToastCdpDeniedTitle: '⚠️ 未授予除錯器權限',
+      hudToastCdpDeniedDetail: '未開啟 CDP 核心模式；可在詳細設定面板中重新授權開啟',
+      hudToastCdpOpenPopupDetail: '已開啟授權視窗，點擊「立即授權並開啟 CDP」即可生效',
+      cdpAuthBannerTitle: '⚡ 一鍵授權並開啟 CDP 背景防凍結模式',
+      cdpAuthBannerDesc: 'Chrome 要求於獨立視窗確認 debugger 權限。授權後最小化也能滿血運行並使用原生可信點擊（分頁頂部會顯示 Chrome 除錯提示條）。',
+      cdpAuthGrantBtn: '⚡ 立即授權並開啟 CDP',
+      cdpAuthEnabledBtn: '✓ CDP 已開啟並接管',
+      cdpAuthCloseBtn: '暫不開啟',
+      logCdpAttached: '⚡ CDP 核心防凍結引擎已接管目前分頁（活躍鎖 + 聚焦偽裝 + 原生點擊）',
+      logCdpDetached: '🔌 CDP 核心防凍結引擎已中斷',
+      logModelHighDemandReverify: '⚠️ 偵測到模型高負載/降級提示（「{notice}」），立即校驗並嘗試切回「{model}」',
+      hudRowHandoff: '總結換新對話',
+      handoffModeOff: '關閉',
+      handoffModeSemi: '半自動',
+      handoffModeAuto: '全自動',
+      hudStatusHandoffSummarizing: '📦 正在產生新對話交接總結...',
+      hudToastHandoffReadyTitle: '📦 已達交接門檻（{turns}輪 · 約{pct}%）',
+      hudToastHandoffReadyDetail: '可點擊總結並換新對話，保留上下文與 @MCP 綁定',
+      handoffBannerTitle: '📦 已達 {turns} 輪（估算上下文 {pct}%），建議總結換新對話',
+      handoffBtnRun: '⚡ 總結並換新',
+      handoffBtnSummaryOnly: '📝 僅產生總結',
+      handoffBtnDefer: '+5 輪',
+      handoffTurnsUnit: '輪',
+      handoffTurnsInputTip: '直接填寫觸發輪數門檻（5–100），按 Enter 立即生效',
+      handoffPanelBtnTip: '展開/收合交接面板（立即總結換新、設定 @MCP 與快捷輪數）',
+      handoffPanelStatus: '目前 {turns} / {limit} 輪 · 估算上下文 {pct}%',
+      handoffPanelMcpSave: '儲存',
+      lblHandoffSection: '自動總結交接並換新對話',
+      lblHandoffMode: '換新對話模式（灰：關閉 / 黃：半自動提醒 / 綠：全自動）',
+      lblHandoffTurnThreshold: '觸發輪數門檻 (推薦 15 輪)',
+      lblHandoffPressureThreshold: '估算上下文壓力門檻 (%)',
+      lblHandoffMcpName: '目標 @MCP 名稱（留空自動辨識目前對話）',
+      phHandoffMcpName: '自動辨識（如 Desktop Commander）',
       lblSilentAudioKeepalive: '靜音保活音軌（防 Chrome 後台 5 分鐘休眠/凍結，完全無聲）',
       silentAudioPillEnableTip: '開啟後播放無聲 Web Audio 音軌，阻止 Chrome 後台凍結本分頁',
       silentAudioPillDisableTip: '點擊關閉靜音防休眠（分頁 🔊 圖示會隨即消失）',
@@ -1707,9 +1790,9 @@
     en: {
       langLabel: 'EN',
       hudTitle: 'MCP Helper',
-      betaBadge: '4.3.0',
-      betaBadgeTitle: 'Stable Release (4.3.0)',
-      hudTitleTip: 'Hold & drag to move · Click title to collapse · 4.3.0',
+      betaBadge: '5.0.0',
+      betaBadgeTitle: 'Stable Release (5.0.0)',
+      hudTitleTip: 'Hold & drag to move · Click title to collapse · 5.0.0',
       minBtnTitle: 'Minimize / Expand',
       themeToggleToLight: 'Switch to Light Mode',
       themeToggleToDark: 'Switch to Dark Mode',
@@ -1788,7 +1871,7 @@
       inspectAddedAllow: 'Added ✓',
       inspectAddCont: '+Continue',
       inspectAddedCont: 'Added ✓',
-      logReady: '🚀 Gemini MCP Auto Helper 4.3.0 ready',
+      logReady: '🚀 Gemini MCP Auto Helper 5.0.0 ready',
       logClickedAllow: '✅ Auto-clicked [{tag}]: "{label}"',
       logRetriedAllow: '🔁 Background retry Allow: "{label}" ({attempt}/{max})',
       logClickedContinue: '▶️ Auto-clicked Continue: "{label}" ({task}/{max})',
@@ -1820,7 +1903,7 @@
       tagSingleAllow: 'Allow',
       popupTitle: 'Gemini MCP Helper',
       popupSubtitle: 'True BG Run · Missing-Chip Auto-Send · Preset Model Lock',
-      popupBetaNotice: '✅ Stable Release (4.3.0)',
+      popupBetaNotice: '✅ Stable Release (5.0.0)',
       popupMasterTitle: 'Master Switch',
       popupThemeLight: '☀️ Light',
       popupThemeDark: '🌙 Dark',
@@ -1976,7 +2059,7 @@
       logModelLockOn: '🔒 Default model lock enabled',
       logModelLockOff: '🔓 Default model lock disabled',
       logPreferredModelSet: '🎯 Default model set to: "{model}"',
-      logModelAutoRecorded: '🎯 Recorded "{model}" as default model (will auto-switch back if changed)',
+      logModelAutoRecorded: '🎯 This chat switched to "{model}" (this chat only; global default model unchanged)',
       secModelLock: 'Default Model Lock & Auto-Switch',
       lblModelLockEnable: 'Lock default model (auto-switch back, stop on error if unavailable)',
       lblPreferredModel: 'Default working model (pick a preset or enter any model name)',
@@ -2084,8 +2167,8 @@
       hudToastModelLockOffDetail: 'Paused automatic model checks and switch-backs',
       hudToastModelSetTitle: '🎯 Default Model Set to "{model}"',
       hudToastModelSetDetail: 'Model lock is active and will restore it if changed',
-      hudToastModelAutoRecordedTitle: '🎯 Saved "{model}" as Default Model',
-      hudToastModelAutoRecordedDetail: 'Will auto-switch back if Gemini drifts; editable anytime in HUD',
+      hudToastModelAutoRecordedTitle: '🎯 This Chat Set to "{model}"',
+      hudToastModelAutoRecordedDetail: 'Applies to this chat only; change global default in Settings',
       hudToastModelSwitchedTitle: '✅ Restored Default Model "{model}"',
       hudToastModelSwitchedDetail: 'Model matched; automation continues normally',
       hudToastModelNarrowTitle: '📐 Narrow Window: Model Check Paused',
@@ -2109,6 +2192,51 @@
       hudModelStateNarrow: '📐 Narrow screen paused (Target: {target})',
       hudModelStateUnset: 'No default model yet (pick a preset or select in Gemini)',
       hudRowSilentAudio: 'Silent Audio',
+      hudRowCdpMode: 'CDP Kernel',
+      lblBgStealthKeepalive: 'Stealth Anti-Throttle Engine (gesture-free WebRTC + Worker heartbeat + Web Lock, zero page intrusion)',
+      lblCdpKeepalive: 'CDP Kernel Anti-Freeze Mode (full speed when minimized + trusted native clicks; shows Chrome debug bar)',
+      cdpPillEnableTip: 'Enable CDP kernel keepalive & trusted clicks (requires debugger permission; shows Chrome infobar)',
+      cdpPillDisableTip: 'Click to disable CDP kernel keepalive and detach debugger',
+      cdpStateActive: '⚡ Attached',
+      cdpStateOff: 'Off',
+      cdpStateGrantNeeded: 'Grant',
+      hudToastCdpOnTitle: '⚡ CDP Kernel Mode Enabled',
+      hudToastCdpOnDetail: 'Page lifecycle locked active with trusted native clicks even when minimized',
+      hudToastCdpOffTitle: '🔌 CDP Kernel Mode Disabled',
+      hudToastCdpOffDetail: 'Debugger detached; default Stealth Anti-Throttle Engine remains active',
+      hudToastCdpDeniedTitle: '⚠️ Debugger Permission Not Granted',
+      hudToastCdpDeniedDetail: 'CDP Kernel Mode stays off; re-enable anytime from Detailed Settings',
+      hudToastCdpOpenPopupDetail: 'Opened the authorization window — click "Authorize & Enable CDP" to activate',
+      cdpAuthBannerTitle: '⚡ One-Click Authorize & Enable CDP Anti-Freeze Mode',
+      cdpAuthBannerDesc: 'Chrome requires confirming the optional debugger permission in a standalone window. Once granted, minimized tabs run at full speed with trusted native clicks (shows Chrome debug infobar).',
+      cdpAuthGrantBtn: '⚡ Authorize & Enable CDP',
+      cdpAuthEnabledBtn: '✓ CDP Enabled & Attached',
+      cdpAuthCloseBtn: 'Not Now',
+      logCdpAttached: '⚡ CDP Kernel Anti-Freeze Engine attached (active lifecycle + focus emulation + trusted clicks)',
+      logCdpDetached: '🔌 CDP Kernel Anti-Freeze Engine detached',
+      logModelHighDemandReverify: '⚠️ High-demand / model fallback notice detected ("{notice}"), re-verifying & switching to "{model}"',
+      hudRowHandoff: 'Chat Handoff',
+      handoffModeOff: 'Off',
+      handoffModeSemi: 'Semi-Auto',
+      handoffModeAuto: 'Full Auto',
+      hudStatusHandoffSummarizing: '📦 Generating structured handoff summary...',
+      hudToastHandoffReadyTitle: '📦 Handoff threshold reached ({turns} turns · ~{pct}%)',
+      hudToastHandoffReadyDetail: 'Click to summarize and continue in a fresh chat with @MCP bound',
+      handoffBannerTitle: '📦 {turns} turns (~{pct}% context) — summarize & start fresh chat?',
+      handoffBtnRun: '⚡ Summarize & New',
+      handoffBtnSummaryOnly: '📝 Summary Only',
+      handoffBtnDefer: '+5 Turns',
+      handoffTurnsUnit: 't',
+      handoffTurnsInputTip: 'Type turn threshold (5–100) directly and press Enter',
+      handoffPanelBtnTip: 'Toggle handoff drawer (run now, @MCP target & quick presets)',
+      handoffPanelStatus: 'Current {turns} / {limit} turns · ~{pct}% context',
+      handoffPanelMcpSave: 'Save',
+      lblHandoffSection: 'Auto-Summarize & Fresh Chat Handoff',
+      lblHandoffMode: 'Handoff Mode (Grey: Off / Yellow: Semi-Auto / Green: Full Auto)',
+      lblHandoffTurnThreshold: 'Turn Threshold (Recommended: 15)',
+      lblHandoffPressureThreshold: 'Estimated Context Pressure (%)',
+      lblHandoffMcpName: 'Target @MCP Name (leave blank to auto-detect)',
+      phHandoffMcpName: 'Auto-detect (e.g. Desktop Commander)',
       lblSilentAudioKeepalive: 'Silent Audio Keepalive (prevents Chrome 5-min background freeze, 100% silent)',
       silentAudioPillEnableTip: 'Plays an inaudible Web Audio track so Chrome does not freeze this tab in the background',
       silentAudioPillDisableTip: 'Turn off Silent Audio Keepalive (the 🔊 tab icon disappears immediately)',
@@ -2164,9 +2292,9 @@
     ja: {
       langLabel: '日本語',
       hudTitle: 'MCP ヘルパー',
-      betaBadge: '4.3.0',
-      betaBadgeTitle: '正式リリース版 (4.3.0)',
-      hudTitleTip: '左押下ドラッグで移動 · クリックで開閉 · 4.3.0',
+      betaBadge: '5.0.0',
+      betaBadgeTitle: '正式リリース版 (5.0.0)',
+      hudTitleTip: '左押下ドラッグで移動 · クリックで開閉 · 5.0.0',
       minBtnTitle: '最小化 / 展開',
       themeToggleToLight: 'ライトモードへ切替',
       themeToggleToDark: 'ダークモードへ切替',
@@ -2245,7 +2373,7 @@
       inspectAddedAllow: '追加済 ✓',
       inspectAddCont: '+続行語',
       inspectAddedCont: '追加済 ✓',
-      logReady: '🚀 Gemini MCP Auto Helper 4.3.0 準備完了',
+      logReady: '🚀 Gemini MCP Auto Helper 5.0.0 準備完了',
       logClickedAllow: '✅ 自動クリック[{tag}]: 「{label}」',
       logRetriedAllow: '🔁 バックグラウンド再試行(許可): 「{label}」 ({attempt}/{max})',
       logClickedContinue: '▶️ 自動続行クリック: 「{label}」 ({task}/{max})',
@@ -2277,7 +2405,7 @@
       tagSingleAllow: '許可',
       popupTitle: 'Gemini MCP ヘルパー',
       popupSubtitle: 'バックグラウンド対応 · 候補欠落時の自動送信 · プリセット固定',
-      popupBetaNotice: '✅ 正式リリース版 (4.3.0)',
+      popupBetaNotice: '✅ 正式リリース版 (5.0.0)',
       popupMasterTitle: 'マスタースイッチ',
       popupThemeLight: '☀️ ライト',
       popupThemeDark: '🌙 ダーク',
@@ -2433,7 +2561,7 @@
       logModelLockOn: '🔒 既定モデル固定を有効にしました',
       logModelLockOff: '🔓 既定モデル固定を無効にしました',
       logPreferredModelSet: '🎯 既定モデルを設定しました：「{model}」',
-      logModelAutoRecorded: '🎯 「{model}」の選択を検出し既定モデルとして自動記録しました（切替時は自動復帰）',
+      logModelAutoRecorded: '🎯 この会話のモデルを「{model}」に変更しました（この会話のみ・全体既定は維持）',
       secModelLock: '既定モデル固定と自動切替',
       lblModelLockEnable: '既定モデル固定を有効化（変化時に自動復帰、不可時はエラー停止）',
       lblPreferredModel: '既定の作業モデル（プリセット選択または自由入力）',
@@ -2541,8 +2669,8 @@
       hudToastModelLockOffDetail: 'モデルの自動確認・自動復帰を一時停止します',
       hudToastModelSetTitle: '🎯 既定モデルを「{model}」に設定',
       hudToastModelSetDetail: 'モデル固定が有効になり、変化時に自動復帰します',
-      hudToastModelAutoRecordedTitle: '🎯 既定モデル「{model}」を自動記録',
-      hudToastModelAutoRecordedDetail: '他モデルに変わると自動復帰します（HUD でいつでも変更可）',
+      hudToastModelAutoRecordedTitle: '🎯 この会話を「{model}」に設定',
+      hudToastModelAutoRecordedDetail: 'この会話のみ適用（全体既定は設定パネルで変更）',
       hudToastModelSwitchedTitle: '✅ 既定モデル「{model}」へ復帰',
       hudToastModelSwitchedDetail: 'モデル一致を確認し、自動処理を継続します',
       hudToastModelNarrowTitle: '📐 画面が狭いためモデル確認を保留',
@@ -2566,6 +2694,51 @@
       hudModelStateNarrow: '📐 狭幅のため保留中（対象：{target}）',
       hudModelStateUnset: '既定モデル未設定（プリセットまたは Gemini で選択）',
       hudRowSilentAudio: '無音スリープ防止',
+      hudRowCdpMode: 'CDPカーネル',
+      lblBgStealthKeepalive: 'ステルス節電回避エンジン（操作不要 WebRTC + Worker ハートビート + Web Lock・ページ非干渉）',
+      lblCdpKeepalive: 'CDP カーネル凍結防止モード（最小化時もフル稼働 + ネイティブクリック・デバッグバー表示）',
+      cdpPillEnableTip: 'CDP カーネル保活とネイティブクリックを有効化（debugger 権限が必要・通知バー表示）',
+      cdpPillDisableTip: 'CDP カーネル保活を無効化してデバッガを切断',
+      cdpStateActive: '⚡ 接続済',
+      cdpStateOff: 'オフ',
+      cdpStateGrantNeeded: '権限待ち',
+      hudToastCdpOnTitle: '⚡ CDP カーネルモードを有効化',
+      hudToastCdpOnDetail: 'ページ稼働ロックとネイティブクリックを有効化（最小化時も停止しません）',
+      hudToastCdpOffTitle: '🔌 CDP カーネルモードを無効化',
+      hudToastCdpOffDetail: 'デバッガを切断しました（標準ステルス節電回避エンジンは継続稼働）',
+      hudToastCdpDeniedTitle: '⚠️ デバッガ権限が許可されませんでした',
+      hudToastCdpDeniedDetail: 'CDP モードはオフのままです。詳細設定からいつでも再許可できます',
+      hudToastCdpOpenPopupDetail: '権限承認ウィンドウを開きました。「今すぐ許可して CDP を有効化」をクリックしてください',
+      cdpAuthBannerTitle: '⚡ ワンクリック許可で CDP 凍結防止モードを有効化',
+      cdpAuthBannerDesc: 'Chrome では独立ウィンドウから debugger 権限の承認が必要です。許可すると最小化時もフル稼働し、ネイティブクリックが有効になります（上部にデバッグ通知バーが表示されます）。',
+      cdpAuthGrantBtn: '⚡ 今すぐ許可して CDP を有効化',
+      cdpAuthEnabledBtn: '✓ CDP 有効・接続済',
+      cdpAuthCloseBtn: 'あとで',
+      logCdpAttached: '⚡ CDP カーネル凍結防止エンジンを接続（稼働ロック + フォーカス偽装 + ネイティブクリック）',
+      logCdpDetached: '🔌 CDP カーネル凍結防止エンジンを切断',
+      logModelHighDemandReverify: '⚠️ モデル高負荷・切替通知（「{notice}」）を検出、「{model}」への再確認と切替を実行します',
+      hudRowHandoff: '要約して新規チャット',
+      handoffModeOff: 'オフ',
+      handoffModeSemi: '半自動',
+      handoffModeAuto: '全自動',
+      hudStatusHandoffSummarizing: '📦 新規チャット用の引き継ぎ要約を作成中...',
+      hudToastHandoffReadyTitle: '📦 引き継ぎ目安に到達（{turns}ターン · 約{pct}%）',
+      hudToastHandoffReadyDetail: '要約して @MCP 引き継ぎ付きの新規チャットへ移行できます',
+      handoffBannerTitle: '📦 {turns}ターン（推定コンテキスト {pct}%）— 要約して新規チャットへ？',
+      handoffBtnRun: '⚡ 要約して新規へ',
+      handoffBtnSummaryOnly: '📝 要約のみ作成',
+      handoffBtnDefer: '+5 ターン',
+      handoffTurnsUnit: '回',
+      handoffTurnsInputTip: 'トリガーターン数（5–100）を直接入力して Enter で適用',
+      handoffPanelBtnTip: '引き継ぎパネルを開閉（今すぐ実行・@MCP 設定・プリセット）',
+      handoffPanelStatus: '現在 {turns} / {limit} ターン · 推定コンテキスト {pct}%',
+      handoffPanelMcpSave: '保存',
+      lblHandoffSection: '自動要約・新規チャット引き継ぎ',
+      lblHandoffMode: '引き継ぎモード（灰：オフ / 黄：半自動 / 緑：全自動）',
+      lblHandoffTurnThreshold: 'トリガーターン数 (推奨 15)',
+      lblHandoffPressureThreshold: '推定コンテキスト圧迫率 (%)',
+      lblHandoffMcpName: '対象 @MCP 名（空欄なら現在の会話から自動検出）',
+      phHandoffMcpName: '自動検出（例: Desktop Commander）',
       lblSilentAudioKeepalive: '無音キープアライブ音声（Chrome の5分後バックグラウンド凍結を防止・完全無音）',
       silentAudioPillEnableTip: '聞こえない Web Audio 無音トラックで Chrome のバックグラウンド凍結を防ぎます',
       silentAudioPillDisableTip: '無音キープアライブをオフ（タブの 🔊 アイコンはすぐ消えます）',
@@ -2872,9 +3045,13 @@
     return getThinkingLevelGroupIndex(norm) >= 0;
   }
 
+  const MODEL_STATUS_NOTICE_RE =
+    /\b(?:high\s+demand|temporarily\s+unavailable|another\s+model\s+was\s+used|switched\s+to|switched\s+back|limit\s+reached|usage\s+limit|quota\s+exceeded)\b|需求量?[较較]大|需求[较較]高|使用量[较較]高|已自动切换|已自動切換|暂不可用|暫不可用|混雑しています|混み合って/i;
+
   function isNonModelDescriptionText(raw) {
     const norm = normalizeModelName(raw);
     if (!norm) return true;
+    if (MODEL_STATUS_NOTICE_RE.test(norm)) return true;
     if (REMOVED_PHANTOM_MODELS.has(norm)) return true;
     if (isThinkingLevelOnlyLabel(norm)) return true;
     const bare = stripGeminiBrandPrefix(norm);
@@ -2981,6 +3158,11 @@
       !containsKeyword(targetNorm, MODEL_UPSELL_KEYWORDS) &&
       containsKeyword(titleNorm || fullNorm, MODEL_UPSELL_KEYWORDS)
     ) {
+      return 0;
+    }
+
+    // Never match status/demand banners (e.g. "Neon is in high demand right now") as an active model name
+    if (titleNorm && MODEL_STATUS_NOTICE_RE.test(titleNorm) && !MODEL_STATUS_NOTICE_RE.test(targetNorm)) {
       return 0;
     }
 
@@ -3223,6 +3405,14 @@
         typeof src.preventTabDiscard === 'boolean'
           ? src.preventTabDiscard
           : DEFAULT_SETTINGS.preventTabDiscard,
+      bgStealthKeepalive:
+        typeof src.bgStealthKeepalive === 'boolean'
+          ? src.bgStealthKeepalive
+          : DEFAULT_SETTINGS.bgStealthKeepalive,
+      cdpKeepaliveEnabled:
+        typeof src.cdpKeepaliveEnabled === 'boolean'
+          ? src.cdpKeepaliveEnabled
+          : DEFAULT_SETTINGS.cdpKeepaliveEnabled,
       silentAudioKeepalive:
         typeof src.silentAudioKeepalive === 'boolean'
           ? src.silentAudioKeepalive
@@ -3367,6 +3557,36 @@
           : DEFAULT_SETTINGS.modelLockEnabled,
       preferredModel,
       preferredThinkingLevel,
+      handoffMode:
+        typeof src.handoffMode === 'string' &&
+        (src.handoffMode.trim().toLowerCase() === 'off' ||
+          src.handoffMode.trim().toLowerCase() === 'semi' ||
+          src.handoffMode.trim().toLowerCase() === 'auto')
+          ? src.handoffMode.trim().toLowerCase()
+          : DEFAULT_SETTINGS.handoffMode,
+      handoffTurnThreshold: clampNumber(
+        src.handoffTurnThreshold,
+        DEFAULT_SETTINGS.handoffTurnThreshold,
+        5,
+        100
+      ),
+      handoffPressureThreshold: clampNumber(
+        src.handoffPressureThreshold,
+        DEFAULT_SETTINGS.handoffPressureThreshold,
+        30,
+        98
+      ),
+      handoffMcpName:
+        typeof src.handoffMcpName === 'string'
+          ? src.handoffMcpName
+              .replace(/[\u200B-\u200D\uFEFF]/g, '')
+              .replace(/[\r\n]+/g, ' ')
+              .trim()
+              .replace(/^@+/, '')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 80)
+          : DEFAULT_SETTINGS.handoffMcpName,
       disabledDefaultKeywords,
       deletedDefaultKeywords,
       maxModelSwitchRetries: clampNumber(
@@ -3553,6 +3773,38 @@
           patch.preferredModel = '';
           patch.preferredThinkingLevel = '';
         }
+      }
+      if (ver < 13 && Array.isArray(patch.continueKeywords)) {
+        const REMOVED_BROAD_CONTINUE_KEYWORDS = new Set([
+          '是',
+          '是的',
+          '好',
+          '好的',
+          '确认',
+          '确定',
+          '开始执行',
+          '立即执行',
+          '马上执行',
+          '確認',
+          '確定',
+          '開始執行',
+          '立即執行',
+          '馬上執行',
+          '係',
+          '係呀',
+          '好呀',
+          'yes',
+          'yes, proceed',
+          'yes, go ahead',
+          'confirm',
+          'proceed',
+          'go ahead',
+          'はい',
+          'いいよ'
+        ]);
+        patch.continueKeywords = patch.continueKeywords.filter(
+          (k) => !REMOVED_BROAD_CONTINUE_KEYWORDS.has(normalizeText(k))
+        );
       }
       const upgraded = mergeSettings(Object.assign({}, raw, patch));
       return { settings: upgraded, migrated: true };
@@ -3789,6 +4041,15 @@
       const cleanLevel = sanitizeModelName(raw.preferredThinkingLevel, '');
       out.preferredThinkingLevel = cleanLevel;
     }
+    if (Object.prototype.hasOwnProperty.call(raw, 'handoffMode') && typeof raw.handoffMode === 'string') {
+      const hm = raw.handoffMode.trim().toLowerCase();
+      if (hm === 'off' || hm === 'semi' || hm === 'auto') {
+        out.handoffMode = hm;
+      }
+    }
+    if (Object.prototype.hasOwnProperty.call(raw, 'handoffMcpName') && typeof raw.handoffMcpName === 'string') {
+      out.handoffMcpName = raw.handoffMcpName.replace(/[\r\n]+/g, ' ').trim().replace(/^@+/, '').trim().slice(0, 80);
+    }
     if (raw.emergencyStopped === true) {
       out.emergencyStopped = true;
     }
@@ -3848,6 +4109,20 @@
     }
     if (typeof chatOverride.preferredThinkingLevel === 'string') {
       effective.preferredThinkingLevel = sanitizeThinkingLevel(chatOverride.preferredThinkingLevel);
+    }
+    if (typeof chatOverride.handoffMode === 'string') {
+      const hm = chatOverride.handoffMode.trim().toLowerCase();
+      if (hm === 'off' || hm === 'semi' || hm === 'auto') {
+        effective.handoffMode = hm;
+      }
+    }
+    if (typeof chatOverride.handoffMcpName === 'string') {
+      effective.handoffMcpName = chatOverride.handoffMcpName
+        .replace(/[\r\n]+/g, ' ')
+        .trim()
+        .replace(/^@+/, '')
+        .trim()
+        .slice(0, 80);
     }
     return effective;
   }

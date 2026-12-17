@@ -19,9 +19,11 @@
     let keywordFilterQuery = '';
     let popupGuideMode = null; // null | 'guide' | 'skip_audio'
     let popupGuideStep = 0;
+    let cdpBannerDismissed = false;
 
     let preferredTabId = null;
     let isStandaloneWindow = false;
+    let focusSection = '';
     try {
       const search =
         (typeof window !== 'undefined' && window.location && window.location.search) ||
@@ -30,6 +32,7 @@
       if (search && typeof URLSearchParams === 'function') {
         const params = new URLSearchParams(search);
         isStandaloneWindow = params.get('standalone') === '1';
+        focusSection = String(params.get('focus') || '').trim().toLowerCase();
         const rawTabId = Number(params.get('tabId'));
         if (Number.isFinite(rawTabId) && rawTabId > 0) {
           preferredTabId = rawTabId;
@@ -141,6 +144,8 @@
         'autoBranchOnRepeatedError',
         'backgroundMode',
         'preventTabDiscard',
+        'bgStealthKeepalive',
+        'cdpKeepaliveEnabled',
         'silentAudioKeepalive',
         'showHud',
         'stopOnCompletionCues',
@@ -178,14 +183,25 @@
       setVal('errorBranchThreshold', s.errorBranchThreshold || 10);
       setVal('maxErrorBranchesPerTask', s.maxErrorBranchesPerTask || 2);
       setVal('preferredModel', s.preferredModel || '');
+      setVal('handoffMode', s.handoffMode || 'semi');
+      const hmEl = byId('handoffMode');
+      if (hmEl) {
+        const hmVal = (s.handoffMode || 'semi').toLowerCase();
+        hmEl.className = `handoff-mode-select handoff-mode-${hmVal}`;
+      }
+      setVal('handoffTurnThreshold', s.handoffTurnThreshold || 15);
+      setVal('handoffPressureThreshold', s.handoffPressureThreshold || 75);
+      setVal('handoffMcpName', s.handoffMcpName || '');
       setVal('maxModelSwitchRetries', s.maxModelSwitchRetries);
       setVal('customAlwaysAllowKeywords', (s.customAlwaysAllowKeywords || []).join('\n'));
       setVal('customContinueKeywords', (s.customContinueKeywords || []).join('\n'));
 
       renderModelChips(s, currentTabState);
       renderThinkingLevelChips(s);
+      renderHandoffTurnPresets(s);
       renderKeywordManager(s);
       renderPopupGuide(s);
+      renderCdpAuthBanner(s);
 
       const btnToggleNotif = byId('btnToggleNotif');
       if (btnToggleNotif) {
@@ -353,6 +369,30 @@
           saveSettings(
             Object.assign({}, readSettingsFromForm(), { preferredThinkingLevel: clean }),
             tr('toastThinkingLevelSet', { level: clean })
+          );
+        });
+        wrap.appendChild(chip);
+      }
+    }
+
+    function renderHandoffTurnPresets(settings) {
+      const wrap = byId('handoffTurnPresets');
+      if (!wrap || !d || typeof d.createElement !== 'function') return;
+      wrap.textContent = '';
+      const s = settings || currentSettings || D.DEFAULT_SETTINGS;
+      const curTurns = Number(s.handoffTurnThreshold) || 15;
+      const presets = [10, 15, 20, 30];
+      for (const n of presets) {
+        const chip = d.createElement('button');
+        chip.type = 'button';
+        chip.className = curTurns === n ? 'model-chip active' : 'model-chip';
+        chip.textContent = n === 15 ? `${n} ★` : String(n);
+        chip.addEventListener('click', () => {
+          const inp = byId('handoffTurnThreshold');
+          if (inp) inp.value = String(n);
+          saveSettings(
+            Object.assign({}, readSettingsFromForm(), { handoffTurnThreshold: n }),
+            tr('toastSynced')
           );
         });
         wrap.appendChild(chip);
@@ -760,6 +800,8 @@
           ),
           backgroundMode: getBool('backgroundMode', D.DEFAULT_SETTINGS.backgroundMode),
           preventTabDiscard: getBool('preventTabDiscard', D.DEFAULT_SETTINGS.preventTabDiscard),
+          bgStealthKeepalive: getBool('bgStealthKeepalive', D.DEFAULT_SETTINGS.bgStealthKeepalive),
+          cdpKeepaliveEnabled: getBool('cdpKeepaliveEnabled', D.DEFAULT_SETTINGS.cdpKeepaliveEnabled),
           silentAudioKeepalive: getBool('silentAudioKeepalive', D.DEFAULT_SETTINGS.silentAudioKeepalive),
           showHud: getBool('showHud', D.DEFAULT_SETTINGS.showHud),
           maxContinuesPerTask: getNum('maxContinuesPerTask', D.DEFAULT_SETTINGS.maxContinuesPerTask),
@@ -799,6 +841,22 @@
             byId('preferredModel')
               ? D.sanitizeModelName(getStr('preferredModel'), '')
               : currentSettings.preferredModel,
+          handoffMode:
+            byId('handoffMode')
+              ? getStr('handoffMode')
+              : (currentSettings.handoffMode || D.DEFAULT_SETTINGS.handoffMode),
+          handoffTurnThreshold: getNum(
+            'handoffTurnThreshold',
+            D.DEFAULT_SETTINGS.handoffTurnThreshold
+          ),
+          handoffPressureThreshold: getNum(
+            'handoffPressureThreshold',
+            D.DEFAULT_SETTINGS.handoffPressureThreshold
+          ),
+          handoffMcpName:
+            byId('handoffMcpName')
+              ? getStr('handoffMcpName')
+              : (currentSettings.handoffMcpName || ''),
           maxModelSwitchRetries: getNum(
             'maxModelSwitchRetries',
             D.DEFAULT_SETTINGS.maxModelSwitchRetries
@@ -850,6 +908,7 @@
                 'src/dom-queries.js',
                 'src/model-guard.js',
                 'src/recovery-flows.js',
+                'src/handoff-flow.js',
                 'hud.js',
                 'content.js'
               ]
@@ -1040,7 +1099,24 @@
       const btnSave = byId('btnSave');
       if (btnSave) {
         btnSave.addEventListener('click', () => {
-          saveSettings(null, tr('toastSavedBtn'));
+          const next = readSettingsFromForm();
+          const pruneKeys = [];
+          const overridable = Array.isArray(D.CHAT_OVERRIDE_KEYS) ? D.CHAT_OVERRIDE_KEYS : [];
+          for (const k of overridable) {
+            if (currentSettings && currentSettings[k] !== false && next[k] === false) {
+              pruneKeys.push(k);
+            }
+          }
+          if (currentSettings && currentSettings.handoffMode !== 'off' && next.handoffMode === 'off') {
+            pruneKeys.push('handoffMode');
+          }
+          if (pruneKeys.length > 0) {
+            pruneChatOverridesForDisabledKeys(pruneKeys, () => {
+              saveSettings(next, tr('toastSavedBtn'));
+            });
+          } else {
+            saveSettings(next, tr('toastSavedBtn'));
+          }
         });
       }
 
@@ -1068,7 +1144,12 @@
             const ov = map[chatKey];
             if (!ov || typeof ov !== 'object') continue;
             for (const k of keyList) {
-              if (ov[k] === true) {
+              if (k === 'handoffMode') {
+                if (ov.handoffMode && ov.handoffMode !== 'off') {
+                  delete ov.handoffMode;
+                  changed = true;
+                }
+              } else if (ov[k] === true) {
                 delete ov[k];
                 changed = true;
               }
@@ -1155,6 +1236,21 @@
         });
       }
 
+      const btnCdpGrantNow = byId('btnCdpGrantNow');
+      if (btnCdpGrantNow) {
+        btnCdpGrantNow.addEventListener('click', () => {
+          requestEnableCdpMode({ fromBanner: true });
+        });
+      }
+
+      const btnCdpAuthDismiss = byId('btnCdpAuthDismiss');
+      if (btnCdpAuthDismiss) {
+        btnCdpAuthDismiss.addEventListener('click', () => {
+          cdpBannerDismissed = true;
+          renderCdpAuthBanner(currentSettings);
+        });
+      }
+
       const btnSilentAudioWhyPopup = byId('btnSilentAudioWhyPopup');
       if (btnSilentAudioWhyPopup) {
         btnSilentAudioWhyPopup.addEventListener('click', () => {
@@ -1175,6 +1271,8 @@
         'autoBranchOnRepeatedError',
         'backgroundMode',
         'preventTabDiscard',
+        'bgStealthKeepalive',
+        'cdpKeepaliveEnabled',
         'silentAudioKeepalive',
         'showHud',
         'stopOnCompletionCues',
@@ -1204,12 +1302,36 @@
               const bgEl = byId('backgroundMode');
               if (bgEl) bgEl.checked = true;
             }
+            if (id === 'bgStealthKeepalive' && next.bgStealthKeepalive && !next.backgroundMode) {
+              next.backgroundMode = true;
+              const bgEl = byId('backgroundMode');
+              if (bgEl) bgEl.checked = true;
+            }
+            if (id === 'cdpKeepaliveEnabled') {
+              if (next.cdpKeepaliveEnabled) {
+                requestEnableCdpMode({ fromBanner: false });
+                return;
+              }
+              saveSettings(next, tr('hudToastCdpOffTitle'));
+              if (api && api.runtime && typeof api.runtime.sendMessage === 'function') {
+                try {
+                  const syncOff = { type: 'GMAH_CDP_SYNC', enabled: false, syncAll: true };
+                  if (typeof preferredTabId === 'number' && preferredTabId > 0) {
+                    syncOff.tabId = preferredTabId;
+                  }
+                  api.runtime.sendMessage(syncOff, () => {
+                    void (api.runtime && api.runtime.lastError);
+                  });
+                } catch (_) {}
+              }
+              return;
+            }
             const toastMsg =
               id === 'silentAudioKeepalive'
                 ? tr(next.silentAudioKeepalive ? 'hudToastSilentAudioOnTitle' : 'hudToastSilentAudioOffTitle')
                 : tr('toastSynced');
             const isChatOverridable = Array.isArray(D.CHAT_OVERRIDE_KEYS) && D.CHAT_OVERRIDE_KEYS.includes(id);
-            if (isChatOverridable && prevVal && !next[id]) {
+            if (isChatOverridable && !next[id]) {
               pruneChatOverridesForDisabledKeys([id], () => {
                 saveSettings(next, toastMsg);
               });
@@ -1234,6 +1356,10 @@
         'maxStallRecoveriesPerTask',
         'stallAutoRecoverPrompt',
         'preferredModel',
+        'handoffMode',
+        'handoffTurnThreshold',
+        'handoffPressureThreshold',
+        'handoffMcpName',
         'maxModelSwitchRetries',
         'customAlwaysAllowKeywords',
         'customContinueKeywords'
@@ -1242,6 +1368,12 @@
         const el = byId(id);
         if (el) {
           el.addEventListener('change', () => {
+            if (id === 'handoffMode' && el.value === 'off') {
+              pruneChatOverridesForDisabledKeys(['handoffMode'], () => {
+                saveSettings(null, tr('toastSynced'));
+              });
+              return;
+            }
             saveSettings(null, tr('toastSynced'));
           });
           el.addEventListener('input', () => {
@@ -1318,10 +1450,17 @@
           const nextVal = !currentSettings.stallAlertEnabled;
           const check = byId('stallAlertEnabled');
           if (check) check.checked = nextVal;
-          saveSettings(
-            Object.assign({}, currentSettings, { stallAlertEnabled: nextVal }),
-            nextVal ? tr('toastNotifOn') : tr('toastNotifOff')
-          );
+          const finish = () => {
+            saveSettings(
+              Object.assign({}, currentSettings, { stallAlertEnabled: nextVal }),
+              nextVal ? tr('toastNotifOn') : tr('toastNotifOff')
+            );
+          };
+          if (!nextVal) {
+            pruneChatOverridesForDisabledKeys(['stallAlertEnabled'], finish);
+          } else {
+            finish();
+          }
         });
       }
 
@@ -1351,7 +1490,17 @@
             theme: currentSettings.theme,
             onboardingCompleted: Boolean(currentSettings.onboardingCompleted)
           });
-          saveSettings(restored, D.t(restored.language, 'toastDefaultsRestored'));
+          const overridable = Array.isArray(D.CHAT_OVERRIDE_KEYS) ? D.CHAT_OVERRIDE_KEYS : [];
+          const disabledInDefaults = overridable.filter((k) => restored[k] === false);
+          if (restored.handoffMode === 'off') disabledInDefaults.push('handoffMode');
+          const finish = () => {
+            saveSettings(restored, D.t(restored.language, 'toastDefaultsRestored'));
+          };
+          if (disabledInDefaults.length > 0) {
+            pruneChatOverridesForDisabledKeys(disabledInDefaults, finish);
+          } else {
+            finish();
+          }
         });
       }
 
@@ -1502,6 +1651,84 @@
           });
         });
       }
+    }
+
+    function renderCdpAuthBanner(settings) {
+      const card = byId('cdpAuthCard');
+      if (!card) return;
+      const shouldShow = focusSection === 'cdp' && !cdpBannerDismissed;
+      card.style.display = shouldShow ? 'flex' : 'none';
+      const grantBtn = byId('btnCdpGrantNow');
+      if (grantBtn) {
+        const isOn = Boolean(settings && settings.cdpKeepaliveEnabled);
+        grantBtn.textContent = isOn ? tr('cdpAuthEnabledBtn') : tr('cdpAuthGrantBtn');
+        grantBtn.className = isOn ? 'btn secondary btn-sm' : 'btn primary btn-sm';
+      }
+    }
+
+    function requestEnableCdpMode(opts) {
+      const fromBanner = Boolean(opts && opts.fromBanner);
+      const cdpEl = byId('cdpKeepaliveEnabled');
+      const next = Object.assign({}, readSettingsFromForm(), { cdpKeepaliveEnabled: true });
+      const enableAfterPermission = () => {
+        if (!next.backgroundMode) {
+          next.backgroundMode = true;
+          const bgEl = byId('backgroundMode');
+          if (bgEl) bgEl.checked = true;
+        }
+        if (cdpEl) cdpEl.checked = true;
+        saveSettings(next, tr('hudToastCdpOnTitle'));
+        if (api && api.runtime && typeof api.runtime.sendMessage === 'function') {
+          try {
+            const syncMsg = { type: 'GMAH_CDP_SYNC', enabled: true, syncAll: true };
+            if (typeof preferredTabId === 'number' && preferredTabId > 0) {
+              syncMsg.tabId = preferredTabId;
+            }
+            api.runtime.sendMessage(syncMsg, (resp) => {
+              void (api.runtime && api.runtime.lastError);
+              if (resp && resp.state === 'permission_needed') {
+                showToast(tr('hudToastCdpDeniedTitle'), true);
+              } else if (fromBanner && isStandaloneWindow && typeof window !== 'undefined' && typeof window.close === 'function') {
+                setTimeout(() => {
+                  try { window.close(); } catch (_) {}
+                }, 700);
+              }
+            });
+          } catch (_) {}
+        }
+      };
+      const requestIfNeeded = () => {
+        if (api && api.permissions && typeof api.permissions.request === 'function') {
+          try {
+            api.permissions.request({ permissions: ['debugger'] }, (granted) => {
+              const err = api.runtime && api.runtime.lastError;
+              if (!err && granted) {
+                enableAfterPermission();
+              } else {
+                if (cdpEl) cdpEl.checked = false;
+                next.cdpKeepaliveEnabled = false;
+                showToast(tr('hudToastCdpDeniedTitle'), true);
+              }
+            });
+            return;
+          } catch (_) {}
+        }
+        enableAfterPermission();
+      };
+      if (api && api.permissions && typeof api.permissions.contains === 'function') {
+        try {
+          api.permissions.contains({ permissions: ['debugger'] }, (alreadyGranted) => {
+            const err = api.runtime && api.runtime.lastError;
+            if (!err && alreadyGranted) {
+              enableAfterPermission();
+            } else {
+              requestIfNeeded();
+            }
+          });
+          return;
+        } catch (_) {}
+      }
+      requestIfNeeded();
     }
 
     function renderPopupGuide(settings) {

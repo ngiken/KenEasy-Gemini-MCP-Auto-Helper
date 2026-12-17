@@ -58,9 +58,12 @@
     '[data-test-id*="model-selector"]',
     '[data-test-id*="model-switcher"]',
     '[data-test-id*="mode-switcher"] button',
+    '[data-test-id*="mode-picker"] button',
+    'button[data-test-id*="mode-picker"]',
     '[data-test-id*="bard-mode"] button',
     'button.gds-mode-switch-button',
     'button.input-area-switch',
+    'button.mode-switcher-button',
     'model-picker button',
     'model-switcher button',
     '.model-picker-button',
@@ -68,6 +71,8 @@
     'button[aria-haspopup="menu"][aria-label*="model" i]',
     'button[aria-haspopup="listbox"][aria-label*="model" i]',
     'button[aria-label*="switch model" i]',
+    'button[aria-label*="switch mode" i]',
+    'button[aria-label*="change model" i]',
     'button[aria-label*="choose model" i]',
     'button[aria-label*="select model" i]',
     'button[aria-label*="open mode picker" i]',
@@ -76,6 +81,8 @@
     'button[aria-label*="模型"]',
     'button[aria-label*="模式选择"]',
     'button[aria-label*="模式選擇"]',
+    'button[aria-label*="切换模式"]',
+    'button[aria-label*="切換模式"]',
     'button[aria-label*="モデル"]',
     'button[aria-label*="モードを選択"]',
     '[role="button"][aria-label*="model" i]',
@@ -196,6 +203,35 @@
     '利用できません',
     '上限に達しました'
   ];
+
+  const MODEL_HIGH_DEMAND_KEYWORDS = [
+    'in high demand',
+    'high demand right now',
+    'currently in high demand',
+    'experiencing high demand',
+    'another model was used',
+    'used another model',
+    'switched to another model',
+    'temporarily switched',
+    'fallback model',
+    '需求较大',
+    '需求較大',
+    '需求较高',
+    '需求較高',
+    '使用量较高',
+    '使用量較高',
+    '负载较高',
+    '負載較高',
+    '已改用其他模型',
+    '已自动切换',
+    '已自動切換',
+    '混雑しています',
+    '需要が高まっています',
+    '別のモデルが使用されました'
+  ];
+
+  const HIGH_DEMAND_FAST_RE =
+    /high\s+demand|another\s+model|switched\s+to|fallback\s+model|需求|负载|負載|使用量|已自动切换|已自動切換|已改用|混雑|需要が高|別のモデル/i;
 
   const MODEL_UPSELL_OPTION_KEYWORDS = [
     'upgrade',
@@ -453,6 +489,7 @@
   const MODEL_REVERT_WINDOW_MS = 90000;
   const MODEL_UNAVAILABLE_SOFT_COOLDOWN_MS = 30000;
   const USER_MODEL_INTERACTION_GRACE_MS = 4000;
+  const EMPTY_COMPOSER_AUTOFOCUS_GRACE_MS = 4500;
   const NARROW_VIEWPORT_WIDTH_PX = 960;
   const VIEWPORT_RESIZE_GRACE_MS = 5000;
 
@@ -723,9 +760,11 @@
           tag === 'HEADER' ||
           tag === 'BARD-MODE-SWITCHER' ||
           tag === 'INPUT-AREA-V2' ||
+          tag === 'INPUT-CONTAINER' ||
           tag === 'RICH-TEXTAREA' ||
           tag === 'MODEL-PICKER' ||
-          tag === 'MODEL-SWITCHER'
+          tag === 'MODEL-SWITCHER' ||
+          tag === 'MODE-SWITCHER'
         ) {
           return true;
         }
@@ -734,7 +773,7 @@
             ? cur.className
             : (cur.getAttribute && cur.getAttribute('class')) || '';
         if (
-          /\b(top-bar|header|input-area|prompt-input|composer|text-input-field|mode-switcher|model-picker|model-selector)\b/i.test(
+          /\b(top-bar|header|input-area|input-container|input-buttons-wrapper|prompt-input|composer|text-input-field|mode-switcher|model-picker|model-selector)\b/i.test(
             cls
           )
         ) {
@@ -1351,7 +1390,10 @@
         typeof el.className === 'string'
           ? el.className
           : (el.getAttribute && el.getAttribute('class')) || '';
-      if (/\b(selected|is-selected|mat-mdc-option-active|mat-button-toggle-checked|bard-mode-selected)\b/i.test(cls)) {
+      // NOTE: Do NOT include `mat-mdc-option-active` here — in Angular Material / MDC,
+      // `mat-mdc-option-active` indicates keyboard FOCUS (e.g. white outline on first item "Auto"
+      // when menu opens), NOT the checked/selected model!
+      if (/\b(selected|is-selected|mdc-list-item--selected|mat-button-toggle-checked|bard-mode-selected)\b/i.test(cls)) {
         return true;
       }
       if (typeof el.querySelectorAll === 'function') {
@@ -1438,12 +1480,15 @@
         if (isPureClose || hasUpgrade) continue;
       }
 
+      const optSelected = isOptionSelected(el, win, doc);
       candidates.push({
         el,
         title: title || fullText,
         fullText: fullText || title,
-        selected: isOptionSelected(el, win, doc),
-        unavailableReason: getOptionUnavailableReason(el, fullText, title, win, doc)
+        selected: optSelected,
+        // An option that is ALREADY checked/selected (✓ / aria-checked="true") is actively usable —
+        // never misclassify it as disabled/locked if Angular Material adds aria-disabled on the active item!
+        unavailableReason: optSelected ? null : getOptionUnavailableReason(el, fullText, title, win, doc)
       });
     }
 
@@ -2024,6 +2069,17 @@
     recordUserInteraction(opts) {
       const now = this.safeNow();
       this.lastUserInteractionAt = now;
+      if (isUserComposerFocused(this.doc)) {
+        this.composerEmptyFocusSinceAt = now;
+      }
+      if (opts && opts.abortPendingAutoSend) {
+        this.missingChipContinue = null;
+        this.errorContinueFlow = null;
+        this.pendingPromptSendVerify = null;
+        if (this.handoffFlow && !this.handoffFlow.manual && (this.handoffFlow.phase === 'filling_summary' || this.handoffFlow.phase === 'sending_summary')) {
+          this.handoffFlow = null;
+        }
+      }
       if (opts && opts.abortAutoModelSwitch && this.modelGuard && !this.modelGuard.manual) {
         this.modelGuard = null;
         if (this.statusKey === 'hudStatusModelSwitching' || this.statusKey === 'hudStatusModelChecking' || this.statusKey === 'hudStatusThinkingSwitching') {
@@ -2126,21 +2182,25 @@
         this.clearBreaker();
       }
 
-      const changedModel = !prevTarget || !D.isModelNameMatch(prevTarget, clean);
-      // Preserve the user's saved preferredThinkingLevel across model switches (runtime enforcement
-      // adapts dynamically per model via normalizeThinkingLevelForModel without erasing user preference).
-      const patch = {
-        preferredModel: clean
-      };
-      if (!this.globalSettings.modelLockEnabled) {
-        patch.modelLockEnabled = true;
-      }
-      this.updateSettings(patch, true);
-      if (this.getCurrentChatOverride().modelLockEnabled === false) {
-        this.updateChatOverride({ modelLockEnabled: true }, true);
+      // If the user explicitly disabled Model Lock (globally or for this chat),
+      // respect that choice: update detectedModel only, never secretly re-enable Model Lock
+      // or overwrite global preferredModel (which would cause other tabs to unexpectedly switch models).
+      if (!this.settings.modelLockEnabled) {
+        this.emitState();
+        return false;
       }
 
-      if (changedModel || !this.settings.modelLockEnabled) {
+      if (typeof this.syncConversationKeyFromLocation === 'function') {
+        this.syncConversationKeyFromLocation();
+      }
+      const changedModel = !prevTarget || !D.isModelNameMatch(prevTarget, clean);
+      // Changing the model inside a Gemini conversation MUST ONLY override THIS conversation's model —
+      // NEVER overwrite globalSettings.preferredModel (global default can only be changed via Settings / Global scope).
+      if (this.conversationKey && !this.isNonChatPage) {
+        this.updateChatOverride({ preferredModel: clean }, true);
+      }
+
+      if (changedModel) {
         this.addLog(this.tr('logModelAutoRecorded', { model: clean }));
         this.emitToast(
           this.tr('hudToastModelAutoRecordedTitle', { model: clean }),
@@ -2157,14 +2217,25 @@
       if (typeof D.canonicalizeThinkingLevel !== 'function') return false;
       const canonical = D.canonicalizeThinkingLevel(levelName);
       if (!canonical) return false;
+      this.detectedThinkingLevel = canonical;
+      if (!this.settings.modelLockEnabled) {
+        this.emitState();
+        return false;
+      }
       const activeModel = this.settings.preferredModel || this.detectedModel || '';
       const normalized =
         typeof D.normalizeThinkingLevelForModel === 'function'
           ? D.normalizeThinkingLevelForModel(activeModel, canonical)
           : canonical;
       if (!normalized) return false;
-      if (this.globalSettings.preferredThinkingLevel === normalized) return true;
-      this.updateSettings({ preferredThinkingLevel: normalized }, true);
+      if (typeof this.syncConversationKeyFromLocation === 'function') {
+        this.syncConversationKeyFromLocation();
+      }
+      if (this.settings.preferredThinkingLevel === normalized) return true;
+      // Changing thinking level inside a conversation MUST ONLY override THIS conversation, never global default.
+      if (this.conversationKey && !this.isNonChatPage) {
+        this.updateChatOverride({ preferredThinkingLevel: normalized }, true);
+      }
       this.addLog(this.tr('logThinkingLevelSet', { level: normalized }));
       this.emitState();
       return true;
@@ -2218,18 +2289,42 @@
       return { switcher, openMenu, detectedModel: this.detectedModel || '' };
     }
 
-    detectModelSwitchErrorBanner(searchRoots) {
+    detectModelSwitchErrorBanner(searchRoots, targetModel) {
       if (!this.doc) return null;
       const roots = Array.isArray(searchRoots)
         ? searchRoots
         : collectSearchRoots(this.doc.body || this.doc, []);
       const alertNodes = queryAllFromRoots(roots, ALERT_COMBINED_SELECTOR, []);
+      const HARD_ERROR_RE =
+        /can't|cannot|unable|unavailable|limit|quota|locked|switched\s+back|reverted|fallback|无法|無法|不可用|上限|额度|額度|降级|降級|切回|切り替えられません|利用できません/i;
+      const BENIGN_SWITCH_PREFIX_RE =
+        /^(?:switched\s+to|now\s+using|using|已切[换換][至到为為]|已[转轉][换換][至到为為]|正?在使用)\s*[:：]?\s*/i;
+      const BENIGN_SWITCH_SUFFIX_RE = /\s*(?:に切り替えました|を使用中|を使用しています)[。.!！]*$/i;
       for (const n of alertNodes) {
         if (isIgnoredAncestor(n) || !isNodeDisplayed(n, this.win, this.doc)) continue;
         const txt = readNodeTextFast(n).trim();
         if (!txt || txt.length > 240) continue;
         const hit = D.containsKeyword(txt, MODEL_SWITCH_ERROR_KEYWORDS);
-        if (hit) return hit;
+        if (!hit) continue;
+        // Ignore benign confirmation toasts like "Switched to 4 Neon" / "已切换至 4 Neon"
+        if (
+          targetModel &&
+          !HARD_ERROR_RE.test(txt) &&
+          typeof D.isModelNameMatch === 'function'
+        ) {
+          const strippedTarget = txt
+            .replace(BENIGN_SWITCH_PREFIX_RE, '')
+            .replace(BENIGN_SWITCH_SUFFIX_RE, '')
+            .replace(/[.。!！]+$/g, '')
+            .trim();
+          if (
+            D.isModelNameMatch(txt, targetModel) ||
+            (strippedTarget && D.isModelNameMatch(strippedTarget, targetModel))
+          ) {
+            continue;
+          }
+        }
+        return hit;
       }
       return null;
     }
@@ -2280,20 +2375,88 @@
       };
     }
 
+    detectHighDemandOrFallbackNotice(searchRoots, turns, switcher) {
+      if (!this.doc) return null;
+      const roots = Array.isArray(searchRoots)
+        ? searchRoots
+        : collectSearchRoots(this.doc.body || this.doc, []);
+      // Reuse ALERT_COMBINED_SELECTOR (already cached in ScanContext) -> ZERO extra full-DOM QSA on idle scans!
+      const nodes = queryAllFromRoots(roots, ALERT_COMBINED_SELECTOR, []);
+      for (const n of nodes) {
+        if (!n || isIgnoredAncestor(n) || !isNodeDisplayed(n, this.win, this.doc, { relaxHiddenLayout: true })) {
+          continue;
+        }
+        const txt = readNodeTextFast(n).replace(/\s+/g, ' ').trim();
+        if (!txt || txt.length > 260) continue;
+        const hit = D.containsKeyword(txt, MODEL_HIGH_DEMAND_KEYWORDS);
+        if (hit) {
+          return { keyword: hit, text: txt.slice(0, 120) };
+        }
+      }
+      // Check switcher container & sibling notice directly (O(1) parent text read, zero QSA)
+      if (switcher && switcher.el) {
+        let wrap = switcher.el.parentElement || null;
+        for (let d = 0; d < 2 && wrap; d++) {
+          const txt = readNodeTextFast(wrap).replace(/\s+/g, ' ').trim();
+          if (txt && txt.length <= 260) {
+            const hit = D.containsKeyword(txt, MODEL_HIGH_DEMAND_KEYWORDS);
+            if (hit) return { keyword: hit, text: txt.slice(0, 120) };
+          }
+          wrap = wrap.parentElement || null;
+        }
+      }
+      // Check latest assistant turn via lightweight text read (zero QSA; only triggers when short notice text matches)
+      if (Array.isArray(turns) && turns.length > 0) {
+        const latest = turns[turns.length - 1];
+        if (latest) {
+          const turnTxt = readNodeTextFast(latest).replace(/\s+/g, ' ').trim();
+          if (turnTxt && turnTxt.length <= 420) {
+            const hit = D.containsKeyword(turnTxt, MODEL_HIGH_DEMAND_KEYWORDS);
+            if (hit) {
+              return { keyword: hit, text: turnTxt.slice(0, 120) };
+            }
+          } else if (turnTxt && /(?:high\s+demand|another\s+model\s+was\s+used|需求[较較][大高]|已自动切换|混雑しています)/i.test(turnTxt.slice(-260))) {
+            const tail = turnTxt.slice(-260);
+            const hit = D.containsKeyword(tail, MODEL_HIGH_DEMAND_KEYWORDS);
+            if (hit) {
+              return { keyword: hit, text: tail.slice(0, 120) };
+            }
+          }
+        }
+      }
+      return null;
+    }
+
     shouldDeferAutoModelSwitch(now, searchRoots) {
       // Never defer in background/minimized tabs (user is not actively typing in this tab)
-      if (isBackgroundOrUnfocused(this.doc, this.win)) return false;
-      // 1. User is currently focused inside Gemini's prompt composer
-      if (isUserComposerFocused(this.doc)) return true;
-      // 2. User recently clicked or interacted with the page (within grace window)
-      if (this.lastUserInteractionAt > 0 && now - this.lastUserInteractionAt < USER_MODEL_INTERACTION_GRACE_MS) {
-        return true;
+      if (isBackgroundOrUnfocused(this.doc, this.win)) {
+        this.composerEmptyFocusSinceAt = 0;
+        return false;
       }
-      // 3. User has unsent draft text in the prompt box
+      // 1. User has unsent draft text in the prompt box -> ALWAYS defer
       const inputEl = findPromptInput(this.doc, this.win, searchRoots);
       if (inputEl && readPromptInputText(inputEl).length > 0) {
         return true;
       }
+      // 2. User recently clicked or interacted with the page (within grace window) -> ALWAYS defer
+      if (this.lastUserInteractionAt > 0 && now - this.lastUserInteractionAt < USER_MODEL_INTERACTION_GRACE_MS) {
+        return true;
+      }
+      // 3. Composer focus check: Gemini auto-focuses the empty .ql-editor on page load and after every reply.
+      //    Defer immediately when newly focused (so clicking into the box to type is never interrupted),
+      //    but once an empty composer stays idle with no typing/interaction past EMPTY_COMPOSER_AUTOFOCUS_GRACE_MS,
+      //    allow Model Lock to switch to the user's preferred model instead of deferring forever.
+      if (isUserComposerFocused(this.doc)) {
+        if (!this.composerEmptyFocusSinceAt || this.composerEmptyFocusSinceAt > now) {
+          this.composerEmptyFocusSinceAt = now;
+          return true;
+        }
+        if (now - this.composerEmptyFocusSinceAt < EMPTY_COMPOSER_AUTOFOCUS_GRACE_MS) {
+          return true;
+        }
+        return false;
+      }
+      this.composerEmptyFocusSinceAt = 0;
       return false;
     }
 
@@ -2434,9 +2597,9 @@
               mg.openAttempts += 1;
               mg.phaseAt = now;
               this.clickFn(triggerEl, this.win, mg.openAttempts, this.randomFn);
-              if (isBackgroundOrUnfocused(this.doc, this.win)) {
-                this.triggerMainWorldClick(triggerEl, mg.openAttempts, 'model_trigger', 'Model');
-              }
+              this.triggerMainWorldClick(triggerEl, mg.openAttempts, 'model_trigger', 'Model', {
+                manual: Boolean(mg.manual)
+              });
               this.emitState();
               return {
                 action: 'model_switch_open_retry',
@@ -2482,7 +2645,10 @@
           }
 
           this.updateAvailableModelsFromOptions(openMenu.options);
-          const selectedOpt = openMenu.options.find((o) => o.selected) || null;
+          const selectedOpt =
+            openMenu.options.find((o) => o.selected && D.isModelNameMatch(o.title, mg.targetModel)) ||
+            openMenu.options.find((o) => o.selected) ||
+            null;
           if (selectedOpt && selectedOpt.title) {
             this.detectedModel = selectedOpt.title;
           }
@@ -2551,7 +2717,9 @@
                 } else {
                   this.clickFn(levelOpt.el, this.win, 1, this.randomFn);
                   if (isBackgroundOrUnfocused(this.doc, this.win) && levelOpt.el.isConnected !== false) {
-                    this.triggerMainWorldClick(levelOpt.el, 1, 'thinking_level', levelOpt.title);
+                    this.triggerMainWorldClick(levelOpt.el, 1, 'thinking_level', levelOpt.title, {
+                      manual: Boolean(mg.manual)
+                    });
                   }
                   this.recordAutomatedAction(now);
                   mg.phase = 'verifying_thinking';
@@ -2576,7 +2744,9 @@
                   dispatchSubmenuHover(subTrigger.el, this.win);
                   this.clickFn(subTrigger.el, this.win, 1, this.randomFn);
                   if (isBackgroundOrUnfocused(this.doc, this.win)) {
-                    this.triggerMainWorldClick(subTrigger.el, 1, 'thinking_submenu_trigger', subTrigger.title);
+                    this.triggerMainWorldClick(subTrigger.el, 1, 'thinking_submenu_trigger', subTrigger.title, {
+                      manual: Boolean(mg.manual)
+                    });
                   }
                   this.recordAutomatedAction(now);
                   mg.phase = 'selecting_thinking';
@@ -2673,7 +2843,9 @@
             bestOpt.el.isConnected !== false &&
             !isOptionSelected(bestOpt.el, this.win, this.doc)
           ) {
-            this.triggerMainWorldClick(bestOpt.el, 2, 'model_option', bestOpt.title);
+            this.triggerMainWorldClick(bestOpt.el, 2, 'model_option', bestOpt.title, {
+              manual: Boolean(mg.manual)
+            });
           }
           this.recordAutomatedAction(now);
 
@@ -2697,7 +2869,7 @@
         }
 
         if (mg.phase === 'verifying') {
-          const errBanner = this.detectModelSwitchErrorBanner(searchRoots);
+          const errBanner = this.detectModelSwitchErrorBanner(searchRoots, mg.targetModel);
           if (errBanner) {
             if (info.openMenu) {
               dismissModelMenu(this.doc, this.win, triggerEl, info.openMenu.container, this.clickFn);
@@ -2757,7 +2929,9 @@
                 if (bestLvl && !bestLvl.selected && !isOptionSelected(bestLvl.el, this.win, this.doc)) {
                   this.clickFn(bestLvl.el, this.win, 1, this.randomFn);
                   if (isBackgroundOrUnfocused(this.doc, this.win) && bestLvl.el.isConnected !== false) {
-                    this.triggerMainWorldClick(bestLvl.el, 1, 'thinking_level', bestLvl.title);
+                    this.triggerMainWorldClick(bestLvl.el, 1, 'thinking_level', bestLvl.title, {
+                      manual: Boolean(mg.manual)
+                    });
                   }
                   mg.phase = 'verifying_thinking';
                   mg.thinkingLevelApplied = true;
@@ -2778,7 +2952,9 @@
                   dispatchSubmenuHover(subTrigger.el, this.win);
                   this.clickFn(subTrigger.el, this.win, 1, this.randomFn);
                   if (isBackgroundOrUnfocused(this.doc, this.win)) {
-                    this.triggerMainWorldClick(subTrigger.el, 1, 'thinking_submenu_trigger', subTrigger.title);
+                    this.triggerMainWorldClick(subTrigger.el, 1, 'thinking_submenu_trigger', subTrigger.title, {
+                      manual: Boolean(mg.manual)
+                    });
                   }
                   mg.phase = 'selecting_thinking';
                   mg.phaseAt = now;
@@ -2803,7 +2979,9 @@
                   !(triggerEl.getAttribute && triggerEl.getAttribute('aria-expanded') === 'true') &&
                   !findOpenModelMenu(this.doc, this.win, null, triggerEl, mg.targetModel)
                 ) {
-                  this.triggerMainWorldClick(triggerEl, 1, 'model_trigger', (switcher && switcher.label) || 'Model');
+                  this.triggerMainWorldClick(triggerEl, 1, 'model_trigger', (switcher && switcher.label) || 'Model', {
+                    manual: Boolean(mg.manual)
+                  });
                 }
                 mg.phase = 'selecting';
                 mg.reopenedForThinking = true;
@@ -2876,7 +3054,9 @@
                 !(triggerEl.getAttribute && triggerEl.getAttribute('aria-expanded') === 'true') &&
                 !findOpenModelMenu(this.doc, this.win, null, triggerEl, mg.targetModel)
               ) {
-                this.triggerMainWorldClick(triggerEl, 1, 'model_trigger', 'Model');
+                this.triggerMainWorldClick(triggerEl, 1, 'model_trigger', 'Model', {
+                  manual: Boolean(mg.manual)
+                });
               }
               mg.phase = 'selecting';
               mg.reopenedForThinking = true;
@@ -3011,7 +3191,9 @@
               dispatchSubmenuHover(liveSubTrigger, this.win);
               this.clickFn(liveSubTrigger, this.win, mg.submenuAttempts, this.randomFn);
               if (isBackgroundOrUnfocused(this.doc, this.win)) {
-                this.triggerMainWorldClick(liveSubTrigger, mg.submenuAttempts, 'thinking_submenu_trigger', 'Thinking level');
+                this.triggerMainWorldClick(liveSubTrigger, mg.submenuAttempts, 'thinking_submenu_trigger', 'Thinking level', {
+                  manual: Boolean(mg.manual)
+                });
               }
               this.emitState();
               return {
@@ -3130,7 +3312,9 @@
             chosenLvlOpt.el.isConnected !== false &&
             !isOptionSelected(chosenLvlOpt.el, this.win, this.doc)
           ) {
-            this.triggerMainWorldClick(chosenLvlOpt.el, 2, 'thinking_level', chosenLvlOpt.title);
+            this.triggerMainWorldClick(chosenLvlOpt.el, 2, 'thinking_level', chosenLvlOpt.title, {
+              manual: Boolean(mg.manual)
+            });
           }
           this.recordAutomatedAction(now);
           mg.phase = 'verifying_thinking';
@@ -3150,7 +3334,7 @@
         }
 
         if (mg.phase === 'verifying_thinking') {
-          const errBanner = this.detectModelSwitchErrorBanner(searchRoots);
+          const errBanner = this.detectModelSwitchErrorBanner(searchRoots, mg.targetModel);
           if (errBanner) {
             if (info.openMenu) {
               dismissModelMenu(this.doc, this.win, triggerEl, info.openMenu.container, this.clickFn);
@@ -3336,6 +3520,25 @@
         );
       }
 
+      // High-demand / silent model fallback notice check (e.g. "Neon is in high demand right now"):
+      // invalidate cached verification once per notice so Model Lock immediately inspects & re-selects preferredModel.
+      const highDemandNotice = this.detectHighDemandOrFallbackNotice(searchRoots, turns, switcher);
+      const noticeFp = highDemandNotice ? `${curTurnFp}|${highDemandNotice.text}` : null;
+      const forceHighDemandReverify = Boolean(
+        highDemandNotice && noticeFp && noticeFp !== this.lastHandledHighDemandFp
+      );
+      if (forceHighDemandReverify) {
+        this.lastHandledHighDemandFp = noticeFp;
+        this.lastModelVerifiedAt = 0;
+        this.lastThinkingLevelVerifiedAt = 0;
+        this.addLog(
+          this.tr('logModelHighDemandReverify', {
+            notice: highDemandNotice.text,
+            model: targetModel
+          })
+        );
+      }
+
       // Trigger clearly shows a model name that matches preferredModel
       const detectedTriggerLevel = extractThinkingLevelFromLabel(switcher.label);
       if (detectedTriggerLevel) {
@@ -3354,6 +3557,7 @@
                 this.detectedThinkingLevel.toLowerCase() !== targetThinkingLevel.toLowerCase()))
       );
       if (
+        !forceHighDemandReverify &&
         !switcher.isGeneric &&
         switcher.label &&
         D.isModelNameMatch(switcher.label, targetModel) &&
@@ -3367,8 +3571,9 @@
       }
 
       // Narrow-screen / compact icon-only trigger: once verified for this conversation, keep trusting it
-      // until settings change, conversation changes, or the user clicks "Switch Now" (never pop open randomly every 15s!).
+      // until settings change, conversation changes, high-demand notice arrives, or the user clicks "Switch Now".
       if (
+        !forceHighDemandReverify &&
         switcher.isGeneric &&
         this.detectedModel &&
         D.isModelNameMatch(this.detectedModel, targetModel) &&
@@ -3378,20 +3583,11 @@
         return null;
       }
 
-      // Typing & click-to-write protection: NEVER open/click the model switcher menu while the user
-      // is clicking the screen, focusing the prompt box, or composing unsent text.
-      if (!isManualActive) {
-        const recentInteraction = Boolean(
-          this.lastUserInteractionAt > 0 &&
-            now - this.lastUserInteractionAt < USER_MODEL_INTERACTION_GRACE_MS
-        );
-        const composerFocused = isUserComposerFocused(this.doc);
-        const promptInputEl = findPromptInput(this.doc, this.win, searchRoots);
-        const hasUnsentDraft = Boolean(promptInputEl && readPromptInputText(promptInputEl).length > 0);
-        if (composerFocused || hasUnsentDraft || recentInteraction) {
-          this.modelMismatchActive = Boolean(!switcher.isGeneric);
-          return null;
-        }
+      // Typing & click-to-write protection (delegates to unified shouldDeferAutoModelSwitch
+      // so passive empty composer autofocus does not permanently block model locking)
+      if (!isManualActive && this.shouldDeferAutoModelSwitch(now, searchRoots)) {
+        this.modelMismatchActive = Boolean(!switcher.isGeneric);
+        return null;
       }
 
       // Mismatch or unverified icon-only trigger!
@@ -3441,19 +3637,8 @@
         }
       }
 
-      if (switcher.disabled) {
-        return this.handleModelUnavailableFailure(
-          now,
-          targetModel,
-          'breakerReasonModelDisabled',
-          'logModelDisabled',
-          { model: targetModel, reason: 'switcher_disabled' },
-          true
-        );
-      }
-
       // If the model menu is ALREADY open (e.g. from a prior interaction), inspect/select directly
-      // instead of clicking switcher.el again (which would toggle the menu CLOSED and cause a false failure!).
+      // instead of checking switcher.disabled or clicking switcher.el again (which would toggle the menu CLOSED!).
       const attemptNum = Math.min(maxRetries, this.modelSwitchFailures + 1);
       if (info.openMenu) {
         this.modelGuard = {
@@ -3469,6 +3654,29 @@
         return this.stepModelGuard(now, turns, searchRoots);
       }
 
+      if (switcher.disabled) {
+        // When the pill ALREADY displays targetModel (e.g. "Neon"), a transiently disabled pill during
+        // UI transition is NOT a quota/unavailable error — simply wait for it to become interactive!
+        if (!switcher.isGeneric && switcher.label && D.isModelNameMatch(switcher.label, targetModel)) {
+          this.modelSwitchFailures = 0;
+          this.emitState();
+          return {
+            action: 'wait',
+            reason: 'model_switcher_busy',
+            model: targetModel,
+            retryInMs: 1200
+          };
+        }
+        return this.handleModelUnavailableFailure(
+          now,
+          targetModel,
+          'breakerReasonModelDisabled',
+          'logModelDisabled',
+          { model: targetModel, reason: 'switcher_disabled' },
+          false
+        );
+      }
+
       // Open the model switcher menu to select targetModel
       this.clickFn(switcher.el, this.win, 1, this.randomFn);
       invalidateScanContext();
@@ -3477,7 +3685,9 @@
         !(switcher.el.getAttribute && switcher.el.getAttribute('aria-expanded') === 'true') &&
         !findOpenModelMenu(this.doc, this.win, null, switcher.el, targetModel)
       ) {
-        this.triggerMainWorldClick(switcher.el, 1, 'model_trigger', switcher.label || 'Model');
+        this.triggerMainWorldClick(switcher.el, 1, 'model_trigger', switcher.label || 'Model', {
+          manual: false
+        });
       }
       this.modelGuard = {
         phase: 'selecting',
@@ -3557,7 +3767,7 @@
           !(info.switcher.el.getAttribute && info.switcher.el.getAttribute('aria-expanded') === 'true') &&
           !findOpenModelMenu(this.doc, this.win, null, info.switcher.el, '')
         ) {
-          this.triggerMainWorldClick(info.switcher.el, 1, 'model_trigger', 'Model');
+          this.triggerMainWorldClick(info.switcher.el, 1, 'model_trigger', 'Model', { manual: true });
         }
         this.modelGuard = {
           phase: 'selecting',
@@ -3667,7 +3877,9 @@
         !(info.switcher.el.getAttribute && info.switcher.el.getAttribute('aria-expanded') === 'true') &&
         !findOpenModelMenu(this.doc, this.win, null, info.switcher.el, targetModel)
       ) {
-        this.triggerMainWorldClick(info.switcher.el, 1, 'model_trigger', info.switcher.label || 'Model');
+        this.triggerMainWorldClick(info.switcher.el, 1, 'model_trigger', info.switcher.label || 'Model', {
+          manual: true
+        });
       }
       this.modelGuard = {
         phase: 'selecting',

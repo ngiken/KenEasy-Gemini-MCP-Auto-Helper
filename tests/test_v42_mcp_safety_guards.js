@@ -7,11 +7,12 @@ const {
   computeResponseFingerprint,
   computeContentFingerprint,
   isLatestTurnEmpty,
+  countUnproductiveTrailingContinues,
   hasConsecutiveDuplicateUserQuery,
   isFollowUpRecommendationCard,
   detectHighRiskAction
 } = require('../content.js');
-const { mainWorldClickByToken } = require('../background.js');
+const { mainWorldClickByToken, mainWorldFillPromptByToken } = require('../background.js');
 const { createPopupController } = require('../popup.js');
 
 const ORIGIN = 'https://' + ['gemini', 'google', 'com'].join('.');
@@ -422,12 +423,12 @@ function runTests(test) {
       const turn = doc.createElement('model-response', { text: '阶段二修改已完成，验证 45/45 通过。' });
       const card = doc.createElement('div', { className: 'follow-up-card' });
       card.appendChild(doc.createElement('span', { text: '要我顺便把阶段三和阶段四一起改完吗？' }));
-      const okBtn = doc.createElement('button', { text: '好的' });
+      const okBtn = doc.createElement('button', { text: '好的，继续' });
       card.appendChild(okBtn);
       turn.appendChild(card);
       doc.body.appendChild(turn);
 
-      assert.ok(isFollowUpRecommendationCard(okBtn, '好的', turn), 'Must recognize FollowUp recommendation card');
+      assert.ok(isFollowUpRecommendationCard(okBtn, '好的，继续', turn), 'Must recognize FollowUp recommendation card');
 
       const engine = new GmahEngine({
         doc,
@@ -458,7 +459,7 @@ function runTests(test) {
     {
       const { doc, win } = createGuardEnv(`${ORIGIN}/app/completion-question`);
       const turn = doc.createElement('model-response', { text: '所有步骤已完成，全部测试通过！还需要我解释哪部分吗？' });
-      const chip = doc.createElement('button', { className: 'follow-up-chip', text: '↪ Yes' });
+      const chip = doc.createElement('button', { className: 'follow-up-chip', text: '↪ Continue' });
       turn.appendChild(chip);
       doc.body.appendChild(turn);
 
@@ -484,7 +485,7 @@ function runTests(test) {
         attrs: { 'data-query': '请帮我执行 git commit 并新建 GitHub 仓库并 push' }
       });
       card.appendChild(doc.createElement('span', { text: '要我帮你提交 git commit 并推送到 GitHub 吗？' }));
-      const yesBtn = doc.createElement('button', { text: '好的' });
+      const yesBtn = doc.createElement('button', { text: '好的，继续' });
       card.appendChild(yesBtn);
       turn.appendChild(card);
       doc.body.appendChild(turn);
@@ -656,6 +657,286 @@ function runTests(test) {
     assert.strictEqual(store[D.STORAGE_KEY].stopOnHighRiskActions, true);
     assert.strictEqual(followUpEl.checked, false);
     assert.strictEqual(highRiskEl.checked, true);
+  });
+
+  test('guard #6: error recovery never spams 10+ "继续" prompts on persistent errors, waiting/pending states, or completed long replies', () => {
+    // 6A. Persistent error turn without Retry button sends at most 1 "继续" for that turn/container and trips stagnant_output
+    {
+      const { doc, win } = createGuardEnv(`${ORIGIN}/app/err-no-spam-same`);
+      let now = 700000;
+      const errTurn = doc.createElement('model-response', { text: '出了点问题，请稍后重试' });
+      doc.body.appendChild(errTurn);
+      const { editor, sendBtn } = addComposer(doc);
+      sendBtn.addEventListener('click', () => {
+        editor.textContent = '';
+      });
+
+      const engine = new GmahEngine({
+        doc,
+        win,
+        now: () => now,
+        settings: {
+          enabled: true,
+          autoContinue: true,
+          autoErrorRecoverEnabled: true,
+          autoBranchOnRepeatedError: true,
+          errorBranchThreshold: 10,
+          errorRecoverCooldownMs: 2000,
+          humanPacingEnabled: false
+        }
+      });
+
+      const rFill = engine.scanOnce();
+      assert.strictEqual(rFill.action, 'error_recover_fill');
+      now += 300;
+      const rSent = engine.scanOnce();
+      assert.strictEqual(rSent.action, 'error_recover_sent');
+      assert.strictEqual(sendBtn.clickCount, 1);
+
+      // Next scan after cooldown with same error still visible MUST trip stagnant_output (NOT send 10+ "继续"!)
+      now += 3000;
+      const rTrip = engine.scanOnce();
+      assert.strictEqual(rTrip.action, 'tripped');
+      assert.strictEqual(rTrip.reason, 'stagnant_output');
+      assert.strictEqual(sendBtn.clickCount, 1, 'Must never spam multiple "继续" for same error container/turn');
+    }
+
+    // 6B. Even if Gemini renders brand-new error toasts/turns each time, composer "继续" caps strictly at 2 then trips
+    {
+      const { doc, win } = createGuardEnv(`${ORIGIN}/app/err-no-spam-fresh`);
+      let now = 750000;
+      const { editor, sendBtn } = addComposer(doc);
+      sendBtn.addEventListener('click', () => {
+        editor.textContent = '';
+      });
+
+      const engine = new GmahEngine({
+        doc,
+        win,
+        now: () => now,
+        settings: {
+          enabled: true,
+          autoContinue: true,
+          autoErrorRecoverEnabled: true,
+          errorBranchThreshold: 10,
+          errorRecoverCooldownMs: 1500,
+          humanPacingEnabled: false
+        }
+      });
+
+      for (let round = 1; round <= 2; round++) {
+        const snack = doc.createElement('mat-snack-bar-container', { text: `出了点问题 #${round}` });
+        doc.body.appendChild(snack);
+        assert.strictEqual(engine.scanOnce().action, 'error_recover_fill');
+        now += 300;
+        assert.strictEqual(engine.scanOnce().action, 'error_recover_sent');
+        snack.remove();
+        now += 2000;
+      }
+      assert.strictEqual(sendBtn.clickCount, 2);
+
+      // 3rd fresh error toast without genuine substantive recovery -> immediately trips stagnant_output
+      doc.body.appendChild(doc.createElement('mat-snack-bar-container', { text: '出了点问题 #3' }));
+      const r3 = engine.scanOnce();
+      assert.strictEqual(r3.action, 'tripped');
+      assert.strictEqual(r3.reason, 'stagnant_output');
+      assert.strictEqual(sendBtn.clickCount, 2, 'Error recovery composer "继续" must cap at 2 without real progress');
+    }
+
+    // 6C. While connecting/loading or behind a pending <user-query>, or when a >360-char reply has an old tool-error card,
+    //     stepErrorRecovery must NOT fire "继续"
+    {
+      const { doc, win } = createGuardEnv(`${ORIGIN}/app/err-wait-and-long-reply`);
+      let now = 800000;
+      const turn1 = doc.createElement('model-response', { text: 'MCP error' });
+      doc.body.appendChild(turn1);
+      const pendingUq = doc.createElement('user-query', { text: '继续' });
+      doc.body.appendChild(pendingUq);
+      const { sendBtn } = addComposer(doc);
+
+      const engine = new GmahEngine({
+        doc,
+        win,
+        now: () => now,
+        settings: { enabled: true, autoContinue: true, autoErrorRecoverEnabled: true, humanPacingEnabled: false }
+      });
+
+      const rPending = engine.scanOnce();
+      assert.strictEqual(rPending.action, 'wait');
+      assert.strictEqual(rPending.reason, 'pending_user_query');
+      assert.strictEqual(sendBtn.clickCount, 0);
+
+      // Long completed substantive reply (>360 chars) containing a historical non-retryable tool-error card
+      const longReply = doc.createElement('model-response', {
+        text: '已经自动绕过了刚才失败的工具调用并完成了全部代码分析与修改方案说明。' + '详细内容说明。'.repeat(60)
+      });
+      longReply.appendChild(doc.createElement('div', { className: 'mcp-error', text: 'tool execution failed' }));
+      doc.body.appendChild(longReply);
+      now += 3000;
+      const rLong = engine.scanOnce();
+      assert.strictEqual(rLong.action, 'noop');
+      assert.strictEqual(sendBtn.clickCount, 0);
+    }
+  });
+
+  test('guard #7: same-turn DOM lock, long-accordion empty detection & global unproductive trailing continues hard breaker', () => {
+    // 7A. Minor DOM text mutation inside the SAME <model-response> never causes missing-chip "继续" to fire twice
+    {
+      const { doc, win } = createGuardEnv(`${ORIGIN}/app/same-turn-dom-lock`);
+      let now = 850000;
+      const turn = doc.createElement('model-response', { text: '第一步完成，请直接回复「继续」进入下一步。' });
+      const badge = doc.createElement('span', { text: 'Thought for 2s' });
+      turn.appendChild(badge);
+      doc.body.appendChild(turn);
+      const { editor, sendBtn } = addComposer(doc);
+      sendBtn.addEventListener('click', () => {
+        editor.textContent = '';
+      });
+
+      const engine = new GmahEngine({
+        doc,
+        win,
+        now: () => now,
+        settings: {
+          enabled: true,
+          autoContinue: true,
+          autoTypeContinueWhenNoChip: true,
+          missingChipContinueDelayMs: 2000,
+          continueCooldownMs: 2000,
+          humanPacingEnabled: false
+        }
+      });
+
+      assert.strictEqual(engine.scanOnce().reason, 'missing_chip_grace');
+      now += 2100;
+      assert.strictEqual(engine.scanOnce().action, 'missing_chip_fill');
+      now += 350;
+      assert.strictEqual(engine.scanOnce().action, 'missing_chip_sent');
+      assert.strictEqual(sendBtn.clickCount, 1);
+
+      // Mutate badge text inside the SAME turn (changes text fingerprint!) -> WeakSet turn lock MUST block resend!
+      badge.textContent = 'Thought for 3s · Copied';
+      now += 6000;
+      const rMutated = engine.scanOnce();
+      assert.strictEqual(rMutated.action, 'noop');
+      assert.strictEqual(sendBtn.clickCount, 1, 'Mutating text inside same turn must NEVER re-send "继续"');
+    }
+
+    // 7B. Empty-turn detection catches >180-char collapsed tool metadata with empty .markdown AND chrome-only turns
+    {
+      const { doc } = createGuardEnv(`${ORIGIN}/app/empty-turn-chrome`);
+      const longAccordionTurn = doc.createElement('model-response');
+      longAccordionTurn.appendChild(
+        doc.createElement('div', { className: 'tool-call', text: 'Desktop Commander metadata '.repeat(12) })
+      );
+      longAccordionTurn.appendChild(doc.createElement('div', { className: 'markdown', text: '' }));
+      doc.body.appendChild(longAccordionTurn);
+      assert.strictEqual(isLatestTurnEmpty([longAccordionTurn]), true);
+
+      const chromeTurn = doc.createElement('model-response', { text: 'Show thinking' });
+      doc.body.appendChild(chromeTurn);
+      assert.strictEqual(isLatestTurnEmpty([chromeTurn]), true);
+    }
+
+    // 7C. countUnproductiveTrailingContinues trips stagnant_output at >=2 unproductive "继续",
+    //     while allowing normal multi-step tasks where each "继续" receives a new substantive reply
+    {
+      const { doc, win } = createGuardEnv(`${ORIGIN}/app/unproductive-continues`);
+      let now = 900000;
+      const uq1 = doc.createElement('user-query', { text: '继续' });
+      const t1 = doc.createElement('model-response', { text: '第一阶段已完成，修改了 A 模块。' });
+      const uq2 = doc.createElement('user-query', { text: '继续' });
+      const t2 = doc.createElement('model-response', { text: '第二阶段已完成，修改了 B 模块，是否继续？' });
+      doc.body.appendChild(uq1);
+      doc.body.appendChild(t1);
+      doc.body.appendChild(uq2);
+      doc.body.appendChild(t2);
+
+      // Normal productive multi-step conversation -> 0 unproductive continues!
+      assert.strictEqual(countUnproductiveTrailingContinues([t1, t2], [uq1, uq2], D.DEFAULT_SETTINGS), 0);
+
+      // Now append 2 consecutive "继续" with only empty / error responses -> count >= 2 trips stagnant_output
+      const uq3 = doc.createElement('user-query', { text: '继续' });
+      const t3 = doc.createElement('model-response', { text: '' });
+      const uq4 = doc.createElement('user-query', { text: '继续' });
+      const t4 = doc.createElement('model-response', { text: '出了点问题' });
+      doc.body.appendChild(uq3);
+      doc.body.appendChild(t3);
+      doc.body.appendChild(uq4);
+      doc.body.appendChild(t4);
+      addComposer(doc);
+
+      assert.strictEqual(countUnproductiveTrailingContinues([t1, t2, t3, t4], [uq1, uq2, uq3, uq4], D.DEFAULT_SETTINGS), 2);
+
+      const engine = new GmahEngine({
+        doc,
+        win,
+        now: () => now,
+        settings: { enabled: true, autoContinue: true, autoErrorRecoverEnabled: true, humanPacingEnabled: false }
+      });
+      const rTrip = engine.scanOnce();
+      assert.strictEqual(rTrip.action, 'tripped');
+      assert.strictEqual(rTrip.reason, 'stagnant_output');
+    }
+  });
+
+  test('guard #8: MAIN-world fill & click helpers refuse double-send when composer cleared asynchronously or <user-query> count increased', () => {
+    const { doc, win } = createGuardEnv(`${ORIGIN}/app/mw-no-double-send`);
+    const prevDoc = global.document;
+    const prevWin = global.window;
+    global.document = doc;
+    global.window = win;
+    try {
+      const { editor, sendBtn } = addComposer(doc);
+      sendBtn.disabled = false;
+
+      // 1) onlyIfStillPresent=true aborts when isolated-world send already cleared composer asynchronously
+      editor.textContent = '';
+      editor.setAttribute('data-gmah-fill-target', 'tok_cleared');
+      const rCleared = mainWorldFillPromptByToken('tok_cleared', '继续', true, {
+        onlyIfStillPresent: true,
+        prevQueryCount: 0
+      });
+      assert.strictEqual(rCleared.filled, false);
+      assert.strictEqual(rCleared.sent, false);
+      assert.strictEqual(rCleared.reason, 'already_sent');
+      assert.strictEqual(editor.textContent, '');
+      assert.strictEqual(sendBtn.clickCount, 0);
+
+      // 2) prevQueryCount guard aborts both fill and click once a new <user-query> appeared
+      doc.body.appendChild(doc.createElement('user-query', { text: '继续' }));
+      editor.textContent = '继续';
+      editor.setAttribute('data-gmah-fill-target', 'tok_submitted');
+      const rSubmittedFill = mainWorldFillPromptByToken('tok_submitted', '继续', true, {
+        onlyIfStillPresent: true,
+        prevQueryCount: 0
+      });
+      assert.strictEqual(rSubmittedFill.sent, false);
+      assert.strictEqual(rSubmittedFill.reason, 'already_submitted');
+
+      sendBtn.setAttribute('data-gmah-click-target', 'tok_send_submitted');
+      const rSubmittedClick = mainWorldClickByToken('tok_send_submitted', 2, 'send', { prevQueryCount: 0 });
+      assert.strictEqual(rSubmittedClick.clicked, false);
+      assert.strictEqual(rSubmittedClick.reason, 'already_submitted');
+      assert.strictEqual(sendBtn.clickCount, 0);
+
+      // 3) Clicking Send in MAIN world does NOT also fire a duplicate Enter key when composer clears async
+      let enterKeyCount = 0;
+      editor.addEventListener('keydown', (ev) => {
+        if (ev && ev.key === 'Enter') enterKeyCount += 1;
+      });
+      editor.setAttribute('data-gmah-fill-target', 'tok_single_send');
+      const rSingle = mainWorldFillPromptByToken('tok_single_send', '继续', true, {
+        onlyIfStillPresent: true,
+        prevQueryCount: 1
+      });
+      assert.strictEqual(rSingle.sent, true);
+      assert.strictEqual(sendBtn.clickCount, 1);
+      assert.strictEqual(enterKeyCount, 0, 'Must NOT fire redundant Enter after sendBtn.click()');
+    } finally {
+      global.document = prevDoc;
+      global.window = prevWin;
+    }
   });
 }
 

@@ -1,14 +1,15 @@
 {
   "manifest_version": 3,
   "name": "KenEasy Gemini MCP Auto Helper",
-  "version": "4.3.0",
-  "description": "Google Gemini MCP 自动化助手 v4.3.0：MCP 审批互斥与高风险停机闸门、思考等级持久锁定、2 万节点零卡顿引擎、静音保活及严格单对话隔离。",
+  "version": "5.0.0",
+  "description": "Google Gemini MCP 自动化助手 v5.0.0：全开关零泄漏严格隔离、双后台防冻结引擎（无感保活+CDP内核）、总结换新对话、模型锁定与安全熔断。",
   "permissions": [
     "storage",
     "tabs",
     "alarms",
     "scripting",
-    "notifications"
+    "notifications",
+    "debugger"
   ],
   "host_permissions": [
     "https://gemini.google.com/*"
@@ -42,6 +43,7 @@
         "src/dom-queries.js",
         "src/model-guard.js",
         "src/recovery-flows.js",
+        "src/handoff-flow.js",
         "hud.js",
         "content.js"
       ],

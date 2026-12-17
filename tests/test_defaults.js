@@ -54,7 +54,10 @@ function runTests(test) {
     assert.strictEqual(r1.settings.settingsVersion, D.SETTINGS_VERSION);
     assert.strictEqual(r1.settings.maxContinuesPerTask, 10);
     assert.strictEqual(r1.settings.dailyContinueLimit, 0);
-    assert.ok(r1.settings.continueKeywords.includes('yes'));
+    assert.ok(r1.settings.continueKeywords.includes('yes, continue'));
+    assert.ok(!r1.settings.continueKeywords.includes('yes'));
+    assert.ok(!r1.settings.continueKeywords.includes('是'));
+    assert.ok(!r1.settings.continueKeywords.includes('好的'));
     assert.ok(r1.settings.alwaysAllowKeywords.includes('always allow for this conversation'));
     assert.deepStrictEqual(r1.settings.customContinueKeywords, ['自定义词']);
 

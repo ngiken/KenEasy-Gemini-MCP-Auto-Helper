@@ -586,7 +586,7 @@ function runTests(test) {
 
     firstCont.remove();
     win.location.href = GEMINI_ORIGIN + '/app/old-chat-2';
-    const staleChip = doc.createElement('button', { className: 'follow-up-chip', text: '↪ Yes' });
+    const staleChip = doc.createElement('button', { className: 'follow-up-chip', text: '↪ Continue' });
     addTurn(doc, '昨天的旧对话内容，要继续吗？', [staleChip]);
     now += 500;
     const rOld = engine.scanOnce();

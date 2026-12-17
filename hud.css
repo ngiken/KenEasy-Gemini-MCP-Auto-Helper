@@ -332,6 +332,140 @@
   background: rgba(45, 170, 126, 0.22);
 }
 
+#gmah-hud .gmah-pill.warn,
+#gmah-hud .gmah-pill.gmah-handoff-semi {
+  background: rgba(235, 180, 52, 0.16);
+  border-color: rgba(235, 180, 52, 0.36);
+  color: #f0c05a;
+}
+
+#gmah-hud .gmah-pill.warn:hover,
+#gmah-hud .gmah-pill.gmah-handoff-semi:hover {
+  background: rgba(235, 180, 52, 0.25);
+  color: #f8d483;
+}
+
+#gmah-hud .gmah-pill.gmah-handoff-off {
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(255, 255, 255, 0.09);
+  color: #9b9a97;
+}
+
+#gmah-hud .gmah-handoff-turns-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.04);
+  height: 21px;
+}
+
+#gmah-hud .gmah-handoff-turns-box:focus-within {
+  border-color: #2383e2;
+  background: rgba(35, 131, 226, 0.1);
+}
+
+#gmah-hud .gmah-handoff-turns-input {
+  width: 28px;
+  border: none;
+  background: transparent;
+  color: #e6e6e4;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  padding: 0;
+  outline: none;
+  user-select: text;
+  -moz-appearance: textfield;
+}
+
+#gmah-hud .gmah-handoff-turns-input::-webkit-outer-spin-button,
+#gmah-hud .gmah-handoff-turns-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+#gmah-hud .gmah-handoff-turns-unit {
+  font-size: 10px;
+  color: #9b9a97;
+  line-height: 1;
+}
+
+#gmah-hud .gmah-handoff-panel-btn {
+  padding: 2px 5px;
+  min-width: 20px;
+  font-size: 10.5px;
+  line-height: 1.2;
+}
+
+#gmah-hud .gmah-handoff-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(235, 180, 52, 0.13);
+  border: 1px solid rgba(235, 180, 52, 0.32);
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+#gmah-hud .gmah-handoff-banner-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+#gmah-hud .gmah-handoff-banner-close {
+  border: none;
+  background: transparent;
+  color: #f0c05a;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+  opacity: 0.75;
+  flex-shrink: 0;
+}
+
+#gmah-hud .gmah-handoff-banner-close:hover {
+  opacity: 1;
+}
+
+#gmah-hud .gmah-handoff-banner-title {
+  font-size: 11px;
+  font-weight: 500;
+  color: #f0c05a;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+#gmah-hud .gmah-handoff-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+#gmah-hud .gmah-handoff-banner-btn {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #e6e6e4;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 500;
+  padding: 2px 7px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+#gmah-hud .gmah-handoff-banner-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
 #gmah-hud .gmah-pill.danger {
   background: rgba(235, 87, 87, 0.15);
   border-color: rgba(235, 87, 87, 0.34);
@@ -831,6 +965,60 @@
 
 #gmah-hud.gmah-theme-light .gmah-pill.on:hover {
   background: #e1f1eb;
+}
+
+#gmah-hud.gmah-theme-light .gmah-pill.warn,
+#gmah-hud.gmah-theme-light .gmah-pill.gmah-handoff-semi {
+  background: #fef7e0;
+  border-color: rgba(217, 152, 13, 0.34);
+  color: #9a6700;
+}
+
+#gmah-hud.gmah-theme-light .gmah-pill.warn:hover,
+#gmah-hud.gmah-theme-light .gmah-pill.gmah-handoff-semi:hover {
+  background: #fcefc7;
+}
+
+#gmah-hud.gmah-theme-light .gmah-pill.gmah-handoff-off {
+  background: #f7f6f3;
+  border-color: rgba(55, 53, 47, 0.12);
+  color: #787774;
+}
+
+#gmah-hud.gmah-theme-light .gmah-handoff-turns-box {
+  background: #ffffff;
+  border-color: rgba(55, 53, 47, 0.15);
+}
+
+#gmah-hud.gmah-theme-light .gmah-handoff-turns-input {
+  color: #37352f;
+}
+
+#gmah-hud.gmah-theme-light .gmah-handoff-turns-unit {
+  color: #787774;
+}
+
+#gmah-hud.gmah-theme-light .gmah-handoff-banner-close {
+  color: #9a6700;
+}
+
+#gmah-hud.gmah-theme-light .gmah-handoff-banner {
+  background: #fef7e0;
+  border-color: rgba(217, 152, 13, 0.3);
+}
+
+#gmah-hud.gmah-theme-light .gmah-handoff-banner-title {
+  color: #9a6700;
+}
+
+#gmah-hud.gmah-theme-light .gmah-handoff-banner-btn {
+  border-color: rgba(55, 53, 47, 0.16);
+  background: #ffffff;
+  color: #37352f;
+}
+
+#gmah-hud.gmah-theme-light .gmah-handoff-banner-btn:hover {
+  background: #f7f6f3;
 }
 
 #gmah-hud.gmah-theme-light .gmah-pill.danger {

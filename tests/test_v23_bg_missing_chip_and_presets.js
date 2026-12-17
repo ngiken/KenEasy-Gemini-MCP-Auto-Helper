@@ -1885,11 +1885,13 @@ function runTests(test) {
     doc.body.appendChild(switcher);
 
     const savedPatches = [];
+    const savedOverrides = [];
     const engine = new GmahEngine({
       doc,
       win,
       now: () => now,
-      onSettingsSave: (s) => savedPatches.push({ modelLockEnabled: s.modelLockEnabled, preferredModel: s.preferredModel })
+      onSettingsSave: (s) => savedPatches.push({ modelLockEnabled: s.modelLockEnabled, preferredModel: s.preferredModel }),
+      onChatOverridesSave: (m) => savedOverrides.push(m)
     });
 
     // Before user selects a model, scanOnce does not error or open menus
@@ -1948,13 +1950,15 @@ function runTests(test) {
     );
     otherMenu.remove();
 
-    // Trusted user click on inner span of "Thinking" option -> recorded automatically!
+    // Trusted user click on inner span of "Thinking" option -> recorded for THIS chat only (never mutates global default!)
     const picked = extractUserSelectedModelFromEvent({ isTrusted: true, target: untrustedTitle }, doc, win);
     assert.strictEqual(picked, 'Thinking');
     assert.strictEqual(engine.recordUserSelectedModel(picked), true);
     assert.strictEqual(engine.settings.preferredModel, 'Thinking');
     assert.strictEqual(engine.settings.modelLockEnabled, true);
-    assert.ok(savedPatches.some((p) => p.preferredModel === 'Thinking' && p.modelLockEnabled === true));
+    assert.strictEqual(engine.globalSettings.preferredModel, '', 'In-chat pick must NOT overwrite global preferredModel');
+    assert.strictEqual(savedPatches.length, 0, 'In-chat pick must NOT save global settings');
+    assert.ok(savedOverrides.length >= 1 && engine.getCurrentChatOverride().preferredModel === 'Thinking');
 
     // Close menu and simulate Gemini later switching itself to a 2nd model ("Fast")
     menu.remove();

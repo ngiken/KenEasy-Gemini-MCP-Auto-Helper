@@ -581,6 +581,7 @@ body::-webkit-scrollbar-thumb:hover {
 
 .field input[type="number"],
 .field input[type="text"],
+.field select,
 .field textarea {
   width: 100%;
   background: #191919;
@@ -596,6 +597,7 @@ body::-webkit-scrollbar-thumb:hover {
 
 .field input[type="number"]:focus,
 .field input[type="text"]:focus,
+.field select:focus,
 .field textarea:focus {
   border-color: #2383e2;
   box-shadow: 0 0 0 2px rgba(35, 131, 226, 0.18);
@@ -804,6 +806,7 @@ body.theme-light .section-divider::after {
 body.theme-light .select-lang,
 body.theme-light .field input[type="number"],
 body.theme-light .field input[type="text"],
+body.theme-light .field select,
 body.theme-light .field textarea {
   background: #ffffff;
   border-color: rgba(55, 53, 47, 0.15);
@@ -813,6 +816,7 @@ body.theme-light .field textarea {
 body.theme-light .select-lang:focus,
 body.theme-light .field input[type="number"]:focus,
 body.theme-light .field input[type="text"]:focus,
+body.theme-light .field select:focus,
 body.theme-light .field textarea:focus {
   border-color: #2383e2;
 }
@@ -1485,6 +1489,49 @@ body.theme-light .kw-chip-del:hover {
   border-color: rgba(45, 170, 126, 0.34);
 }
 
+.cdp-auth-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px 14px;
+  border-radius: 9px;
+  background: rgba(245, 166, 35, 0.12);
+  border: 1px solid rgba(245, 166, 35, 0.45);
+}
+
+.cdp-auth-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffd584;
+}
+
+.cdp-auth-desc {
+  margin: 0;
+  font-size: 11.8px;
+  line-height: 1.5;
+  color: #dcdad3;
+}
+
+.cdp-auth-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+body.theme-light .cdp-auth-card {
+  background: #fff8eb;
+  border-color: rgba(217, 130, 16, 0.42);
+}
+
+body.theme-light .cdp-auth-title {
+  color: #9a5b00;
+}
+
+body.theme-light .cdp-auth-desc {
+  color: #4f4a40;
+}
+
 body.theme-light .audio-why-pill {
   color: #1f6ec0;
   background: #ebf3fb;
@@ -1519,4 +1566,43 @@ body.theme-light .popup-guide-body {
 body.theme-light .popup-guide-badge {
   background: rgba(55, 53, 47, 0.08);
   color: #55534d;
+}
+
+/* 3-State Auto-Summarize & Fresh Chat Handoff (Grey Off / Yellow Semi / Green Auto) */
+.handoff-turn-presets {
+  margin-top: 3px;
+}
+
+.field select.handoff-mode-off {
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #9b9a97;
+}
+
+.field select.handoff-mode-semi {
+  border-color: rgba(235, 180, 52, 0.45);
+  background: rgba(235, 180, 52, 0.11);
+  color: #f0c05a;
+}
+
+.field select.handoff-mode-auto {
+  border-color: rgba(45, 170, 126, 0.45);
+  background: rgba(45, 170, 126, 0.12);
+  color: #6bc9a4;
+}
+
+body.theme-light .field select.handoff-mode-off {
+  border-color: rgba(55, 53, 47, 0.16);
+  color: #6b6a65;
+}
+
+body.theme-light .field select.handoff-mode-semi {
+  border-color: rgba(217, 152, 13, 0.42);
+  background: #fef7e0;
+  color: #9a6700;
+}
+
+body.theme-light .field select.handoff-mode-auto {
+  border-color: rgba(15, 123, 108, 0.36);
+  background: #edf6f3;
+  color: #0f7b6c;
 }

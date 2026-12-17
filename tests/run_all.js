@@ -12,7 +12,10 @@ const suites = [
   { name: 'v3.0.0 True BG MAIN-World Fill, Missing-Chip Auto-Continue, Anti-Garbled Presets & Detailed Settings Popup', mod: require('./test_v23_bg_missing_chip_and_presets.js') },
   { name: 'v4.1.0 Anti-Bot Human Pacing, Silent Audio Keepalive, Per-Chat Isolation, GitHub & Quick Guide', mod: require('./test_v40_silent_audio_and_onboarding.js') },
   { name: 'v4.2.0 Modular Architecture, Incremental ShadowRoot Registry & 20k-Node Performance Budgets', mod: require('./test_performance_benchmark.js') },
-  { name: 'v4.2.0 MCP Approval Mutex, Empty-Turn Guard, FollowUp Isolation & High-Risk Action Gate', mod: require('./test_v42_mcp_safety_guards.js') }
+  { name: 'v4.2.0 MCP Approval Mutex, Empty-Turn Guard, FollowUp Isolation & High-Risk Action Gate', mod: require('./test_v42_mcp_safety_guards.js') },
+  { name: 'v4.3.1 Per-Chat Auto-Continue Lock, 3-State Auto-Summarize Handoff & Custom @MCP Binding', mod: require('./test_v43_continue_lock_and_handoff.js') },
+  { name: 'Dual BG Engines (Stealth + CDP), High-Demand Model Lock, Single ↳ Yes Bar, Try Again Recovery & Quota Guard', mod: require('./test_v44_dual_bg_and_reliability.js') },
+  { name: 'v5.0.0 Airtight Feature Toggle Isolation, Override Pruning & Dual BG Anti-Freeze Audit', mod: require('./test_v50_toggle_isolation_and_bg_audit.js') }
 ];
 
 let passed = 0;

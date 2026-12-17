@@ -1067,16 +1067,19 @@ function runTests(test) {
         }
       });
 
-      // Recording native model picks (Auto -> 4 Carbon -> 4 Neon) never wipes preferredThinkingLevel
+      // Recording native model picks (Auto -> 4 Carbon -> 4 Neon) updates THIS chat only & never overwrites global default or wipes preferredThinkingLevel
       engine.recordUserSelectedModel('Auto');
-      assert.strictEqual(engine.globalSettings.preferredModel, 'Auto');
+      assert.strictEqual(engine.settings.preferredModel, 'Auto');
+      assert.strictEqual(engine.globalSettings.preferredModel, '4 Neon', 'In-chat model pick must never overwrite global default model');
       assert.strictEqual(engine.globalSettings.preferredThinkingLevel, 'XHigh', 'recordUserSelectedModel(Auto) must preserve XHigh');
 
       engine.recordUserSelectedModel('4 Carbon');
-      assert.strictEqual(engine.globalSettings.preferredModel, '4 Carbon');
+      assert.strictEqual(engine.settings.preferredModel, '4 Carbon');
+      assert.strictEqual(engine.globalSettings.preferredModel, '4 Neon', 'In-chat model pick must never overwrite global default model');
       assert.strictEqual(engine.globalSettings.preferredThinkingLevel, 'XHigh', 'recordUserSelectedModel(4 Carbon) must preserve XHigh');
 
       engine.recordUserSelectedModel('4 Neon');
+      assert.strictEqual(engine.settings.preferredModel, '4 Neon');
       assert.strictEqual(engine.globalSettings.preferredModel, '4 Neon');
       assert.strictEqual(engine.globalSettings.preferredThinkingLevel, 'XHigh', 'Returning to 4 Neon must still have XHigh');
 

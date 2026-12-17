@@ -81,7 +81,11 @@
     '確認',
     '确定',
     '確定',
-    'はい'
+    '係',
+    '係呀',
+    '好呀',
+    'はい',
+    'いいよ'
   ]);
 
   const GENERIC_SINGLE_ALLOW_SET = new Set([
@@ -1198,67 +1202,177 @@
     return String(snap.innerText || snap.rawText || '').trim();
   }
 
-  function isLatestTurnEmpty(turns) {
-    if (!Array.isArray(turns) || turns.length === 0) return false;
-    const latest = turns[turns.length - 1];
-    if (!latest) return false;
-    const snap = getTurnTextSnapshot(latest, true);
-    const text = D.normalizeText(snap.innerText || snap.rawText || '');
+  const EMPTY_TURN_CHROME_RE =
+    /^(?:gemini|show thinking|hide thinking|thinking|thought for [\d.]+\s*(?:s|sec|secs|seconds?|m|min|mins)?|显示思路|隐藏思路|顯示思路|隱藏思路|思考过程|思考過程|思考中|已思考\s*[\d.]*\s*[秒分]?|思考を表示|思考を隠す|copy|复制|複製|share|分享|more|更多|edit|编辑|編輯|retry|重试|重試)$/i;
+
+  function isTurnNodeEmpty(turnNode) {
+    if (!turnNode) return false;
+    const snap = getTurnTextSnapshot(turnNode, true);
+    const text = D.normalizeText(stripIconGlyphsAndLigatures(snap.innerText || snap.rawText || ''));
     if (!text) return true;
-    // Also catch aborted MCP turns that only render a tool-call summary block with an empty markdown/message container,
-    // or bare turns whose only visible text comes from action/continue buttons.
-    if (text.length <= 180 && typeof latest.querySelectorAll === 'function') {
+    // Catch aborted MCP turns that render a tool-call/thinking accordion with an empty markdown/message container,
+    // even when the collapsed tool metadata exceeds 180 characters.
+    if (typeof turnNode.querySelectorAll === 'function') {
       try {
-        const mdNodes = latest.querySelectorAll('.markdown, message-content');
+        const mdNodes = turnNode.querySelectorAll('.markdown, message-content');
         if (mdNodes && mdNodes.length > 0) {
           let allMdEmpty = true;
           for (let i = 0; i < mdNodes.length; i++) {
-            if (D.normalizeText(readNodeTextFast(mdNodes[i]))) {
+            if (D.normalizeText(stripIconGlyphsAndLigatures(readNodeTextFast(mdNodes[i])))) {
               allMdEmpty = false;
               break;
             }
           }
           if (allMdEmpty) return true;
         }
-        const btnNodes = latest.querySelectorAll(
-          'button, [role="button"], mat-chip, mat-action-chip, mat-chip-option'
-        );
-        if (btnNodes && btnNodes.length > 0) {
-          const btnSet = new Set(btnNodes);
-          let remaining = text;
-          for (let i = 0; i < btnNodes.length && remaining; i++) {
-            const btn = btnNodes[i];
-            if (!btn) continue;
-            let nested = false;
-            let p = btn.parentNode || btn.parentElement || null;
-            let depth = 0;
-            while (p && p !== latest && depth++ < 16) {
-              if (btnSet.has(p)) {
-                nested = true;
-                break;
-              }
-              p = p.parentNode || p.parentElement || null;
-            }
-            if (nested) continue;
-            const btnText = D.normalizeText(readNodeTextFast(btn));
-            if (!btnText) continue;
-            const idx = remaining.indexOf(btnText);
-            if (idx >= 0) {
-              remaining = (remaining.slice(0, idx) + ' ' + remaining.slice(idx + btnText.length))
-                .replace(/\s+/g, ' ')
-                .trim();
-            }
-          }
-          if (!remaining) return true;
-        }
       } catch (_) {}
+    }
+    // Also catch bare turns whose only visible text comes from action/continue buttons or Gemini UI chrome labels.
+    if (text.length <= 240) {
+      if (EMPTY_TURN_CHROME_RE.test(text)) return true;
+      if (typeof turnNode.querySelectorAll === 'function') {
+        try {
+          const btnNodes = turnNode.querySelectorAll(
+            'button, [role="button"], mat-chip, mat-action-chip, mat-chip-option'
+          );
+          if (btnNodes && btnNodes.length > 0) {
+            const btnSet = new Set(btnNodes);
+            let remaining = text;
+            for (let i = 0; i < btnNodes.length && remaining; i++) {
+              const btn = btnNodes[i];
+              if (!btn) continue;
+              let nested = false;
+              let p = btn.parentNode || btn.parentElement || null;
+              let depth = 0;
+              while (p && p !== turnNode && depth++ < 16) {
+                if (btnSet.has(p)) {
+                  nested = true;
+                  break;
+                }
+                p = p.parentNode || p.parentElement || null;
+              }
+              if (nested) continue;
+              const btnText = D.normalizeText(stripIconGlyphsAndLigatures(readNodeTextFast(btn)));
+              if (!btnText) continue;
+              const idx = remaining.indexOf(btnText);
+              if (idx >= 0) {
+                remaining = (remaining.slice(0, idx) + ' ' + remaining.slice(idx + btnText.length))
+                  .replace(/\s+/g, ' ')
+                  .trim();
+              }
+            }
+            if (!remaining || EMPTY_TURN_CHROME_RE.test(remaining)) return true;
+          }
+        } catch (_) {}
+      }
     }
     return false;
   }
 
+  function isLatestTurnEmpty(turns) {
+    if (!Array.isArray(turns) || turns.length === 0) return false;
+    return isTurnNodeEmpty(turns[turns.length - 1]);
+  }
+
+  function isContinueLikePromptText(rawText, settings) {
+    const norm = D.normalizeText(rawText || '');
+    if (!norm || norm.length > 80) return false;
+    const configuredPrompts = [
+      settings && settings.missingChipContinuePrompt,
+      settings && settings.stallAutoRecoverPrompt,
+      D.DEFAULT_SETTINGS && D.DEFAULT_SETTINGS.missingChipContinuePrompt,
+      D.DEFAULT_SETTINGS && D.DEFAULT_SETTINGS.stallAutoRecoverPrompt
+    ];
+    for (let i = 0; i < configuredPrompts.length; i++) {
+      const p = D.normalizeText(configuredPrompts[i] || '');
+      if (p && norm === p) return true;
+    }
+    const continueKws = (
+      (settings && settings.continueKeywords) ||
+      D.DEFAULT_SETTINGS.continueKeywords ||
+      []
+    ).concat((settings && settings.customContinueKeywords) || []);
+    return Boolean(D.matchButtonLabel(norm, continueKws, { maxLen: 48, mode: 'exact' }));
+  }
+
+  function isTurnNodeSubstantive(turnNode, settings) {
+    if (!turnNode || isTurnNodeEmpty(turnNode)) return false;
+    const snap = getTurnTextSnapshot(turnNode, true);
+    const clean = stripIconGlyphsAndLigatures(String(snap.innerText || snap.rawText || '')).trim();
+    if (!clean) return false;
+    if (clean.length <= 320) {
+      const transientKws =
+        (settings && settings.transientErrorKeywords) || D.DEFAULT_SETTINGS.transientErrorKeywords || [];
+      if (D.containsKeyword(clean, transientKws)) return false;
+      if (
+        clean.length <= 24 &&
+        !NON_ERROR_RESOLUTION_RE.test(clean) &&
+        D.containsKeyword(clean, SHORT_ERROR_SIGNALS)
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Counts consecutive trailing continue-like <user-query> entries that yielded NO substantive
+   * new assistant response (missing turn, empty turn, short transient error turn, or identical repeated turn).
+   * Normal multi-step tasks where each "继续" yields a real new answer always return 0.
+   */
+  function countUnproductiveTrailingContinues(turns, userQueries, settings) {
+    if (!Array.isArray(userQueries) || userQueries.length < 2) return 0;
+    const turnList = Array.isArray(turns) ? turns : [];
+    const getTurnBefore = (qNode) => {
+      for (let t = turnList.length - 1; t >= 0; t--) {
+        const turn = turnList[t];
+        if (turn && isNodeBefore(turn, qNode)) return turn;
+      }
+      return null;
+    };
+    let count = 0;
+    for (let i = userQueries.length - 1; i >= 0; i--) {
+      const q = userQueries[i];
+      if (!isContinueLikePromptText(getUserQueryText(q), settings)) {
+        break;
+      }
+      const nextQ = i + 1 < userQueries.length ? userQueries[i + 1] : null;
+      let substantiveTurn = null;
+      for (let t = turnList.length - 1; t >= 0; t--) {
+        const turn = turnList[t];
+        if (!turn) continue;
+        if (!isNodeBefore(q, turn)) continue;
+        if (nextQ && !isNodeBefore(turn, nextQ)) continue;
+        if (isTurnNodeSubstantive(turn, settings)) {
+          substantiveTurn = turn;
+          break;
+        }
+      }
+      if (substantiveTurn) {
+        const prevTurn = getTurnBefore(q);
+        const prevFp = prevTurn ? computeContentFingerprint([prevTurn]) : null;
+        const curFp = computeContentFingerprint([substantiveTurn]);
+        if (!prevFp || !curFp || prevFp !== curFp) {
+          break;
+        }
+      }
+      count += 1;
+    }
+    return count;
+  }
+
   function getUserQueryText(qNode) {
     if (!qNode) return '';
-    return D.normalizeText(readNodeTextFast(qNode));
+    try {
+      if (typeof qNode.querySelector === 'function') {
+        const textNode = qNode.querySelector('.query-text, .query-text-line, .user-query-bubble-with-background p, p');
+        if (textNode) {
+          const inner = D.normalizeText(stripIconGlyphsAndLigatures(readNodeTextFast(textNode)));
+          if (inner) return inner;
+        }
+      }
+    } catch (_) {}
+    return D.normalizeText(stripIconGlyphsAndLigatures(readNodeTextFast(qNode)));
   }
 
   function getLatestUserQueryText(userQueries) {
@@ -1273,10 +1387,152 @@
     return Boolean(last && prev && last.length >= 2 && last === prev);
   }
 
+  const SINGLE_CONTINUATION_PROMPT_RE =
+    /(?:继续|繼續|收尾|剩余|剩餘|下一步|未完成|接续|接續|接着|接著|跑完|修复|修復|修改|写入|寫入|执行|執行|运行|運行|验证|驗證|测试|測試|完成剩余|完成剩餘|一次性|开始|開始|\bcontinue\b|\bproceed\b|\bresume\b|\bremaining\b|\bfinish\b|\bfix\b|\bapply\b|\brun\b|\bexecute\b|\bnext\s+step\b|続行|続ける|残り|修正|実行)/i;
+  const SIDE_SUGGESTION_EXCLUSION_RE =
+    /(?:顺便|順便|另外也可以|要不要顺便|要不要順便|\bby\s+the\s+way\b|\bside\s+note\b|\bexplore\s+another\b)/i;
+  const ARROW_YES_CHIP_RE =
+    /^\s*[↪↳↵↩]\s*(?:yes(?:\s*,?\s*please)?|ok|okay|continue|proceed|继续|繼續|好的(?:[，,\s]*(?:继续|繼續))?)\s*$/i;
+  const CONTINUATION_YES_TEXT_RE =
+    /^\s*[↪↳↵↩]?\s*(?:yes(?:\s*,?\s*please)?|ok|okay|continue|proceed|继续|繼續|好的(?:[，,\s]*(?:继续|繼續))?)\s*$/i;
+  const NON_ARROW_ICON_RE =
+    /\b(?:thumb_up|thumb_down|content_copy|copy|refresh|replay|autorenew|sync|edit|share|more_vert|more_horiz|stop|stop_circle|send|close|delete|mic|volume|flag|report|warning|error)\b/i;
+
+  function hasContinuationArrowVisual(el, rawLabel) {
+    if (typeof rawLabel === 'string' && /^\s*[↪↳↵↩]/.test(rawLabel)) {
+      return true;
+    }
+    if (!el || typeof el.querySelectorAll !== 'function') return false;
+    try {
+      const icons = el.querySelectorAll(
+        'svg, mat-icon, .material-icons, .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .google-symbols'
+      );
+      for (let i = 0; i < icons.length; i++) {
+        const ic = icons[i];
+        if (!ic || ic.hidden === true) continue;
+        const nameAttr =
+          (ic.getAttribute &&
+            (ic.getAttribute('fonticon') ||
+              ic.getAttribute('data-mat-icon-name') ||
+              ic.getAttribute('aria-label'))) ||
+          '';
+        const txt = String(ic.textContent || '').trim();
+        const combined = `${nameAttr} ${txt}`.trim();
+        if (combined && NON_ARROW_ICON_RE.test(combined)) continue;
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function countButtonsInContainer(container) {
+    if (!container || typeof container.querySelectorAll !== 'function') return 1;
+    try {
+      const btns = container.querySelectorAll('button, [role="button"], mat-chip, mat-action-chip, mat-chip-option');
+      let count = 0;
+      for (let i = 0; i < btns.length; i++) {
+        const b = btns[i];
+        if (!b || b.hidden === true) continue;
+        // Skip nested inner buttons inside a parent button/chip
+        let nested = false;
+        let p = b.parentElement || null;
+        let d = 0;
+        while (p && p !== container && d++ < 6) {
+          const pt = (p.tagName || '').toUpperCase();
+          if (pt === 'BUTTON' || pt === 'MAT-CHIP' || pt === 'MAT-ACTION-CHIP' || pt === 'MAT-CHIP-OPTION') {
+            nested = true;
+            break;
+          }
+          p = p.parentElement || null;
+        }
+        if (!nested) count += 1;
+      }
+      return count;
+    } catch (_) {
+      return 1;
+    }
+  }
+
+  function isSingleOptionContinuationBar(el, rawLabel, latestTurn) {
+    if (!el || el.nodeType !== 1) return false;
+    const raw = typeof rawLabel === 'string' ? rawLabel.trim() : '';
+    if (!raw) return false;
+    const hasArrow = hasContinuationArrowVisual(el, raw);
+    if (!hasArrow || !CONTINUATION_YES_TEXT_RE.test(raw)) return false;
+    if (hasNegativeSiblingInGroup(el)) return false;
+
+    let cur = el.parentElement || (el.getRootNode && el.getRootNode().host) || null;
+    let depth = 0;
+    let sawSingleButtonWrapper = false;
+    const visited = new Set();
+    while (cur && cur.nodeType === 1 && depth++ < 5) {
+      if (visited.has(cur)) break;
+      visited.add(cur);
+      const tag = (cur.tagName || '').toUpperCase();
+      if (
+        tag === 'BODY' ||
+        tag === 'HTML' ||
+        tag === 'MAIN' ||
+        tag === 'MODEL-RESPONSE' ||
+        tag === 'MESSAGE-CONTENT' ||
+        (latestTurn && cur === latestTurn)
+      ) {
+        break;
+      }
+      if (tag === 'ELICITATIONS-GROUP') return false;
+      const btnCount = countButtonsInContainer(cur);
+      if (btnCount > 1) return false;
+      sawSingleButtonWrapper = true;
+
+      const queryAttr =
+        (cur.getAttribute &&
+          (cur.getAttribute('data-query') ||
+            cur.getAttribute('data-followup-query') ||
+            cur.getAttribute('data-prompt'))) ||
+        '';
+      const rawText = `${readNodeTextFast(cur)} ${queryAttr}`.replace(/\s+/g, ' ').trim();
+      if (rawText && rawText.length <= 420) {
+        const promptOnly = rawText.split(raw).join(' ').replace(/\s+/g, ' ').trim();
+        if (promptOnly.length >= 4 && SIDE_SUGGESTION_EXCLUSION_RE.test(promptOnly)) {
+          return false;
+        }
+        if (promptOnly.length >= 2 && SINGLE_CONTINUATION_PROMPT_RE.test(promptOnly)) {
+          return true;
+        }
+      }
+      try {
+        cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+      } catch (_) {
+        cur = null;
+      }
+    }
+
+    // Real Gemini DOM often places the single [↳ Yes] pill inside its own footer wrapper
+    // (or directly at the bottom of latestTurn) right below the bold question sentence
+    // (e.g. "现在就把这 4 处底层 Bug 一次性修复...？"). Since any multi-button wrapper already
+    // returned false above, inspect the tail of latestTurn as the fallback context!
+    if (latestTurn) {
+      const turnText = readNodeTextFast(latestTurn).replace(/\s+/g, ' ').trim();
+      if (turnText) {
+        const tail = turnText.slice(-260);
+        const promptTail = tail.split(raw).join(' ').replace(/\s+/g, ' ').trim();
+        if (promptTail && !SIDE_SUGGESTION_EXCLUSION_RE.test(promptTail) && SINGLE_CONTINUATION_PROMPT_RE.test(promptTail)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   function isFollowUpRecommendationCard(el, rawLabel, latestTurn) {
     if (!el || el.nodeType !== 1) return null;
     const strippedLabel = D.stripEdgePunctuation(rawLabel || '');
     if (EXPLICIT_TRUNCATION_CONTINUE_SET.has(strippedLabel)) {
+      return null;
+    }
+    // Single-option Gemini continuation bar (e.g. "继续收尾剩余改动并运行全量测试验证通过" + single [↳ Yes]):
+    // NOT a multi-option recommendation card — allow continuation while still running High-Risk & Completion guards.
+    if (isSingleOptionContinuationBar(el, rawLabel, latestTurn)) {
       return null;
     }
     const isGenericAffirmative = GENERIC_AFFIRMATIVE_CONTINUE_SET.has(strippedLabel);
@@ -2159,7 +2415,14 @@
       return readPromptInputText(el) === cleanText;
     }
 
-    // Contenteditable (e.g. Gemini's Quill .ql-editor inside <rich-textarea>)
+    // Contenteditable (e.g. Gemini's Quill .ql-editor inside <rich-textarea>).
+    // NOTE: Do NOT dispatch synthetic ClipboardEvent('paste') before execCommand('insertText') —
+    // Quill processes paste asynchronously via setTimeout, which causes a double insert ("继续继续")!
+    const normWs = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+    const targetNorm = normWs(cleanText);
+    if (normWs(readPromptInputText(el)) === targetNorm) {
+      return true;
+    }
     let insertedByCommand = false;
     if (d && typeof d.execCommand === 'function') {
       try {
@@ -2172,13 +2435,16 @@
             sel.addRange(range);
           }
         }
+        if (readPromptInputText(el).length > 0) {
+          try { d.execCommand('delete', false, null); } catch (_) {}
+        }
         insertedByCommand = Boolean(d.execCommand('insertText', false, cleanText));
       } catch (_) {
         insertedByCommand = false;
       }
     }
 
-    if (!insertedByCommand || readPromptInputText(el) !== cleanText) {
+    if (!insertedByCommand || normWs(readPromptInputText(el)) !== targetNorm) {
       if (el.classList && typeof el.classList.remove === 'function') {
         try {
           el.classList.remove('ql-blank');
@@ -2191,9 +2457,16 @@
       if (/\bql-editor\b/i.test(cls) && d && typeof d.createElement === 'function') {
         try {
           el.textContent = '';
-          const p = d.createElement('p');
-          p.textContent = cleanText;
-          el.appendChild(p);
+          const lines = cleanText.split(/\r?\n/);
+          for (let li = 0; li < lines.length; li++) {
+            const p = d.createElement('p');
+            if (lines[li]) {
+              p.textContent = lines[li];
+            } else {
+              p.appendChild(d.createElement('br'));
+            }
+            el.appendChild(p);
+          }
         } catch (_) {
           el.textContent = cleanText;
         }
@@ -2205,7 +2478,7 @@
       dispatchSyntheticEvent(el, 'change', w);
     }
 
-    return readPromptInputText(el) === cleanText;
+    return normWs(readPromptInputText(el)) === targetNorm;
   }
 
   function dispatchEnterKey(el, win) {
@@ -2249,11 +2522,18 @@
 
   const TRANSIENT_ERROR_CONTAINER_SELECTORS = [
     '[role="alert"]',
+    '[role="status"]',
     'mat-snack-bar-container',
+    'error-card',
+    'error-banner',
+    'bard-error',
+    'response-error',
     '.error-message',
     '.error-container',
     '.error-card',
     '.error-banner',
+    '.error-box',
+    '.inline-error',
     '.response-error',
     '.tool-call-error',
     '.mcp-error',
@@ -2397,10 +2677,17 @@
       if (!container || typeof container.querySelectorAll !== 'function') return null;
       const roots = collectSearchRoots(container, []);
       const btns = queryAllFromRoots(roots, 'button, [role="button"]', []);
+      let iconFallback = null;
       for (const btn of btns) {
-        if (isRetryButtonElement(btn, doc, win)) return btn;
+        if (!isRetryButtonElement(btn, doc, win)) continue;
+        // Prefer explicit labeled retry button (e.g. "Try again" / "重试") over small reload icon
+        const lbl = getElementLabel(btn);
+        if (lbl && D.matchButtonLabel(lbl, RETRY_BUTTON_KEYWORDS, { maxLen: 40, mode: 'exact_or_contains' })) {
+          return btn;
+        }
+        if (!iconFallback) iconFallback = btn;
       }
-      return null;
+      return iconFallback;
     };
 
     const direct = scanContainer(node);
@@ -2410,7 +2697,7 @@
     try {
       parent = node.parentElement || (node.getRootNode && node.getRootNode().host) || null;
     } catch (_) {}
-    for (let depth = 0; depth < 2 && parent; depth++) {
+    for (let depth = 0; depth < 4 && parent; depth++) {
       const tag = (parent.tagName || '').toUpperCase();
       if (tag === 'BODY' || tag === 'HTML' || tag === 'MAIN') break;
       const hit = scanContainer(parent);
@@ -2463,7 +2750,7 @@
     }
   }
 
-  function findStandaloneErrorWithReload(doc, win, searchRoots, turns, settings) {
+  function findStandaloneErrorWithReload(doc, win, searchRoots, turns, settings, userQueries) {
     if (!doc) return null;
     const roots = Array.isArray(searchRoots) ? searchRoots : collectSearchRoots(doc.body || doc, []);
     // Reuse cached INTERACTIVE_SELECTOR results when inside ScanContext to avoid an extra full-DOM QSA
@@ -2484,41 +2771,67 @@
       btns = queryAllFromRoots(roots, 'button, [role="button"]', []);
     }
     const transientKws = (settings && settings.transientErrorKeywords) || D.DEFAULT_SETTINGS.transientErrorKeywords || [];
+    const SOFT_RETRY_LATER_KWS = new Set([
+      'try again later',
+      '稍后再试',
+      '稍後再試',
+      'しばらくしてから'
+    ]);
     const quotaKws = ((settings && settings.quotaErrorKeywords) || D.DEFAULT_SETTINGS.quotaErrorKeywords || [])
       .concat((settings && settings.customQuotaErrorKeywords) || []);
+    const hardQuotaKws = quotaKws.filter((k) => !SOFT_RETRY_LATER_KWS.has(D.normalizeText(k)));
 
     const hasMultiTurns = Array.isArray(turns) && turns.length > 1;
+    const queries = Array.isArray(userQueries) ? userQueries : [];
+    const hasPendingQueryAfterTurn =
+      Array.isArray(turns) && turns.length > 0 && hasPendingUserQueryAfterLatestTurn(turns, queries);
     for (let i = btns.length - 1; i >= 0; i--) {
       const btn = btns[i];
       if (!btn || isIgnoredAncestor(btn)) continue;
       // Short-circuit historical turns BEFORE isStopButtonElement / isElementVisible / isRetryButtonElement
       if (hasMultiTurns && isInsideOlderTurn(btn, turns)) continue;
+      if (hasPendingQueryAfterTurn && isBeforeLatestUserQuery(btn, queries)) continue;
       if (isStopButtonElement(btn)) continue;
       if (!isElementVisible(btn, win, doc, { relaxHiddenLayout: true })) continue;
       if (!isRetryButtonElement(btn, doc, win)) continue;
 
-      // Inspect surrounding wrapper (depth <= 2) for right-side / inline error badge + reload icon
+      // Inspect surrounding wrapper (depth <= 5) for right-side / inline error card + Try again / reload button
       let cur = null;
       try {
         cur = btn.parentElement || (btn.getRootNode && btn.getRootNode().host) || null;
       } catch (_) {}
-      for (let depth = 0; depth < 2 && cur; depth++) {
+      for (let depth = 0; depth < 5 && cur; depth++) {
         const tag = (cur.tagName || '').toUpperCase();
         if (tag === 'BODY' || tag === 'HTML' || tag === 'MAIN') break;
         const explicitErr = hasExplicitErrorContainerHint(cur);
-        if (!explicitErr && (tag === 'MODEL-RESPONSE' || tag === 'MESSAGE-CONTENT')) break;
-        if (!explicitErr) {
-          const curCls =
-            typeof cur.className === 'string'
-              ? cur.className
-              : (cur.getAttribute && cur.getAttribute('class')) || '';
-          if (/\b(model-response|response-container|markdown)\b/i.test(curCls)) break;
-        }
+        const curCls =
+          typeof cur.className === 'string'
+            ? cur.className
+            : (cur.getAttribute && cur.getAttribute('class')) || '';
+        const isTurnWrapper =
+          tag === 'MODEL-RESPONSE' ||
+          tag === 'MESSAGE-CONTENT' ||
+          /\b(model-response|response-container|markdown)\b/i.test(curCls);
         const rawTxt = stripIconGlyphsAndLigatures(readNodeTextFast(cur));
+        // If we reached a turn container that holds a long normal reply, stop climbing;
+        // if the entire turn container is just a short error card (e.g. "An error occurred Try again"),
+        // still allow matching explicit transient error phrases!
+        if (!explicitErr && isTurnWrapper && (!rawTxt || rawTxt.length > 240)) break;
         if (rawTxt && rawTxt.length <= 240) {
-          if (D.containsKeyword(rawTxt, quotaKws)) return null;
+          if (D.containsKeyword(rawTxt, hardQuotaKws)) return null;
           let kwHit = D.containsKeyword(rawTxt, transientKws);
-          if (!kwHit && rawTxt.length <= 28 && !NON_ERROR_RESOLUTION_RE.test(rawTxt)) {
+          if (kwHit && !explicitErr && isTurnWrapper) {
+            let hasProseBlock = false;
+            try {
+              hasProseBlock = Boolean(
+                typeof cur.querySelector === 'function' && cur.querySelector('p, pre, code, ul, ol')
+              );
+            } catch (_) {}
+            if (hasProseBlock && NON_ERROR_RESOLUTION_RE.test(rawTxt)) {
+              kwHit = null;
+            }
+          }
+          if (!kwHit && !isTurnWrapper && rawTxt.length <= 28 && !NON_ERROR_RESOLUTION_RE.test(rawTxt)) {
             let hasProseBlock = false;
             try {
               hasProseBlock = Boolean(
@@ -2532,15 +2845,17 @@
             }
           }
           if (kwHit) {
+            const preferredBtn = findRetryButtonNear(cur, doc, win) || btn;
             return {
               kind: 'right_error_reload',
               detail: kwHit,
               container: cur,
-              retryBtn: btn,
+              retryBtn: preferredBtn,
               dismissBtn: findDismissButtonInside(cur, doc, win)
             };
           }
         }
+        if (isTurnWrapper) break;
         try {
           cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
         } catch (_) {
@@ -2692,9 +3007,15 @@
     computeResponseFingerprint,
     computeContentFingerprint,
     getLatestResponseText,
+    isTurnNodeEmpty,
     isLatestTurnEmpty,
+    isContinueLikePromptText,
+    isTurnNodeSubstantive,
+    countUnproductiveTrailingContinues,
+    getUserQueryText,
     getLatestUserQueryText,
     hasConsecutiveDuplicateUserQuery,
+    isSingleOptionContinuationBar,
     isFollowUpRecommendationCard,
     extractActionRiskContext,
     detectHighRiskAction,

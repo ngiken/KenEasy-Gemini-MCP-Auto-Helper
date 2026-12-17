@@ -1354,8 +1354,8 @@ function runTests(test) {
     assert.strictEqual(surveyYes.clickCount, 0);
     assert.strictEqual(confirmDelete.clickCount, 0);
 
-    // 3) Actual Gemini follow-up chip "↪ Yes" at bottom of conversation MUST be clicked
-    const yesChip = doc.createElement('button', { className: 'follow-up-chip', text: '↪ Yes' });
+    // 3) Actual Gemini explicit continue chip "↪ Yes, continue" at bottom of conversation MUST be clicked
+    const yesChip = doc.createElement('button', { className: 'follow-up-chip', text: '↪ Yes, continue' });
     doc.body.appendChild(yesChip);
 
     now += 2500;
@@ -1541,8 +1541,8 @@ function runTests(test) {
     const { doc, win } = createMockEnv();
     let now = 500000;
 
-    // 1) Completion cue + follow-up confirmation prompt with ↪ Yes chip -> MUST click (when high-risk gate is not blocking)
-    const yesChip = doc.createElement('button', { className: 'follow-up-chip', text: '↪ Yes' });
+    // 1) Completion cue + follow-up confirmation prompt with ↪ Yes, continue chip -> MUST click (when high-risk gate is not blocking)
+    const yesChip = doc.createElement('button', { className: 'follow-up-chip', text: '↪ Yes, continue' });
     addTurn(doc, '所有测试均已通过！全部完成。需要我继续下一步把改动推送到远程仓库吗？', [yesChip]);
 
     const engine = new GmahEngine({ doc, win, now: () => now, settings: { stopOnHighRiskActions: false } });
@@ -1785,12 +1785,13 @@ function runTests(test) {
       const rootEl = hud.mount();
       assert.ok(rootEl && doc.getElementById('gmah-hud'));
 
-      // Simplified v4.0.0 HUD has 7 core rows (including Silent Audio anti-freeze & opt-in Auto-Branch) + prominent "详细设置" button opening top-right popup
+      // Simplified v4.3.1 HUD has 8 core rows (including Silent Audio, 3-state Handoff, Model Lock & opt-in Auto-Branch) + prominent "详细设置" button opening top-right popup
       const rows = rootEl.querySelectorAll('.gmah-row');
-      assert.strictEqual(rows.length, 7, 'Simplified HUD must have 7 core control rows');
+      assert.strictEqual(rows.length, 8, 'Simplified HUD must have 8 core control rows');
       assert.ok(rows[4].textContent.includes('静音防休眠'));
-      assert.ok(rows[5].textContent.includes('默认模型'));
-      assert.ok(rows[6].textContent.includes('报错新分支'));
+      assert.ok(rows[5].textContent.includes('总结换新对话'));
+      assert.ok(rows[6].textContent.includes('默认模型'));
+      assert.ok(rows[7].textContent.includes('报错新分支'));
 
       const settingsBtn = rootEl.querySelector('.gmah-action-settings');
       assert.ok(settingsBtn && settingsBtn.textContent.includes('详细设置'));
@@ -1915,7 +1916,7 @@ function runTests(test) {
       // Version badge check
       const betaBadge = rootEl.querySelector('.gmah-badge-beta');
       assert.ok(betaBadge, 'HUD must contain .gmah-badge-beta element');
-      assert.strictEqual(betaBadge.textContent, '4.3.0');
+      assert.strictEqual(betaBadge.textContent, '5.0.0');
 
       // Restored initial position
       assert.strictEqual(rootEl.style.left, '200px');
@@ -2145,7 +2146,7 @@ function runTests(test) {
     // 3) Restored-tab / 2nd-browser protection: ignoreStaleInitialContinue ignores pre-existing chips until user prompts
     const restoredEnv = createMockEnv('https://gemini.google.com/app/restored-chat');
     let t = 100000;
-    const oldChip = restoredEnv.doc.createElement('button', { className: 'follow-up-chip', text: '↪ Yes' });
+    const oldChip = restoredEnv.doc.createElement('button', { className: 'follow-up-chip', text: '↪ Continue' });
     addTurn(restoredEnv.doc, '昨天的对话内容，要继续吗？', [oldChip]);
 
     const restoredEngine = new GmahEngine({
@@ -2169,7 +2170,7 @@ function runTests(test) {
     // After user sends a new prompt and a new chip renders, it clicks normally
     oldChip.remove();
     restoredEngine.onUserManualPrompt();
-    const newChip = restoredEnv.doc.createElement('button', { className: 'follow-up-chip', text: '↪ Yes' });
+    const newChip = restoredEnv.doc.createElement('button', { className: 'follow-up-chip', text: '↪ Continue' });
     addTurn(restoredEnv.doc, '新的任务阶段完成，是否继续下一步？', [newChip]);
     t += 2500;
     const rActive = restoredEngine.scanOnce();

@@ -19,6 +19,9 @@
   const R =
     root.GMAH_RECOVERY_FLOWS ||
     (typeof require === 'function' ? require('./src/recovery-flows.js') : null);
+  const H =
+    root.GMAH_HANDOFF_FLOWS ||
+    (typeof require === 'function' ? require('./src/handoff-flow.js') : null);
 
   if (!D || !C || !Q || !K || !M || !R) {
     throw new Error('GMAH dependencies must be loaded before content.js');
@@ -81,8 +84,10 @@
     computeContentFingerprint,
     getLatestResponseText,
     isLatestTurnEmpty,
+    countUnproductiveTrailingContinues,
     getLatestUserQueryText,
     hasConsecutiveDuplicateUserQuery,
+    isSingleOptionContinuationBar,
     isFollowUpRecommendationCard,
     extractActionRiskContext,
     detectHighRiskAction,
@@ -102,7 +107,7 @@
     findNativeBranchButton
   } = Q;
 
-  const { SilentAudioKeepalive } = K;
+  const { SilentAudioKeepalive, WebRtcLoopbackKeepalive, WorkerHeartbeatKeepalive } = K;
 
   const {
     MODEL_REVERT_WINDOW_MS,
@@ -153,6 +158,7 @@
         typeof D.sanitizeChatOverridesMap === 'function'
           ? D.sanitizeChatOverridesMap(opts.chatOverrides)
           : {};
+      this.pendingChatOverrideWrites = new Map();
       this.settings =
         typeof D.resolveEffectiveSettings === 'function'
           ? D.resolveEffectiveSettings(this.globalSettings, this.getCurrentChatOverride())
@@ -165,6 +171,8 @@
       this.clickAttempts = new Map(); // el -> { kind, count, lastAttemptAt, label, tier }
       this.initialStaleTurnFp = null;
       this.handledFallbackTurnFps = new Set();
+      this.handledContinueTurns = typeof WeakSet === 'function' ? new WeakSet() : null;
+      this.handledErrorContainers = typeof WeakSet === 'function' ? new WeakSet() : null;
       this.missingChipContinue = null;
       this.pendingPromptSendVerify = null;
 
@@ -174,6 +182,7 @@
 
       // Transient UI / server / MCP error auto-recovery & optional >10 auto-branch state
       this.consecutiveErrorCount = 0;
+      this.errorContinueSendCount = 0;
       this.errorBranchCount = 0;
       this.lastErrorRecoverAt = 0;
       this.lastErrorTurnFp = null;
@@ -234,12 +243,28 @@
       this.lastNarrowDeferLogAt = 0;
       this.lastModelSuccessTurnFp = null;
       this.lastUserInteractionAt = 0;
+      this.composerEmptyFocusSinceAt = 0;
+      this.lastHandledHighDemandFp = null;
+      this.cdpState = 'off'; // 'off' | 'active' | 'permission_needed'
       this.manualStopBlocked = false;
       this.manualStopAt = 0;
       this.manualStopTurnFp = null;
       this.manualStopUserQueryCount = 0;
 
-      // Silent Audio Keepalive (optional anti-freeze Web Audio stream)
+      // Auto-summarize & handoff to fresh chat state
+      this.handoffFlow = null;
+      this.pendingNewChatHandoff = null;
+      this.handoffPromptActive = false;
+      this.handoffDeferredTurns = 0;
+      this.handoffDismissedForTurnCount = 0;
+      this.handoffTurnCount = 0;
+      this.handoffEstimatedTokens = 0;
+      this.handoffPressurePct = 0;
+      this.detectedHandoffMcpName = '';
+      this.lastHandoffSummaryText = '';
+      this.handoffAutoTriggeredFp = null;
+      this.handoffNavigatedFp = null;
+      this.onHandoffNavigate = typeof opts.onHandoffNavigate === 'function' ? opts.onHandoffNavigate : null;
       this.silentAudioState = 'off';
       this.silentAudio = new SilentAudioKeepalive(this.win, (nextState) => {
         const prevState = this.silentAudioState;
@@ -275,6 +300,7 @@
         this.statusVars = null;
         this.lastStatusText = this.tr('hudStatusBreaker', { reason });
       }
+      this.syncDisabledDomFlag();
     }
 
     safeNow() {
@@ -393,6 +419,17 @@
         }
         if (!Number.isFinite(this.errorBranchFlow.phaseAt) || this.errorBranchFlow.phaseAt > now) {
           this.errorBranchFlow.phaseAt = now;
+        }
+      }
+      if (this.handoffFlow) {
+        if (!Number.isFinite(this.handoffFlow.startedAt) || this.handoffFlow.startedAt > now) {
+          this.handoffFlow.startedAt = now;
+        }
+        if (!Number.isFinite(this.handoffFlow.phaseAt) || this.handoffFlow.phaseAt > now) {
+          this.handoffFlow.phaseAt = now;
+        }
+        if (!Number.isFinite(this.handoffFlow.lastActivityAt) || this.handoffFlow.lastActivityAt > now) {
+          this.handoffFlow.lastActivityAt = now;
         }
       }
       if (this.clickAttempts && this.clickAttempts.size > 0) {
@@ -566,7 +603,26 @@
         consecutiveErrorCount: this.consecutiveErrorCount,
         errorBranchCount: this.errorBranchCount,
         errorRecoverActive: Boolean(this.errorContinueFlow || this.errorBranchFlow),
+        handoffMode:
+          typeof this.getHandoffMode === 'function'
+            ? this.getHandoffMode()
+            : (this.settings && this.settings.handoffMode) || 'semi',
+        handoffTurnCount: this.handoffTurnCount || 0,
+        handoffTurnThreshold:
+          typeof this.getHandoffTurnThreshold === 'function'
+            ? this.getHandoffTurnThreshold()
+            : (this.settings && this.settings.handoffTurnThreshold) || 15,
+        handoffPressurePct: this.handoffPressurePct || 0,
+        handoffPressureThreshold:
+          typeof this.getHandoffPressureThreshold === 'function'
+            ? this.getHandoffPressureThreshold()
+            : (this.settings && this.settings.handoffPressureThreshold) || 75,
+        handoffMcpName: (this.settings && this.settings.handoffMcpName) || '',
+        detectedHandoffMcpName: this.detectedHandoffMcpName || '',
+        handoffPromptActive: Boolean(this.handoffPromptActive),
+        handoffFlowActive: Boolean(this.handoffFlow || this.pendingNewChatHandoff),
         silentAudioState: this.silentAudioState || 'off',
+        cdpState: this.cdpState || 'off',
         lastStatusText: this.lastStatusText,
         circuitBreaker: Object.assign({}, this.circuitBreaker),
         logs: this.logs.slice()
@@ -651,10 +707,22 @@
       if (!this.doc || !this.doc.documentElement) return;
       try {
         const rootEl = this.doc.documentElement;
-        if (!this.settings.enabled) {
-          if (typeof rootEl.setAttribute === 'function') {
-            rootEl.setAttribute('data-gmah-disabled', '1');
+        const setOrRemove = (attr, blocked) => {
+          if (blocked) {
+            if (typeof rootEl.setAttribute === 'function') rootEl.setAttribute(attr, '1');
+          } else if (typeof rootEl.removeAttribute === 'function') {
+            rootEl.removeAttribute(attr);
           }
+        };
+        const extDisabled = !this.settings.enabled;
+        const allowBlocked = Boolean(extDisabled || !this.settings.autoAllow);
+        const continueBlocked = Boolean(extDisabled || !this.settings.autoContinue);
+        const modelLockBlocked = Boolean(extDisabled || !this.settings.modelLockEnabled);
+        setOrRemove('data-gmah-disabled', extDisabled);
+        setOrRemove('data-gmah-allow-disabled', allowBlocked);
+        setOrRemove('data-gmah-continue-disabled', continueBlocked);
+        setOrRemove('data-gmah-model-lock-disabled', modelLockBlocked);
+        if (extDisabled || (allowBlocked && continueBlocked && modelLockBlocked)) {
           // Strip any lingering MAIN-world click/fill target tokens so in-flight scripts cannot fire
           if (typeof this.doc.querySelectorAll === 'function') {
             const roots = collectSearchRoots(this.doc.body || this.doc, []);
@@ -668,8 +736,6 @@
               } catch (_) {}
             }
           }
-        } else if (typeof rootEl.removeAttribute === 'function') {
-          rootEl.removeAttribute('data-gmah-disabled');
         }
       } catch (_) {}
     }
@@ -685,6 +751,20 @@
           !(this.circuitBreaker && this.circuitBreaker.tripped)
       );
       return this.silentAudio.sync(shouldRun);
+    }
+
+    setCdpState(nextState) {
+      const normalized =
+        nextState === 'active' || nextState === 'permission_needed' ? nextState : 'off';
+      if (this.cdpState === normalized) return;
+      const prev = this.cdpState;
+      this.cdpState = normalized;
+      if (normalized === 'active' && prev !== 'active') {
+        this.addLog(this.tr('logCdpAttached'));
+      } else if (normalized === 'off' && prev === 'active') {
+        this.addLog(this.tr('logCdpDetached'));
+      }
+      this.emitState();
     }
 
     notifyUserGestureForAudio() {
@@ -715,10 +795,19 @@
         this.stallRecovery = null;
         this.stallRecoveryBlockedFp = null;
         this.missingChipContinue = null;
-        this.pendingPromptSendVerify = null;
+        if (this.pendingPromptSendVerify && !this.pendingPromptSendVerify.manual) {
+          this.pendingPromptSendVerify = null;
+        }
         this.pendingHumanAction = null;
         this.errorContinueFlow = null;
         this.errorBranchFlow = null;
+        if (this.handoffFlow && !this.handoffFlow.manual) {
+          this.handoffFlow = null;
+        }
+        if (this.pendingNewChatHandoff && !this.pendingNewChatHandoff.manual) {
+          this.pendingNewChatHandoff = null;
+        }
+        this.handoffPromptActive = false;
         this.clickAttempts.clear();
         if (this.modelGuard && !this.modelGuard.manual) {
           this.resetModelGuardState(true);
@@ -727,10 +816,20 @@
         if (!this.settings.autoContinue) {
           this.missingChipContinue = null;
           this.errorContinueFlow = null;
+          if (this.stallRecovery && !this.stallRecovery.manual) {
+            this.stallRecovery = null;
+            this.stallRecoveryBlockedFp = null;
+          }
           if (this.pendingHumanAction && this.pendingHumanAction.kind === 'continue') {
             this.pendingHumanAction = null;
           }
-          if (this.pendingPromptSendVerify && this.pendingPromptSendVerify.source === 'missing_chip') {
+          if (
+            this.pendingPromptSendVerify &&
+            !this.pendingPromptSendVerify.manual &&
+            !this.pendingPromptSendVerify.handoff &&
+            this.pendingPromptSendVerify.source !== 'manual_stall_recover' &&
+            this.pendingPromptSendVerify.source !== 'handoff'
+          ) {
             this.pendingPromptSendVerify = null;
           }
           for (const [el, entry] of Array.from(this.clickAttempts.entries())) {
@@ -738,6 +837,9 @@
               this.clickAttempts.delete(el);
             }
           }
+        }
+        if (!this.settings.autoTypeContinueWhenNoChip) {
+          this.missingChipContinue = null;
         }
         if (!this.settings.autoAllow) {
           if (this.pendingHumanAction && this.pendingHumanAction.kind === 'allow') {
@@ -749,12 +851,38 @@
             }
           }
         }
+        if (!this.settings.autoErrorRecoverEnabled) {
+          this.errorContinueFlow = null;
+          this.errorBranchFlow = null;
+          if (this.pendingPromptSendVerify && this.pendingPromptSendVerify.source === 'error_recover') {
+            this.pendingPromptSendVerify = null;
+          }
+        }
+        if (!this.settings.autoBranchOnRepeatedError) {
+          this.errorBranchFlow = null;
+        }
         if (!this.settings.stallAutoRecoverEnabled && this.stallRecovery && !this.stallRecovery.manual) {
           this.stallRecovery = null;
           this.stallRecoveryBlockedFp = null;
         }
-        if (!this.settings.modelLockEnabled && this.modelGuard && !this.modelGuard.manual) {
+        if ((!this.settings.modelLockEnabled || !this.settings.preferredModel) && this.modelGuard && !this.modelGuard.manual) {
           this.resetModelGuardState(true);
+        }
+        if (this.settings.handoffMode === 'off') {
+          if (this.handoffFlow && !this.handoffFlow.manual) {
+            this.handoffFlow = null;
+          }
+          if (this.pendingNewChatHandoff && !this.pendingNewChatHandoff.manual) {
+            this.pendingNewChatHandoff = null;
+          }
+          this.handoffPromptActive = false;
+          if (
+            this.pendingPromptSendVerify &&
+            !this.pendingPromptSendVerify.manual &&
+            (this.pendingPromptSendVerify.handoff || this.pendingPromptSendVerify.source === 'handoff')
+          ) {
+            this.pendingPromptSendVerify = null;
+          }
         }
         if (!this.settings.stallAlertEnabled && this.stallAlertActive) {
           this.stallAlertActive = false;
@@ -786,12 +914,27 @@
       const pruneKeys = Array.isArray(D.CHAT_OVERRIDE_KEYS)
         ? D.CHAT_OVERRIDE_KEYS
         : ['enabled', 'autoAllow', 'autoContinue', 'backgroundMode', 'silentAudioKeepalive', 'modelLockEnabled'];
+      const isTargetedPatch = Boolean(partial && typeof partial === 'object' && Object.keys(partial).length <= 3);
+      const prunePendingWriteField = (chatKey, field, matchFn) => {
+        if (!this.pendingChatOverrideWrites || typeof this.pendingChatOverrideWrites.get !== 'function') return;
+        const pEntry = this.pendingChatOverrideWrites.get(chatKey);
+        if (!pEntry || !pEntry.override || typeof pEntry.override !== 'object') return;
+        if (matchFn(pEntry.override[field])) {
+          const nextOv = Object.assign({}, pEntry.override);
+          delete nextOv[field];
+          if (typeof D.hasChatOverrideChanges === 'function' && !D.hasChatOverrideChanges(nextOv)) {
+            this.pendingChatOverrideWrites.delete(chatKey);
+          } else {
+            this.pendingChatOverrideWrites.set(chatKey, { seq: pEntry.seq, override: nextOv });
+          }
+        }
+      };
       if (partial && typeof partial === 'object' && this.chatOverrides && typeof this.chatOverrides === 'object') {
         for (const key of pruneKeys) {
           if (
             Object.prototype.hasOwnProperty.call(partial, key) &&
             partial[key] === false &&
-            prevGlobal[key] !== false
+            (prevGlobal[key] !== false || isTargetedPatch)
           ) {
             for (const chatKey of Object.keys(this.chatOverrides)) {
               const ov = this.chatOverrides[chatKey];
@@ -802,6 +945,34 @@
                 }
                 overridesPruned = true;
               }
+              prunePendingWriteField(chatKey, key, (v) => v === true);
+            }
+            if (this.pendingChatOverrideWrites && typeof this.pendingChatOverrideWrites.keys === 'function') {
+              for (const chatKey of Array.from(this.pendingChatOverrideWrites.keys())) {
+                prunePendingWriteField(chatKey, key, (v) => v === true);
+              }
+            }
+          }
+        }
+        if (
+          Object.prototype.hasOwnProperty.call(partial, 'handoffMode') &&
+          partial.handoffMode === 'off' &&
+          (prevGlobal.handoffMode !== 'off' || isTargetedPatch)
+        ) {
+          for (const chatKey of Object.keys(this.chatOverrides)) {
+            const ov = this.chatOverrides[chatKey];
+            if (ov && typeof ov === 'object' && ov.handoffMode && ov.handoffMode !== 'off') {
+              delete ov.handoffMode;
+              if (typeof D.hasChatOverrideChanges === 'function' && !D.hasChatOverrideChanges(ov)) {
+                delete this.chatOverrides[chatKey];
+              }
+              overridesPruned = true;
+            }
+            prunePendingWriteField(chatKey, 'handoffMode', (v) => Boolean(v && v !== 'off'));
+          }
+          if (this.pendingChatOverrideWrites && typeof this.pendingChatOverrideWrites.keys === 'function') {
+            for (const chatKey of Array.from(this.pendingChatOverrideWrites.keys())) {
+              prunePendingWriteField(chatKey, 'handoffMode', (v) => Boolean(v && v !== 'off'));
             }
           }
         }
@@ -897,10 +1068,21 @@
             changed = true;
           }
         } else if (typeof val === 'string') {
-          const clean =
-            typeof D.sanitizeModelName === 'function'
-              ? D.sanitizeModelName(val, '')
-              : val.trim();
+          let clean = val.trim();
+          if (key === 'handoffMode') {
+            const hm = clean.toLowerCase();
+            if (hm !== 'off' && hm !== 'semi' && hm !== 'auto') continue;
+            clean = hm;
+          } else if (key === 'handoffMcpName') {
+            clean = clean.replace(/[\r\n]+/g, ' ').trim().replace(/^@+/, '').trim().slice(0, 80);
+          } else if (key === 'preferredThinkingLevel') {
+            clean =
+              typeof D.sanitizeThinkingLevel === 'function'
+                ? D.sanitizeThinkingLevel(val)
+                : clean;
+          } else if (typeof D.sanitizeModelName === 'function') {
+            clean = D.sanitizeModelName(val, '');
+          }
           const globalVal = typeof this.globalSettings[key] === 'string' ? this.globalSettings[key] : '';
           if (clean === globalVal) {
             if (Object.prototype.hasOwnProperty.call(current, key)) {
@@ -933,9 +1115,24 @@
 
       if (typeof D.hasChatOverrideChanges === 'function' && D.hasChatOverrideChanges(current)) {
         current.updatedAt = this.safeNow();
-        this.chatOverrides[this.conversationKey] = D.sanitizeChatOverride(current);
+        const sanitizedEntry = D.sanitizeChatOverride(current);
+        this.chatOverrides[this.conversationKey] = sanitizedEntry;
+        if (persist && changed && this.pendingChatOverrideWrites && typeof this.pendingChatOverrideWrites.set === 'function') {
+          const prevEntry = this.pendingChatOverrideWrites.get(this.conversationKey);
+          this.pendingChatOverrideWrites.set(this.conversationKey, {
+            seq: ((prevEntry && prevEntry.seq) || 0) + 1,
+            override: sanitizedEntry
+          });
+        }
       } else {
         delete this.chatOverrides[this.conversationKey];
+        if (persist && changed && this.pendingChatOverrideWrites && typeof this.pendingChatOverrideWrites.set === 'function') {
+          const prevEntry = this.pendingChatOverrideWrites.get(this.conversationKey);
+          this.pendingChatOverrideWrites.set(this.conversationKey, {
+            seq: ((prevEntry && prevEntry.seq) || 0) + 1,
+            override: null
+          });
+        }
       }
 
       this.recomputeEffectiveSettings();
@@ -976,6 +1173,13 @@
       const hadOverride = this.hasChatOverride();
       const wasEmergency = this.circuitBreaker.tripped && this.circuitBreaker.reasonCode === 'emergency_stop';
       delete this.chatOverrides[this.conversationKey];
+      if (persist && hadOverride && this.pendingChatOverrideWrites && typeof this.pendingChatOverrideWrites.set === 'function') {
+        const prevEntry = this.pendingChatOverrideWrites.get(this.conversationKey);
+        this.pendingChatOverrideWrites.set(this.conversationKey, {
+          seq: ((prevEntry && prevEntry.seq) || 0) + 1,
+          override: null
+        });
+      }
       this.recomputeEffectiveSettings();
       this.applyEffectiveSettingsSideEffects(prevStallAlert);
       if (persist && hadOverride) {
@@ -994,10 +1198,24 @@
 
     setChatOverridesMap(rawMap) {
       const prevStallAlert = this.settings ? this.settings.stallAlertEnabled : true;
-      this.chatOverrides =
+      const sanitizedMap =
         typeof D.sanitizeChatOverridesMap === 'function'
           ? D.sanitizeChatOverridesMap(rawMap)
           : {};
+      if (this.pendingChatOverrideWrites && this.pendingChatOverrideWrites.size > 0) {
+        for (const [key, entry] of Array.from(this.pendingChatOverrideWrites.entries())) {
+          if (!entry) continue;
+          if (entry.override && typeof D.hasChatOverrideChanges === 'function' && D.hasChatOverrideChanges(entry.override)) {
+            sanitizedMap[key] = D.sanitizeChatOverride(entry.override);
+          } else {
+            delete sanitizedMap[key];
+          }
+        }
+      }
+      this.chatOverrides =
+        typeof D.sanitizeChatOverridesMap === 'function'
+          ? D.sanitizeChatOverridesMap(sanitizedMap)
+          : sanitizedMap;
       this.recomputeEffectiveSettings();
       this.applyEffectiveSettingsSideEffects(prevStallAlert);
 
@@ -1017,7 +1235,7 @@
       }
     }
 
-    triggerMainWorldClick(el, attempt, kind, label) {
+    triggerMainWorldClick(el, attempt, kind, label, guardOpts) {
       if (!el || !this.onMainWorldClick) return false;
       const target = resolveClickTarget(el, attempt);
       if (!target || typeof target.setAttribute !== 'function') return false;
@@ -1029,7 +1247,9 @@
         return false;
       }
       try {
-        this.onMainWorldClick({ token, attempt: Number(attempt) || 2, kind: kind || 'click', label: label || '' });
+        const payload = { token, attempt: Number(attempt) || 2, kind: kind || 'click', label: label || '' };
+        if (guardOpts && typeof guardOpts === 'object') payload.guardOpts = guardOpts;
+        this.onMainWorldClick(payload);
         return true;
       } catch (_) {
         try {
@@ -1039,7 +1259,7 @@
       }
     }
 
-    triggerMainWorldFillPrompt(el, text, autoSend) {
+    triggerMainWorldFillPrompt(el, text, autoSend, guardOpts) {
       if (!this.onMainWorldFillPrompt || typeof text !== 'string' || !text.trim()) return false;
       let token = '';
       if (el && typeof el.setAttribute === 'function') {
@@ -1052,7 +1272,9 @@
         }
       }
       try {
-        this.onMainWorldFillPrompt({ token, text, autoSend: Boolean(autoSend) });
+        const payload = { token, text, autoSend: Boolean(autoSend) };
+        if (guardOpts && typeof guardOpts === 'object') payload.guardOpts = guardOpts;
+        this.onMainWorldFillPrompt(payload);
         return true;
       } catch (_) {
         if (el && token && typeof el.removeAttribute === 'function') {
@@ -1338,6 +1560,7 @@
       this.stallRecoveryCount = 0;
       this.stallRecoveryBaselineFp = null;
       this.consecutiveErrorCount = 0;
+      this.errorContinueSendCount = 0;
       this.errorBranchCount = 0;
       this.lastErrorRecoverAt = 0;
       this.lastErrorTurnFp = null;
@@ -1345,6 +1568,8 @@
       this.lastAutomatedQueryText = '';
       this.errorContinueFlow = null;
       this.errorBranchFlow = null;
+      this.handledContinueTurns = typeof WeakSet === 'function' ? new WeakSet() : null;
+      this.handledErrorContainers = typeof WeakSet === 'function' ? new WeakSet() : null;
       this.resetModelGuardState(true);
       this.modelSwitchFailures = 0;
       this.consecutiveModelReverts = 0;
@@ -1380,6 +1605,8 @@
       }
       this.lastUserInteractionAt = now;
       this.missingChipContinue = null;
+      this.errorContinueFlow = null;
+      this.errorBranchFlow = null;
       this.pendingPromptSendVerify = null;
       this.resetStallMonitor(true);
       this.clickAttempts.clear();
@@ -1409,14 +1636,18 @@
       }
       this.suppressInitialContinueUntil = 0;
       this.initialStaleTurnFp = null;
+      this.handoffAutoTriggeredFp = null;
       this.missingChipContinue = null;
       this.consecutiveErrorCount = 0;
+      this.errorContinueSendCount = 0;
       this.errorBranchCount = 0;
       this.lastErrorRecoverAt = 0;
       this.lastErrorTurnFp = null;
       this.lastEmptyTurnRecoverQuery = null;
       this.errorContinueFlow = null;
       this.errorBranchFlow = null;
+      this.handledContinueTurns = typeof WeakSet === 'function' ? new WeakSet() : null;
+      this.handledErrorContainers = typeof WeakSet === 'function' ? new WeakSet() : null;
       this.taskContinueCount = 0;
       this.stagnantCount = 0;
       this.bgNoStopSinceAt = 0;
@@ -1476,9 +1707,22 @@
         this.chatOverrides.landing
       ) {
         const inherited = Object.assign({}, this.chatOverrides.landing, { updatedAt: this.safeNow() });
-        this.chatOverrides[nextKey] =
+        const sanitizedInherited =
           typeof D.sanitizeChatOverride === 'function' ? D.sanitizeChatOverride(inherited) : inherited;
+        this.chatOverrides[nextKey] = sanitizedInherited;
         delete this.chatOverrides.landing;
+        if (this.pendingChatOverrideWrites && typeof this.pendingChatOverrideWrites.set === 'function') {
+          const prevNext = this.pendingChatOverrideWrites.get(nextKey);
+          this.pendingChatOverrideWrites.set(nextKey, {
+            seq: ((prevNext && prevNext.seq) || 0) + 1,
+            override: sanitizedInherited
+          });
+          const prevLanding = this.pendingChatOverrideWrites.get('landing');
+          this.pendingChatOverrideWrites.set('landing', {
+            seq: ((prevLanding && prevLanding.seq) || 0) + 1,
+            override: null
+          });
+        }
         this.conversationKey = nextKey;
         this.persistChatOverrides('landing');
       } else {
@@ -1495,6 +1739,7 @@
       this.pendingPromptSendVerify = null;
       this.pendingHumanAction = null;
       this.consecutiveErrorCount = 0;
+      this.errorContinueSendCount = 0;
       this.errorBranchCount = 0;
       this.lastErrorRecoverAt = 0;
       this.nextErrorRecoverCooldownMs = 0;
@@ -1503,6 +1748,8 @@
       this.errorContinueFlow = null;
       this.errorBranchFlow = null;
       this.handledFallbackTurnFps.clear();
+      this.handledContinueTurns = typeof WeakSet === 'function' ? new WeakSet() : null;
+      this.handledErrorContainers = typeof WeakSet === 'function' ? new WeakSet() : null;
       this.taskContinueCount = 0;
       this.stagnantCount = 0;
       this.bgNoStopSinceAt = 0;
@@ -1511,6 +1758,7 @@
       this.lastContinueContentFingerprint = null;
       this.lastAllowClickTurnFp = null;
       this.clickAttempts.clear();
+      const sameConversationKey = Boolean(prevKey && nextKey && prevKey === nextKey);
       if (!isFreshChatCreation) {
         this.pageAllowCount = 0;
         this.pageContinueCount = 0;
@@ -1518,6 +1766,19 @@
         this.detectedModel = '';
         this.detectedThinkingLevel = '';
         this.lastThinkingLevelVerifiedAt = 0;
+        if (!sameConversationKey) {
+          this.handoffFlow = null;
+          this.handoffPromptActive = false;
+          this.handoffDeferredTurns = 0;
+          this.handoffDismissedForTurnCount = 0;
+          this.handoffTurnCount = 0;
+          this.handoffEstimatedTokens = 0;
+          this.handoffPressurePct = 0;
+          this.detectedHandoffMcpName = '';
+          this.handoffAutoTriggeredFp = null;
+          this.handoffNavigatedFp = null;
+        }
+        this._handoffMetricsCache = null;
         this.logs = [];
         this.setStatus('hudStatusMonitoring');
       }
@@ -1789,6 +2050,17 @@
             match: mCustom,
             followUpCard: isFollowUpRecommendationCard(item.el, item.label, latestTurn)
           });
+          continue;
+        }
+
+        // Native Gemini single-option continuation bar (e.g. "继续收尾剩余改动..." + single [↳ Yes] button):
+        // match cleanly without re-enabling bare "Yes" on arbitrary buttons or multi-option cards.
+        if (isSingleOptionContinuationBar(item.el, item.label, latestTurn)) {
+          matches.push({
+            item,
+            match: { keyword: item.label, exact: true },
+            followUpCard: null
+          });
         }
       }
 
@@ -1905,6 +2177,9 @@
       const searchRoots = collectSearchRoots(this.doc.body || this.doc, []);
       const turns = getAssistantTurns(this.doc, searchRoots);
       const userQueries = getUserQueries(this.doc, searchRoots);
+      if (typeof this.refreshHandoffMetrics === 'function') {
+        this.refreshHandoffMetrics(turns, userQueries, searchRoots);
+      }
       const pendingUserQuery = hasPendingUserQueryAfterLatestTurn(turns, userQueries);
       this.isGenerating = this.detectGenerating(searchRoots, turns, now, userQueries);
       if (this.manualStopBlocked) {
@@ -1925,6 +2200,7 @@
         this.suppressInitialContinueUntil = 0;
         this.initialStaleTurnFp = null;
         this.missingChipContinue = null;
+        this.errorContinueFlow = null;
         this.pendingPromptSendVerify = null;
       }
 
@@ -1960,6 +2236,16 @@
       if (this.modelGuard && this.modelGuard.manual) {
         const manualModelRes = this.stepModelGuard(now, turns, searchRoots);
         if (manualModelRes) return manualModelRes;
+      }
+
+      // Allow manual handoff or explicit manual fresh-chat handoff delivery to finish even if auto-monitoring is paused
+      if (
+        ((this.handoffFlow && this.handoffFlow.manual) ||
+          (this.pendingNewChatHandoff && this.pendingNewChatHandoff.manual)) &&
+        typeof this.stepHandoffFlow === 'function'
+      ) {
+        const manualHandoffRes = this.stepHandoffFlow(now, turns, searchRoots, userQueries);
+        if (manualHandoffRes) return manualHandoffRes;
       }
 
       if (!this.settings.enabled) {
@@ -2184,6 +2470,37 @@
         return { action: 'wait', reason: 'cancel_dialog_open', retryInMs: 800 };
       }
 
+      if (
+        this.suppressInitialContinueUntil > 0 &&
+        now < this.suppressInitialContinueUntil &&
+        !this.initialStaleTurnFp &&
+        !this.isGenerating &&
+        turns.length > 0
+      ) {
+        const snapFp = computeResponseFingerprint(turns);
+        if (snapFp) this.initialStaleTurnFp = snapFp;
+      }
+
+      const userStoppedNoticeEarly = hasUserStoppedResponseNotice(
+        this.doc,
+        this.win,
+        searchRoots,
+        turns,
+        userQueries
+      );
+
+      // Auto-summarize & handoff flow (handles pending new-chat handoff delivery & active/auto handoff)
+      if (typeof this.stepHandoffFlow === 'function') {
+        const handoffRes = this.stepHandoffFlow(now, turns, searchRoots, userQueries, {
+          mcpApprovalPending,
+          isWaiting,
+          userStoppedNotice: userStoppedNoticeEarly
+        });
+        if (handoffRes) {
+          return handoffRes;
+        }
+      }
+
       // Post-send 1.2s verification: if an automated prompt ("继续" etc.) is still sitting unsent in composer, retry send cleanly
       if (!isWaiting && !mcpApprovalPending && this.pendingPromptSendVerify) {
         const sendRetryRes = this.stepPendingPromptSendVerify(now, turns, searchRoots, userQueries);
@@ -2203,19 +2520,25 @@
 
       // Layer A: Hard Quota / Rate-limit Detection (always trips immediately before any error retry)
       if (!this.circuitBreaker.tripped) {
-        const earlyQuotaHit = this.detectQuotaOrError(turns, searchRoots);
+        const earlyQuotaHit = this.detectQuotaOrError(turns, searchRoots, userQueries);
         if (earlyQuotaHit) {
           this.tripBreaker('quota_error', null, 'breakerReasonQuotaError', { kw: earlyQuotaHit });
           return { action: 'tripped', reason: 'quota_error', keyword: earlyQuotaHit };
         }
       }
 
+      const userStoppedNotice = hasUserStoppedResponseNotice(
+        this.doc,
+        this.win,
+        searchRoots,
+        turns,
+        userQueries
+      );
+
       // 1.4 Smart Transient Error Auto-Recovery & Optional >10 Auto-Branch
       if (
-        !isWaiting ||
-        this.errorBranchFlow ||
-        this.errorContinueFlow ||
-        !findStopButton(this.doc, this.win, searchRoots, true)
+        !(this.manualStopBlocked || userStoppedNotice) &&
+        (!isWaiting || this.errorBranchFlow || this.errorContinueFlow)
       ) {
         if (mcpApprovalPending) {
           const activeErrDuringApproval =
@@ -2223,7 +2546,7 @@
             this.errorContinueFlow ||
             (this.settings.autoErrorRecoverEnabled &&
               !this.circuitBreaker.tripped &&
-              this.detectTransientError(turns, searchRoots));
+              this.detectTransientError(turns, searchRoots, userQueries));
           if (activeErrDuringApproval) {
             this.setStatus('hudStatusMcpApprovalWait');
             this.emitState();
@@ -2268,7 +2591,7 @@
       }
 
       // Layer A: Quota / Rate-limit / Error Detection
-      const quotaHit = this.detectQuotaOrError(turns, searchRoots);
+      const quotaHit = this.detectQuotaOrError(turns, searchRoots, userQueries);
       if (quotaHit) {
         this.tripBreaker('quota_error', null, 'breakerReasonQuotaError', { kw: quotaHit });
         return { action: 'tripped', reason: 'quota_error', keyword: quotaHit };
@@ -2291,13 +2614,6 @@
           pendingRetryInMs: this.getNextBgRetryDelayMs(visibleSet, now)
         };
       }
-      const userStoppedNotice = hasUserStoppedResponseNotice(
-        this.doc,
-        this.win,
-        searchRoots,
-        turns,
-        userQueries
-      );
       if (this.manualStopBlocked || userStoppedNotice) {
         this.missingChipContinue = null;
         for (const [prevEl, entry] of Array.from(this.clickAttempts.entries())) {
@@ -2367,6 +2683,45 @@
         };
       }
 
+      // Global Anti-Spam Continue Breaker / Zero-Reply Dead-Branch Auto-Branch:
+      // If the conversation already ends with 2+ consecutive continue prompts that yielded NO substantive reply:
+      // - If user opted in to autoBranchOnRepeatedError (and this is not an untouched old chat), auto-branch / open fresh chat!
+      // - Otherwise trip stagnant_output breaker immediately so it never spams 10–20 continues.
+      const unproductiveTrailing = countUnproductiveTrailingContinues(turns, userQueries, this.settings);
+      if (unproductiveTrailing >= 2) {
+        this.missingChipContinue = null;
+        this.pendingPromptSendVerify = null;
+        for (const [prevEl, entry] of Array.from(this.clickAttempts.entries())) {
+          if (entry && entry.kind === 'continue') {
+            this.clickAttempts.delete(prevEl);
+          }
+        }
+        const curDeadFp = computeResponseFingerprint(turns);
+        const isStaleHistoryChat = Boolean(
+          (this.suppressInitialContinueUntil > 0 && now < this.suppressInitialContinueUntil) ||
+            (this.initialStaleTurnFp && curDeadFp && curDeadFp === this.initialStaleTurnFp)
+        );
+        if (
+          this.settings.autoBranchOnRepeatedError &&
+          !isStaleHistoryChat &&
+          typeof this.triggerZeroReplyBranchOrFreshChat === 'function'
+        ) {
+          const branchRes = this.triggerZeroReplyBranchOrFreshChat(
+            now,
+            turns,
+            searchRoots,
+            userQueries,
+            unproductiveTrailing
+          );
+          if (branchRes) {
+            return branchRes;
+          }
+        }
+        this.stagnantCount += 1;
+        this.tripBreaker('stagnant_output', null, 'breakerReasonStagnant');
+        return { action: 'tripped', reason: 'stagnant_output' };
+      }
+
       // Empty-Turn & Duplicate-Send Guard: an aborted turn with no assistant text must NOT trigger continue retries or clicks
       if (isLatestTurnEmpty(turns)) {
         this.missingChipContinue = null;
@@ -2418,6 +2773,7 @@
         this.lastContinueClickAt = now;
         this.resetStallMonitor(true);
         this.clickFn(contRetry.el, this.win, contRetry.entry.count, this.randomFn);
+        invalidateScanContext();
         const postRetryRoots = collectSearchRoots(this.doc.body || this.doc, []);
         const postRetryQueries = getUserQueries(this.doc, postRetryRoots);
         const retryAlreadyTookEffect = Boolean(
@@ -2436,7 +2792,8 @@
               contRetry.el,
               contRetry.entry.count,
               'continue',
-              contRetry.entry.label
+              contRetry.entry.label,
+              { prevQueryCount: userQueries.length }
             );
         const maxRetry = contRetry.maxAttempts || MAX_BG_CLICK_ATTEMPTS;
         this.setStatus('hudStatusRetryClick', {
@@ -2592,14 +2949,23 @@
       // Layer G: Stagnant / repeated output guard (catches both unchanged DOM and identical repeated replies across turns)
       const fp = computeResponseFingerprint(turns);
       const contentFp = computeContentFingerprint(turns);
+      const latestTurnForCont = turns[turns.length - 1];
       const isDomUnchanged = Boolean(this.lastContinueFingerprint && fp === this.lastContinueFingerprint);
       const isRepeatedReply = Boolean(
         this.lastContinueContentFingerprint && contentFp === this.lastContinueContentFingerprint
       );
-      if (this.settings.stopOnStagnantOutput && (isDomUnchanged || isRepeatedReply)) {
+      const isSameTurnAlreadyContinued = Boolean(
+        latestTurnForCont && this.handledContinueTurns && this.handledContinueTurns.has(latestTurnForCont)
+      );
+      if (this.settings.stopOnStagnantOutput && (isDomUnchanged || isRepeatedReply || isSameTurnAlreadyContinued)) {
         this.stagnantCount += 1;
         this.tripBreaker('stagnant_output', null, 'breakerReasonStagnant');
         return { action: 'tripped', reason: 'stagnant_output' };
+      }
+      if (isSameTurnAlreadyContinued) {
+        this.trackClicked(contHit.item.el);
+        this.emitState();
+        return { action: 'skipped', reason: 'same_turn_already_continued' };
       }
 
       // Layer H: Human-like reading & reaction pre-click delay (anti-bot pacing in real browser)
@@ -2610,6 +2976,9 @@
 
       // Safe to click continue!
       this.trackClicked(contHit.item.el);
+      if (latestTurnForCont && this.handledContinueTurns) {
+        this.handledContinueTurns.add(latestTurnForCont);
+      }
       this.trackClickAttempt(contHit.item.el, {
         kind: 'continue',
         count: 1,
@@ -2646,7 +3015,9 @@
         if (clickAlreadyTookEffect) {
           this.clickAttempts.delete(contHit.item.el);
         } else {
-          this.triggerMainWorldClick(contHit.item.el, 1, 'continue', contHit.item.label);
+          this.triggerMainWorldClick(contHit.item.el, 1, 'continue', contHit.item.label, {
+            prevQueryCount: userQueries.length
+          });
         }
       }
       const bgTag = isBgNow ? ' [后台]' : '';
@@ -2681,11 +3052,16 @@
 
   M.installModelGuardMethods(GmahEngine.prototype);
   R.installRecoveryMethods(GmahEngine.prototype);
+  if (H && typeof H.installHandoffMethods === 'function') {
+    H.installHandoffMethods(GmahEngine.prototype);
+  }
 
   // Export for unit / integration tests (100% backwards-compatible surface)
   root.GMAH_ENGINE = {
     GmahEngine,
     SilentAudioKeepalive,
+    WebRtcLoopbackKeepalive,
+    WorkerHeartbeatKeepalive,
     ShadowRootRegistry,
     withScanContext,
     collectClickableElements,
@@ -2699,12 +3075,14 @@
     isBackgroundOrUnfocused,
     isElementVisible,
     isFollowUpChipElement,
+    isSingleOptionContinuationBar,
     isNonChatGeminiUrl,
     isFreshChatLandingUrl,
     getElementLabel,
     computeResponseFingerprint,
     computeContentFingerprint,
     isLatestTurnEmpty,
+    countUnproductiveTrailingContinues,
     getLatestUserQueryText,
     hasConsecutiveDuplicateUserQuery,
     isFollowUpRecommendationCard,
@@ -2774,6 +3152,9 @@
     let bgKeepaliveLockPending = false;
     let bgLockGeneration = 0;
     const bgLockName = `gmah_bg_keepalive_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    let webRtcKeepalive = null;
+    let workerHeartbeat = null;
+    let ignoreTrustedClickUntil = 0;
     const hudApi = root.GMAH_HUD;
     let hud = null;
     let lastAnyScanAt = 0;
@@ -2968,7 +3349,28 @@
                   : currentMap;
               engine.chatOverrides = finalMap;
               try {
-                chrome.storage.local.set({ [keyName]: finalMap }, () => resolve());
+                chrome.storage.local.set({ [keyName]: finalMap }, () => {
+                  if (engine.pendingChatOverrideWrites && typeof engine.pendingChatOverrideWrites.get === 'function') {
+                    const pending = engine.pendingChatOverrideWrites.get(metaCopy.conversationKey);
+                    if (pending) {
+                      const matchesTarget =
+                        (pending.override === null && !finalMap[metaCopy.conversationKey]) ||
+                        (pending.override &&
+                          finalMap[metaCopy.conversationKey] &&
+                          finalMap[metaCopy.conversationKey].updatedAt === pending.override.updatedAt);
+                      if (matchesTarget) {
+                        engine.pendingChatOverrideWrites.delete(metaCopy.conversationKey);
+                      }
+                    }
+                    if (metaCopy.removedKey) {
+                      const pendingRemoved = engine.pendingChatOverrideWrites.get(metaCopy.removedKey);
+                      if (pendingRemoved && pendingRemoved.override === null && !finalMap[metaCopy.removedKey]) {
+                        engine.pendingChatOverrideWrites.delete(metaCopy.removedKey);
+                      }
+                    }
+                  }
+                  resolve();
+                });
               } catch (_) {
                 teardownStaleContext();
                 resolve();
@@ -2980,7 +3382,12 @@
             typeof D.sanitizeChatOverridesMap === 'function'
               ? D.sanitizeChatOverridesMap(mapCopy)
               : Object.assign({}, mapCopy);
-          chrome.storage.local.set({ [keyName]: cleaned }, () => resolve());
+          chrome.storage.local.set({ [keyName]: cleaned }, () => {
+            if (engine && engine.pendingChatOverrideWrites && typeof engine.pendingChatOverrideWrites.clear === 'function') {
+              engine.pendingChatOverrideWrites.clear();
+            }
+            resolve();
+          });
         } catch (_) {
           teardownStaleContext();
           resolve();
@@ -2999,33 +3406,77 @@
         if (!isContextAlive()) return false;
         const isManualInFlight = Boolean(
           (engine.stallRecovery && engine.stallRecovery.manual) ||
-            (engine.modelGuard && engine.modelGuard.manual)
+            (engine.modelGuard && engine.modelGuard.manual) ||
+            (engine.handoffFlow && engine.handoffFlow.manual) ||
+            (engine.pendingNewChatHandoff && engine.pendingNewChatHandoff.manual)
         );
         if (!isManualInFlight && !engine.settings.enabled) return false;
         return defaultClickElement(el, win, attempt, randomFn);
       },
       fillInputFn: (el, text, doc, win) => {
         if (!isContextAlive()) return false;
-        const isManualInFlight = Boolean(engine.stallRecovery && engine.stallRecovery.manual);
+        const isManualInFlight = Boolean(
+          (engine.stallRecovery && engine.stallRecovery.manual) ||
+            (engine.handoffFlow && engine.handoffFlow.manual) ||
+            (engine.pendingNewChatHandoff && engine.pendingNewChatHandoff.manual)
+        );
         if (!isManualInFlight && !engine.settings.enabled) return false;
         return defaultFillPromptInput(el, text, doc, win);
       },
       onSettingsSave: saveSettings,
       onChatOverridesSave: saveChatOverrides,
       onStatsSave: saveStats,
+      onHandoffNavigate: (payload) => {
+        sendToBackground({ type: 'GMAH_SAVE_HANDOFF_PAYLOAD', payload });
+      },
       onMainWorldClick: (payload) => {
         if (!isContextAlive()) return;
-        const isManualInFlight = Boolean(
-          (engine.stallRecovery && engine.stallRecovery.manual) ||
-            (engine.modelGuard && engine.modelGuard.manual)
+        const gOpts = payload && payload.guardOpts && typeof payload.guardOpts === 'object' ? payload.guardOpts : null;
+        const isManual = Boolean(
+          (gOpts && gOpts.manual === true) ||
+            (engine.stallRecovery && engine.stallRecovery.manual) ||
+            (engine.modelGuard && engine.modelGuard.manual) ||
+            (engine.handoffFlow && engine.handoffFlow.manual) ||
+            (engine.pendingNewChatHandoff && engine.pendingNewChatHandoff.manual)
         );
-        if (!isManualInFlight && !engine.settings.enabled) return;
+        const isAllowedHandoff = Boolean(
+          gOpts &&
+            gOpts.handoff === true &&
+            (isManual || (engine.settings.enabled && engine.settings.handoffMode !== 'off'))
+        );
+        if (!isManual && !isAllowedHandoff && !engine.settings.enabled) return;
+        const k = payload && payload.kind;
+        if (!isManual && k === 'allow' && !engine.settings.autoAllow) return;
+        if (!isManual && !isAllowedHandoff && (k === 'continue' || k === 'send') && !engine.settings.autoContinue) return;
+        const isModelKind =
+          k === 'model_trigger' ||
+          k === 'model_option' ||
+          k === 'thinking_level' ||
+          k === 'thinking_submenu_trigger';
+        if (!isManual && isModelKind && !engine.settings.modelLockEnabled) return;
+        // CDP trusted clicks (Input.dispatchMouseEvent) arrive with ev.isTrusted === true;
+        // briefly shield our own click so handleClick/handlePointerDown never treats it as manual Stop/override.
+        if (engine.cdpState === 'active' || engine.globalSettings.cdpKeepaliveEnabled) {
+          ignoreTrustedClickUntil = Date.now() + 900;
+        }
         sendToBackground(Object.assign({ type: 'GMAH_MAIN_WORLD_CLICK' }, payload || {}));
       },
       onMainWorldFillPrompt: (payload) => {
         if (!isContextAlive()) return;
-        const isManualInFlight = Boolean(engine.stallRecovery && engine.stallRecovery.manual);
-        if (!isManualInFlight && !engine.settings.enabled) return;
+        const gOpts = payload && payload.guardOpts && typeof payload.guardOpts === 'object' ? payload.guardOpts : null;
+        const isManual = Boolean(
+          (gOpts && gOpts.manual === true) ||
+            (engine.stallRecovery && engine.stallRecovery.manual) ||
+            (engine.handoffFlow && engine.handoffFlow.manual) ||
+            (engine.pendingNewChatHandoff && engine.pendingNewChatHandoff.manual)
+        );
+        const isAllowedHandoff = Boolean(
+          gOpts &&
+            gOpts.handoff === true &&
+            (isManual || (engine.settings.enabled && engine.settings.handoffMode !== 'off'))
+        );
+        if (!isManual && !isAllowedHandoff && !engine.settings.enabled) return;
+        if (!isManual && !isAllowedHandoff && !engine.settings.autoContinue) return;
         sendToBackground(Object.assign({ type: 'GMAH_MAIN_WORLD_FILL_PROMPT' }, payload || {}));
       },
       onStallAlert: (payload) => {
@@ -3105,7 +3556,16 @@
         const nextVal = !engine.settings[key];
         engine.updateChatOverride({ [key]: nextVal }, true);
         if (key === 'enabled' || key === 'backgroundMode') {
+          if (!engine.settings.enabled && scanTimer) {
+            clearTimeout(scanTimer);
+            scanTimer = null;
+          }
           syncBackgroundKeepaliveLock();
+          sendToBackground({
+            type: 'GMAH_TAB_KEEPALIVE',
+            hidden: Boolean(document.hidden),
+            url: window.location ? window.location.href : ''
+          });
         }
         if (key === 'stallAlertEnabled' && !nextVal) {
           sendToBackground({ type: 'GMAH_STALL_CLEAR' });
@@ -3123,7 +3583,16 @@
       const nextVal = !engine.globalSettings[key];
       engine.updateSettings({ [key]: nextVal }, true);
       if (key === 'enabled' || key === 'backgroundMode') {
+        if (!engine.settings.enabled && scanTimer) {
+          clearTimeout(scanTimer);
+          scanTimer = null;
+        }
         syncBackgroundKeepaliveLock();
+        sendToBackground({
+          type: 'GMAH_TAB_KEEPALIVE',
+          hidden: Boolean(document.hidden),
+          url: window.location ? window.location.href : ''
+        });
       }
       if (key === 'stallAlertEnabled' && !nextVal) {
         sendToBackground({ type: 'GMAH_STALL_CLEAR' });
@@ -3223,6 +3692,78 @@
           }
           engine.emitState();
         },
+        onToggleCdpMode: () => {
+          if (!isContextAlive()) return;
+          const nextVal = !engine.globalSettings.cdpKeepaliveEnabled;
+          if (!nextVal) {
+            engine.updateSettings({ cdpKeepaliveEnabled: false }, true);
+            if (typeof chrome !== 'undefined' && chrome.runtime && typeof chrome.runtime.sendMessage === 'function') {
+              try {
+                chrome.runtime.sendMessage({ type: 'GMAH_CDP_SYNC', enabled: false, syncAll: true }, () => {
+                  void (chrome.runtime && chrome.runtime.lastError);
+                });
+              } catch (_) {}
+            }
+            engine.setCdpState('off');
+            if (hud && typeof hud.showToast === 'function') {
+              hud.showToast({
+                title: engine.tr('hudToastCdpOffTitle'),
+                detail: engine.tr('hudToastCdpOffDetail'),
+                tone: 'info',
+                durationMs: 3600
+              });
+            }
+            return;
+          }
+          if (typeof chrome !== 'undefined' && chrome.runtime && typeof chrome.runtime.sendMessage === 'function') {
+            try {
+              const patch = { cdpKeepaliveEnabled: true };
+              if (!engine.globalSettings.backgroundMode) patch.backgroundMode = true;
+              engine.updateSettings(patch, true);
+              syncBackgroundKeepaliveLock();
+              chrome.runtime.sendMessage({ type: 'GMAH_CDP_SYNC', enabled: true, syncAll: true }, (syncResp) => {
+                void (chrome.runtime && chrome.runtime.lastError);
+                if (!isContextAlive()) return;
+                if (syncResp && syncResp.ok) {
+                  engine.setCdpState(syncResp.state || 'active');
+                  if (hud && typeof hud.showToast === 'function') {
+                    hud.showToast({
+                      title: engine.tr('hudToastCdpOnTitle'),
+                      detail: engine.tr('hudToastCdpOnDetail'),
+                      tone: 'success',
+                      durationMs: 4200
+                    });
+                  }
+                } else if (syncResp && syncResp.state === 'permission_needed') {
+                  engine.updateSettings({ cdpKeepaliveEnabled: false }, true);
+                  engine.setCdpState('permission_needed');
+                  if (hud && typeof hud.showToast === 'function') {
+                    hud.showToast({
+                      title: engine.tr('hudToastCdpDeniedTitle'),
+                      detail: engine.tr('hudToastCdpOpenPopupDetail'),
+                      tone: 'warn',
+                      durationMs: 5000
+                    });
+                  }
+                  sendToBackground({ type: 'GMAH_OPEN_POPUP', focus: 'cdp' });
+                } else {
+                  engine.updateSettings({ cdpKeepaliveEnabled: false }, true);
+                  engine.setCdpState('off');
+                  if (hud && typeof hud.showToast === 'function') {
+                    hud.showToast({
+                      title: engine.tr('hudToastCdpDeniedTitle'),
+                      detail: (syncResp && syncResp.error) || engine.tr('hudToastCdpDeniedDetail'),
+                      tone: 'warn',
+                      durationMs: 5000
+                    });
+                  }
+                }
+              });
+              return;
+            } catch (_) {}
+          }
+          engine.updateSettings({ cdpKeepaliveEnabled: true }, true);
+        },
         onOpenGitHub: () => {
           if (!isContextAlive()) return;
           const repoUrl = (D && D.GITHUB_REPO_URL) || 'https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper';
@@ -3270,12 +3811,71 @@
             engine.emitState();
             return;
           }
-          if (!engine.globalSettings.preferredModel) {
+          if (!engine.globalSettings.modelLockEnabled && !engine.globalSettings.preferredModel) {
             engine.updateSettings({ preferredModel: defaultPreset }, true);
           }
           toggleScopedSetting('modelLockEnabled', scope, 'hudRowModelLock');
         },
         onToggleErrorBranch: (scope) => toggleScopedSetting('autoBranchOnRepeatedError', scope, 'hudRowErrorBranch'),
+        onCycleHandoffMode: (scope) => {
+          if (!isContextAlive()) return;
+          engine.syncConversationKeyFromLocation();
+          const order = ['off', 'semi', 'auto'];
+          const useChatScope = scope !== 'global' && Boolean(engine.conversationKey) && !engine.isNonChatPage;
+          const curMode = useChatScope
+            ? (engine.settings.handoffMode || 'semi')
+            : (engine.globalSettings.handoffMode || 'semi');
+          const nextMode = order[(order.indexOf(curMode) + 1) % order.length];
+          if (useChatScope) {
+            engine.updateChatOverride({ handoffMode: nextMode }, true);
+          } else {
+            engine.updateSettings({ handoffMode: nextMode }, true);
+          }
+          engine.addLog(`📦 换新对话模式已切换为: ${nextMode}`);
+          engine.emitState();
+        },
+        onTriggerHandoff: (opts) => {
+          if (!isContextAlive()) return;
+          const res = typeof engine.triggerManualHandoff === 'function' ? engine.triggerManualHandoff(opts) : null;
+          scheduleFollowupForResult(res);
+        },
+        onDeferHandoff: (deltaTurns) => {
+          if (!isContextAlive()) return;
+          if (typeof engine.deferHandoffByTurns === 'function') {
+            engine.deferHandoffByTurns(deltaTurns || 5);
+          }
+        },
+        onDismissHandoffPrompt: () => {
+          if (!isContextAlive()) return;
+          if (typeof engine.dismissHandoffPrompt === 'function') {
+            engine.dismissHandoffPrompt();
+          }
+        },
+        onSetHandoffTurnThreshold: (turnsNum) => {
+          if (!isContextAlive()) return;
+          const clamped = Math.min(100, Math.max(5, Math.round(Number(turnsNum) || 15)));
+          engine.updateSettings({ handoffTurnThreshold: clamped }, true);
+          engine.addLog(`📦 换新对话触发轮数已设为 ${clamped} 轮`);
+          engine.emitState();
+        },
+        onSetHandoffMcpName: (mcpName, scope) => {
+          if (!isContextAlive()) return;
+          engine.syncConversationKeyFromLocation();
+          const clean = String(mcpName || '')
+            .replace(/[\r\n]+/g, ' ')
+            .trim()
+            .replace(/^@+/, '')
+            .trim()
+            .slice(0, 80);
+          const useChatScope = scope !== 'global' && Boolean(engine.conversationKey) && !engine.isNonChatPage;
+          if (useChatScope) {
+            engine.updateChatOverride({ handoffMcpName: clean }, true);
+          } else {
+            engine.updateSettings({ handoffMcpName: clean }, true);
+          }
+          engine.addLog(clean ? `📦 交接目标 MCP 已设为 @${clean}` : '📦 交接目标 MCP 已恢复自动识别');
+          engine.emitState();
+        },
         onOpenDetailedSettings: () => {
           if (!isContextAlive()) return;
           if (typeof chrome !== 'undefined' && chrome.runtime && typeof chrome.runtime.sendMessage === 'function') {
@@ -3293,17 +3893,10 @@
           if (!isContextAlive()) return;
           engine.syncConversationKeyFromLocation();
           const clean = D.sanitizeModelName(modelName, '');
-          const isLanding = !engine.conversationKey || engine.conversationKey === 'landing';
-          const useChatScope = scope !== 'global' && !isLanding && !engine.isNonChatPage;
+          const useChatScope = scope !== 'global' && Boolean(engine.conversationKey) && !engine.isNonChatPage;
           const scopeTag = engine.tr(useChatScope ? 'scopeChat' : 'scopeGlobal');
           if (useChatScope) {
-            // If no global default model has ever been configured yet, persist to globalSettings too
-            // so future new chats & Popup don't fall back to unset/Auto.
-            if (clean && !engine.globalSettings.preferredModel) {
-              const gPatch = { preferredModel: clean };
-              if (!engine.globalSettings.modelLockEnabled) gPatch.modelLockEnabled = true;
-              engine.updateSettings(gPatch, true);
-            }
+            // In-chat model selection MUST ONLY override this conversation — never alter global default model!
             const ovPatch = { preferredModel: clean };
             if (clean && !engine.settings.modelLockEnabled) {
               ovPatch.modelLockEnabled = true;
@@ -3315,9 +3908,6 @@
               patch.modelLockEnabled = true;
             }
             engine.updateSettings(patch, true);
-            if (isLanding && engine.conversationKey === 'landing') {
-              engine.updateChatOverride({ preferredModel: null }, true);
-            }
           }
           if (clean) {
             const activeCfg = useChatScope ? engine.settings : engine.globalSettings;
@@ -3354,21 +3944,13 @@
             typeof D.sanitizeThinkingLevel === 'function'
               ? D.sanitizeThinkingLevel(levelName)
               : D.sanitizeModelName(levelName, '');
-          const isLanding = !engine.conversationKey || engine.conversationKey === 'landing';
-          const useChatScope = scope !== 'global' && !isLanding && !engine.isNonChatPage;
+          const useChatScope = scope !== 'global' && Boolean(engine.conversationKey) && !engine.isNonChatPage;
           const scopeTag = engine.tr(useChatScope ? 'scopeChat' : 'scopeGlobal');
           if (useChatScope) {
-            // If no global thinking level was saved yet, persist to globalSettings too so opening a
-            // new chat or Popup keeps the chosen thinking level instead of resetting to "Any".
-            if (clean && !engine.globalSettings.preferredThinkingLevel) {
-              engine.updateSettings({ preferredThinkingLevel: clean }, true);
-            }
+            // In-chat thinking level selection MUST ONLY override this conversation — never alter global default!
             engine.updateChatOverride({ preferredThinkingLevel: clean }, true);
           } else {
             engine.updateSettings({ preferredThinkingLevel: clean }, true);
-            if (isLanding && engine.conversationKey === 'landing') {
-              engine.updateChatOverride({ preferredThinkingLevel: null }, true);
-            }
           }
           const activeCfg = useChatScope ? engine.settings : engine.globalSettings;
           const curModel = activeCfg.preferredModel || '';
@@ -3469,7 +4051,8 @@
         if (!isContextAlive() || settingsReady) return;
         try {
           const chatOverridesKey = D.CHAT_OVERRIDES_KEY || 'gmah_chat_overrides_v1';
-          chrome.storage.local.get([D.STORAGE_KEY, D.STATS_KEY, chatOverridesKey], (res) => {
+          const handoffStorageKey = (H && H.HANDOFF_SESSION_KEY) || 'gmah_pending_handoff_v1';
+          chrome.storage.local.get([D.STORAGE_KEY, D.STATS_KEY, chatOverridesKey, handoffStorageKey], (res) => {
             if (settingsRetryTimer) {
               clearTimeout(settingsRetryTimer);
               settingsRetryTimer = null;
@@ -3497,6 +4080,48 @@
             settingsReady = true;
             syncBackgroundKeepaliveLock();
             engine.markExistingContinueCandidatesSeen();
+            // Restore any one-shot pending handoff payload (same-origin sessionStorage -> chrome.storage.local -> background relay)
+            let restoredLocalHandoff =
+              typeof engine.restorePendingHandoffFromStorage === 'function'
+                ? engine.restorePendingHandoffFromStorage()
+                : false;
+            if (res && res[handoffStorageKey]) {
+              if (!restoredLocalHandoff && typeof engine.setPendingNewChatHandoff === 'function') {
+                restoredLocalHandoff = engine.setPendingNewChatHandoff(res[handoffStorageKey]);
+              }
+              try {
+                if (typeof chrome.storage.local.remove === 'function') {
+                  chrome.storage.local.remove([handoffStorageKey], () => {
+                    void (chrome.runtime && chrome.runtime.lastError);
+                  });
+                }
+              } catch (_) {}
+            }
+            if (
+              !restoredLocalHandoff &&
+              typeof chrome !== 'undefined' &&
+              chrome.runtime &&
+              typeof chrome.runtime.sendMessage === 'function'
+            ) {
+              try {
+                chrome.runtime.sendMessage({ type: 'GMAH_TAKE_HANDOFF_PAYLOAD' }, (resp) => {
+                  void (chrome.runtime && chrome.runtime.lastError);
+                  if (
+                    isContextAlive() &&
+                    resp &&
+                    resp.ok &&
+                    resp.payload &&
+                    !engine.pendingNewChatHandoff &&
+                    typeof engine.setPendingNewChatHandoff === 'function'
+                  ) {
+                    engine.setPendingNewChatHandoff(resp.payload);
+                    if (canRunScanInCurrentVisibility()) {
+                      scheduleScan(250);
+                    }
+                  }
+                });
+              } catch (_) {}
+            }
             engine.addLog(engine.tr('logReady'));
             if (duplicateExtDetected) {
               engine.addLog('⚠️ 检测到 Chrome 安装了两份本插件副本，请在 chrome://extensions 中关闭或卸载重复副本');
@@ -3519,7 +4144,7 @@
             ) {
               hud.openGuide(0);
             }
-            if (canRunScanInCurrentVisibility() && engine.settings.enabled) {
+            if (canRunScanInCurrentVisibility() && (engine.settings.enabled || engine.pendingNewChatHandoff)) {
               runScanAndSchedule();
             }
           });
@@ -3639,6 +4264,7 @@
 
     function handlePointerDown(ev) {
       if (!isContextAlive() || !ev.isTrusted) return;
+      if (Date.now() < ignoreTrustedClickUntil) return;
       engine.notifyUserGestureForAudio();
       if (isEventInsideHud(ev)) return;
       const path = typeof ev.composedPath === 'function' ? ev.composedPath() : null;
@@ -3648,6 +4274,7 @@
 
     function handleFocusIn(ev) {
       if (!isContextAlive()) return;
+      if (Date.now() < ignoreTrustedClickUntil) return;
       if (isEventInsideHud(ev)) return;
       const path = typeof ev.composedPath === 'function' ? ev.composedPath() : null;
       const t = (path && path.length > 0 ? path[0] : null) || ev.target;
@@ -3658,11 +4285,12 @@
 
     function handleInput(ev) {
       if (!isContextAlive() || !ev.isTrusted) return;
+      if (Date.now() < ignoreTrustedClickUntil) return;
       if (isEventInsideHud(ev)) return;
       const path = typeof ev.composedPath === 'function' ? ev.composedPath() : null;
       const t = (path && path.length > 0 ? path[0] : null) || ev.target;
       if (isComposerTarget(t)) {
-        engine.recordUserInteraction({ abortAutoModelSwitch: true });
+        engine.recordUserInteraction({ abortAutoModelSwitch: true, abortPendingAutoSend: true });
       }
     }
 
@@ -3701,6 +4329,7 @@
 
     function handleClick(ev) {
       if (!isContextAlive() || !ev.isTrusted) return;
+      if (Date.now() < ignoreTrustedClickUntil) return;
       if (isEventInsideHud(ev)) return;
       const pickedModel = extractUserSelectedModelFromEvent(ev, document, window);
       if (pickedModel) {
@@ -3826,6 +4455,7 @@
               res.action.startsWith('missing_chip_') ||
               res.action.startsWith('error_recover_') ||
               res.action.startsWith('error_branch_') ||
+              res.action.startsWith('handoff_') ||
               res.action === 'prompt_send_retry')) ||
           (typeof res.reason === 'string' &&
             (res.reason === 'human_pacing' ||
@@ -3833,7 +4463,8 @@
               res.reason.startsWith('model_switch_') ||
               res.reason.startsWith('missing_chip_') ||
               res.reason.startsWith('error_recover_') ||
-              res.reason.startsWith('error_branch_')));
+              res.reason.startsWith('error_branch_') ||
+              res.reason.startsWith('handoff_')));
         if (isMultiStep) {
           scheduleScan(nextDelay);
         }
@@ -3853,24 +4484,27 @@
 
     function handleVisibilityChange() {
       if (!isContextAlive()) return;
-      if (!bgPort) {
+      const bgActive = Boolean(engine.settings.enabled && engine.settings.backgroundMode);
+      if (bgActive && !bgPort) {
         connectBackgroundPort();
       }
-      if (!document.hidden && engine.settings.backgroundMode) {
+      if (!document.hidden && bgActive) {
         // Returning from hidden / screen-off / sleep: re-acquire keepalive lock, audio keepalive, refresh port & scan immediately
         syncBackgroundKeepaliveLock();
         engine.syncSilentAudioKeepalive();
         forceReconnectBackgroundPort();
-        sendToBackground({ type: 'GMAH_TAB_KEEPALIVE', hidden: false });
-      } else if (document.hidden && engine.settings.backgroundMode) {
+        sendToBackground({ type: 'GMAH_TAB_KEEPALIVE', hidden: false, url: window.location ? window.location.href : '' });
+      } else if (document.hidden && bgActive) {
         syncBackgroundKeepaliveLock();
         engine.syncSilentAudioKeepalive();
-        sendToBackground({ type: 'GMAH_TAB_KEEPALIVE', hidden: true });
+        sendToBackground({ type: 'GMAH_TAB_KEEPALIVE', hidden: true, url: window.location ? window.location.href : '' });
         sendToBackground({
           type: 'GMAH_SCHEDULE_TICK',
           delayMs: 500,
           reason: 'visibility_hidden'
         });
+      } else {
+        syncBackgroundKeepaliveLock();
       }
       if (canRunScanInCurrentVisibility()) {
         runScanAndSchedule();
@@ -3879,9 +4513,9 @@
 
     function handleWindowBlur() {
       if (!isContextAlive()) return;
-      if (engine.settings.backgroundMode) {
+      if (engine.settings.enabled && engine.settings.backgroundMode) {
         if (!bgPort) connectBackgroundPort();
-        sendToBackground({ type: 'GMAH_TAB_KEEPALIVE', hidden: Boolean(document.hidden) });
+        sendToBackground({ type: 'GMAH_TAB_KEEPALIVE', hidden: Boolean(document.hidden), url: window.location ? window.location.href : '' });
         sendToBackground({
           type: 'GMAH_SCHEDULE_TICK',
           delayMs: 600,
@@ -3892,12 +4526,12 @@
 
     function handleWindowFocus() {
       if (!isContextAlive()) return;
-      if (engine.settings.backgroundMode) {
+      if (engine.settings.enabled && engine.settings.backgroundMode) {
         syncBackgroundKeepaliveLock();
         engine.syncSilentAudioKeepalive();
         forceReconnectBackgroundPort();
-        sendToBackground({ type: 'GMAH_TAB_KEEPALIVE', hidden: Boolean(document.hidden) });
-      } else if (!bgPort) {
+        sendToBackground({ type: 'GMAH_TAB_KEEPALIVE', hidden: Boolean(document.hidden), url: window.location ? window.location.href : '' });
+      } else if (engine.settings.enabled && !bgPort) {
         connectBackgroundPort();
       }
       if (canRunScanInCurrentVisibility()) {
@@ -3905,7 +4539,28 @@
       }
     }
 
-    function setBgActiveDomFlag(active) {
+    // Mode 1: Stealth Anti-Throttle Keepalive (WebRTC Loopback + Dedicated Web Worker Heartbeat)
+    webRtcKeepalive =
+      typeof WebRtcLoopbackKeepalive === 'function' ? new WebRtcLoopbackKeepalive(window) : null;
+    workerHeartbeat =
+      typeof WorkerHeartbeatKeepalive === 'function'
+        ? new WorkerHeartbeatKeepalive(
+            window,
+            () => {
+              if (!isContextAlive() || !settingsReady) return;
+              if (!engine.settings.enabled || !engine.settings.backgroundMode) return;
+              if (!isBackgroundOrUnfocused(document, window)) return;
+              if (!canRunScanInCurrentVisibility()) return;
+              const nowW = Date.now();
+              if (nowW - lastAnyScanAt >= 900) {
+                runScanAndSchedule();
+              }
+            },
+            { intervalMs: 500 }
+          )
+        : null;
+
+    function setBgActiveDomFlag(active, stealthActive) {
       try {
         const rootEl = document && document.documentElement;
         if (!rootEl) return;
@@ -3920,15 +4575,27 @@
           }
           if (rootEl.dataset) delete rootEl.dataset.gmahBgActive;
         }
+        const stealthVal = active && stealthActive ? '1' : '0';
+        if (typeof rootEl.setAttribute === 'function') {
+          rootEl.setAttribute('data-gmah-bg-stealth', stealthVal);
+        }
+        if (rootEl.dataset) rootEl.dataset.gmahBgStealth = stealthVal;
       } catch (_) {}
     }
 
-    // Chromium Background Tab Freezing Shield: holding a unique per-tab shared Web Lock
-    // signals Chrome's PageScheduler not to freeze this Gemini tab while backgroundMode is ON.
+    // Chromium Background Tab Freezing Shield: holding a unique per-tab shared Web Lock +
+    // local WebRTC Loopback + Web Worker heartbeat + MAIN-world visibility stealth shield
+    // prevents Chrome's PageScheduler from freezing or deeply throttling background Gemini tabs.
     function releaseBackgroundKeepaliveLock() {
       bgLockGeneration += 1;
       bgKeepaliveLockPending = false;
-      setBgActiveDomFlag(false);
+      setBgActiveDomFlag(false, false);
+      if (webRtcKeepalive) {
+        try { webRtcKeepalive.deactivate(); } catch (_) {}
+      }
+      if (workerHeartbeat) {
+        try { workerHeartbeat.stop(); } catch (_) {}
+      }
       if (bgKeepaliveLockRelease) {
         const fn = bgKeepaliveLockRelease;
         bgKeepaliveLockRelease = null;
@@ -3946,7 +4613,14 @@
         releaseBackgroundKeepaliveLock();
         return;
       }
-      setBgActiveDomFlag(true);
+      const stealthEnabled = engine.settings.bgStealthKeepalive !== false;
+      setBgActiveDomFlag(true, stealthEnabled);
+      if (webRtcKeepalive) {
+        try { webRtcKeepalive.sync(stealthEnabled); } catch (_) {}
+      }
+      if (workerHeartbeat) {
+        try { workerHeartbeat.sync(stealthEnabled); } catch (_) {}
+      }
       if (bgKeepaliveLockRelease || bgKeepaliveLockPending) return;
       const nav = typeof navigator !== 'undefined' ? navigator : (window && window.navigator);
       if (!nav || !nav.locks || typeof nav.locks.request !== 'function') return;
@@ -3979,6 +4653,15 @@
     }
 
     function handlePageFreeze() {
+      // Do NOT voluntarily release keepalive locks/audio/WebRTC when backgroundMode is active;
+      // releasing on freeze would let Chrome permanently suspend this Gemini tab!
+      if (!isContextAlive() || !engine.settings.enabled || !engine.settings.backgroundMode) {
+        releaseBackgroundKeepaliveLock();
+        engine.stopSilentAudioKeepalive();
+      }
+    }
+
+    function handlePageUnload() {
       releaseBackgroundKeepaliveLock();
       engine.stopSilentAudioKeepalive();
     }
@@ -4066,8 +4749,8 @@
         if (window.visualViewport && typeof window.visualViewport.removeEventListener === 'function') {
           window.visualViewport.removeEventListener('resize', handleViewportResize);
         }
-        window.removeEventListener('pagehide', handlePageFreeze);
-        window.removeEventListener('beforeunload', handlePageFreeze);
+        window.removeEventListener('pagehide', handlePageUnload);
+        window.removeEventListener('beforeunload', handlePageUnload);
       } catch (_) {}
       try {
         delete window.__GMAH_BOOTSTRAPPED__;
@@ -4254,6 +4937,10 @@
           if (!isContextAlive()) return;
           quickReconnectCount = 0;
           if (!msg || typeof msg !== 'object') return;
+          if (msg.type === 'GMAH_CDP_STATE') {
+            engine.setCdpState(msg.state);
+            return;
+          }
           if (msg.type === 'GMAH_ROTATE_PORT') {
             // Proactively replace the long-lived port before Chrome's 5-min MV3 forced disconnect
             port.__gmahRotating = true;
@@ -4276,6 +4963,8 @@
                   !engine.missingChipContinue &&
                   !engine.errorContinueFlow &&
                   !engine.errorBranchFlow &&
+                  !engine.handoffFlow &&
+                  !engine.pendingNewChatHandoff &&
                   !engine.pendingHumanAction &&
                   !engine.pendingPromptSendVerify &&
                   (!engine.clickAttempts || engine.clickAttempts.size === 0) &&
@@ -4355,8 +5044,8 @@
     if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
       window.visualViewport.addEventListener('resize', handleViewportResize);
     }
-    window.addEventListener('pagehide', handlePageFreeze);
-    window.addEventListener('beforeunload', handlePageFreeze);
+    window.addEventListener('pagehide', handlePageUnload);
+    window.addEventListener('beforeunload', handlePageUnload);
 
     // Adaptive foreground safety-net heartbeat (MutationObserver + user events drive immediate scans;
     // Service Worker Port + Alarms take over when tab is hidden)
@@ -4379,6 +5068,8 @@
           engine.missingChipContinue ||
           engine.errorContinueFlow ||
           engine.errorBranchFlow ||
+          engine.handoffFlow ||
+          engine.pendingNewChatHandoff ||
           engine.pendingHumanAction ||
           engine.pendingPromptSendVerify ||
           (engine.clickAttempts && engine.clickAttempts.size > 0)
@@ -4401,7 +5092,10 @@
     if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
       chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         if (!isContextAlive() || !msg || typeof msg !== 'object') return;
-        if (msg.type === 'GMAH_BG_TICK') {
+        if (msg.type === 'GMAH_CDP_STATE') {
+          engine.setCdpState(msg.state);
+          sendResponse({ ok: true });
+        } else if (msg.type === 'GMAH_BG_TICK') {
           if (
             !bgPort ||
             msg.source === 'pong_recovery' ||
@@ -4421,10 +5115,19 @@
           const prevPrefModel = engine.globalSettings ? engine.globalSettings.preferredModel : '';
           const prevPrefLevel = engine.globalSettings ? engine.globalSettings.preferredThinkingLevel : '';
           engine.updateSettings(msg.settings, false);
+          if (!engine.settings.enabled && scanTimer) {
+            clearTimeout(scanTimer);
+            scanTimer = null;
+          }
           syncBackgroundKeepaliveLock();
           if (engine.settings.enabled && engine.settings.backgroundMode && !bgPort) {
             connectBackgroundPort();
           }
+          sendToBackground({
+            type: 'GMAH_TAB_KEEPALIVE',
+            hidden: Boolean(document.hidden),
+            url: window.location ? window.location.href : ''
+          });
           const modelOrLevelChanged =
             engine.globalSettings.preferredModel !== prevPrefModel ||
             engine.globalSettings.preferredThinkingLevel !== prevPrefLevel;
@@ -4447,14 +5150,32 @@
             ov.backgroundMode = true;
           }
           engine.updateChatOverride(ov, true);
+          if (!engine.settings.enabled && scanTimer) {
+            clearTimeout(scanTimer);
+            scanTimer = null;
+          }
           syncBackgroundKeepaliveLock();
           if (engine.settings.enabled && engine.settings.backgroundMode && !bgPort) {
             connectBackgroundPort();
           }
+          sendToBackground({
+            type: 'GMAH_TAB_KEEPALIVE',
+            hidden: Boolean(document.hidden),
+            url: window.location ? window.location.href : ''
+          });
           sendResponse({ ok: true, state: engine.getState() });
         } else if (msg.type === 'GMAH_RESET_CHAT_OVERRIDE') {
           engine.clearChatOverride(true);
+          if (!engine.settings.enabled && scanTimer) {
+            clearTimeout(scanTimer);
+            scanTimer = null;
+          }
           syncBackgroundKeepaliveLock();
+          sendToBackground({
+            type: 'GMAH_TAB_KEEPALIVE',
+            hidden: Boolean(document.hidden),
+            url: window.location ? window.location.href : ''
+          });
           sendResponse({ ok: true, state: engine.getState() });
         } else if (msg.type === 'GMAH_GET_STATE') {
           engine.syncConversationKeyFromLocation();

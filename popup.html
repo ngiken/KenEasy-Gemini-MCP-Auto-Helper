@@ -14,7 +14,7 @@
         <div class="brand-info">
           <div class="brand-title-row">
             <h1 data-i18n="popupTitle">Gemini MCP 助手</h1>
-            <span class="badge-beta" id="popupBetaBadge" data-i18n="betaBadge" data-i18n-title="betaBadgeTitle" title="正式发布版 (v4.3.0)">v4.3.0</span>
+            <span class="badge-beta" id="popupBetaBadge" data-i18n="betaBadge" data-i18n-title="betaBadgeTitle" title="正式发布版 (v5.0.0)">v5.0.0</span>
           </div>
           <p class="subtitle" data-i18n="popupSubtitle">后台自动允许 · 无推荐自动续接 · 预设模型锁定</p>
         </div>
@@ -39,6 +39,15 @@
     </header>
 
     <section class="card popup-guide-card" id="popupGuideCard" style="display: none;"></section>
+
+    <section class="card cdp-auth-card" id="cdpAuthCard" style="display: none;">
+      <div class="cdp-auth-title" data-i18n="cdpAuthBannerTitle">⚡ 一键授权并开启 CDP 后台防冻结模式</div>
+      <p class="cdp-auth-desc" data-i18n="cdpAuthBannerDesc">Chrome 要求在独立窗口点击确认 debugger 权限。授权后最小化也能满血运行并使用原生可信点击（页面顶部会出现 Chrome 调试提示条）。</p>
+      <div class="cdp-auth-actions">
+        <button type="button" id="btnCdpGrantNow" class="btn primary btn-sm" data-i18n="cdpAuthGrantBtn">⚡ 立即授权并开启 CDP</button>
+        <button type="button" id="btnCdpAuthDismiss" class="btn ghost btn-sm" data-i18n="cdpAuthCloseBtn">暂不开启</button>
+      </div>
+    </section>
 
     <section class="stats-bar" id="statsBar">
       <div class="stat-item">
@@ -130,6 +139,33 @@
             <button type="button" id="btnSwitchModelNow" class="btn secondary btn-sm" data-i18n="btnSwitchModelNow">🔄 立即切回</button>
           </div>
         </section>
+
+        <section class="card">
+          <h2 data-i18n="lblHandoffSection">自动总结交接并换新对话</h2>
+          <label class="field">
+            <span data-i18n="lblHandoffMode">换新对话模式（灰：关闭 / 黄：半自动提醒 / 绿：全自动）</span>
+            <select id="handoffMode">
+              <option value="off" data-i18n="handoffModeOff">关闭</option>
+              <option value="semi" data-i18n="handoffModeSemi">半自动</option>
+              <option value="auto" data-i18n="handoffModeAuto">全自动</option>
+            </select>
+          </label>
+          <div class="grid-2">
+            <label class="field">
+              <span data-i18n="lblHandoffTurnThreshold">触发轮数阈值 (推荐 15 轮)</span>
+              <input type="number" id="handoffTurnThreshold" min="5" max="100" step="1" />
+              <div class="model-preset-chips handoff-turn-presets" id="handoffTurnPresets"></div>
+            </label>
+            <label class="field">
+              <span data-i18n="lblHandoffPressureThreshold">估算上下文压力阈值 (%)</span>
+              <input type="number" id="handoffPressureThreshold" min="30" max="98" step="1" />
+            </label>
+          </div>
+          <label class="field">
+            <span data-i18n="lblHandoffMcpName">目标 @MCP 名称（留空自动识别当前对话）</span>
+            <input type="text" id="handoffMcpName" maxlength="80" placeholder="自动识别（如 Desktop Commander）" data-i18n-placeholder="phHandoffMcpName" />
+          </label>
+        </section>
       </div>
 
       <div class="dashboard-col-right">
@@ -162,6 +198,14 @@
           <label class="toggle-row">
             <span data-i18n="lblBgMode">后台静默运行（切屏 / 最小化不中断）</span>
             <input type="checkbox" id="backgroundMode" />
+          </label>
+          <label class="toggle-row sub">
+            <span data-i18n="lblBgStealthKeepalive">无感防节流引擎（WebRTC 免手势保活 + Worker 心跳 + Web Lock，零侵入页面）</span>
+            <input type="checkbox" id="bgStealthKeepalive" />
+          </label>
+          <label class="toggle-row sub">
+            <span data-i18n="lblCdpKeepalive">内核级防冻结引擎 CDP 模式（最小化满血运行 + 原生点击，开启后顶部有调试提示条）</span>
+            <input type="checkbox" id="cdpKeepaliveEnabled" />
           </label>
           <div class="toggle-row sub audio-keepalive-row">
             <label class="audio-keepalive-label" for="silentAudioKeepalive">

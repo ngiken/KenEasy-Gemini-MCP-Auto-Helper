@@ -33,17 +33,43 @@
    * Pierces open ShadowRoots and Angular Material chips, wakes page Zone.js handlers,
    * and executes a complete Pointer + Mouse + click() sequence inside the page's MAIN world.
    */
-  function mainWorldClickByToken(token, attempt, kind) {
+  function mainWorldClickByToken(token, attempt, kind, guardOpts) {
     try {
       if (typeof token !== 'string' || !token) return { clicked: false, reason: 'invalid_token' };
-      if (
-        document &&
-        document.documentElement &&
-        typeof document.documentElement.getAttribute === 'function' &&
-        document.documentElement.getAttribute('data-gmah-disabled') === '1'
-      ) {
+      const gOpts = guardOpts && typeof guardOpts === 'object' ? guardOpts : null;
+      const isExplicitManual = Boolean(gOpts && gOpts.manual === true);
+      const docEl = document && document.documentElement;
+      const hasFlag = (attr) => Boolean(docEl && typeof docEl.getAttribute === 'function' && docEl.getAttribute(attr) === '1');
+      if (!isExplicitManual && hasFlag('data-gmah-disabled')) {
         return { clicked: false, reason: 'extension_disabled' };
       }
+      const isBypassContinueGuard = Boolean(
+        gOpts && (gOpts.manual === true || gOpts.handoff === true)
+      );
+      if (kind === 'allow' && !isExplicitManual && hasFlag('data-gmah-allow-disabled')) {
+        return { clicked: false, reason: 'allow_disabled' };
+      }
+      if (
+        (kind === 'continue' || kind === 'send') &&
+        !isBypassContinueGuard &&
+        hasFlag('data-gmah-continue-disabled')
+      ) {
+        return { clicked: false, reason: 'continue_disabled' };
+      }
+      if (
+        (kind === 'model_trigger' ||
+          kind === 'model_option' ||
+          kind === 'thinking_level' ||
+          kind === 'thinking_submenu_trigger') &&
+        !isExplicitManual &&
+        hasFlag('data-gmah-model-lock-disabled')
+      ) {
+        return { clicked: false, reason: 'model_lock_disabled' };
+      }
+      const prevQueryCount =
+        gOpts && typeof gOpts.prevQueryCount === 'number' && gOpts.prevQueryCount >= 0
+          ? gOpts.prevQueryCount
+          : -1;
       const selector = `[data-gmah-click-target="${token.replace(/["\\]/g, '')}"]`;
       const visited = new Set();
       const findInRoot = (rootNode, depth) => {
@@ -95,32 +121,74 @@
       if (el.getAttribute && (el.getAttribute('aria-disabled') === 'true' || el.getAttribute('aria-hidden') === 'true')) {
         return { clicked: false, reason: 'aria_disabled' };
       }
+      const isStopBtnEl = (node) => {
+        if (!node || node.nodeType !== 1) return false;
+        const nCls = typeof node.className === 'string' ? node.className : '';
+        const nAria = (node.getAttribute && node.getAttribute('aria-label')) || '';
+        const nTestId = (node.getAttribute && node.getAttribute('data-test-id')) || '';
+        if (
+          /\bstop(?:-button)?\b/i.test(nCls) ||
+          /stop/i.test(nTestId) ||
+          /\bstop\b|停止|取消生成|终止|終止|中止/i.test(nAria)
+        ) {
+          return true;
+        }
+        try {
+          if (typeof node.querySelector === 'function') {
+            if (
+              node.querySelector(
+                'mat-icon[fonticon="stop"], mat-icon[fonticon="stop_circle"], mat-icon[data-mat-icon-name="stop"], mat-icon[data-mat-icon-name="stop_circle"], .stop-icon'
+              )
+            ) {
+              return true;
+            }
+            const ic = node.querySelector('mat-icon, .material-symbols-outlined, .material-symbols-rounded, .google-symbols');
+            if (ic) {
+              const icTxt = String(ic.textContent || '').trim().toLowerCase();
+              if (icTxt === 'stop' || icTxt === 'stop_circle' || icTxt === 'square') return true;
+            }
+          }
+        } catch (_) {}
+        return false;
+      };
+
+      const hasVisibleStopBtnOnPage = () => {
+        const stopBtns = document.querySelectorAll(
+          'button.stop-button, button.stop, .send-button.stop, button[aria-label*="Stop" i], button[aria-label*="停止"], button[aria-label*="取消生成"], [data-test-id*="stop"]'
+        );
+        for (let i = 0; i < stopBtns.length; i++) {
+          const sb = stopBtns[i];
+          if (!sb || sb.hidden === true || sb.disabled === true) continue;
+          if (sb.getAttribute && (sb.getAttribute('aria-hidden') === 'true' || sb.getAttribute('aria-disabled') === 'true')) {
+            continue;
+          }
+          if (typeof window.getComputedStyle === 'function') {
+            const sst = window.getComputedStyle(sb);
+            if (sst) {
+              if (sst.display === 'none' || sst.visibility === 'hidden' || sst.pointerEvents === 'none') continue;
+              const op = parseFloat(sst.opacity);
+              if (sst.opacity !== '' && Number.isFinite(op) && op === 0) continue;
+              if (sst.width === '0px' && sst.height === '0px') continue;
+            }
+          }
+          return true;
+        }
+        return false;
+      };
+
       if (kind === 'send') {
-        const sendCls = typeof el.className === 'string' ? el.className : '';
-        const sendAria = (el.getAttribute && el.getAttribute('aria-label')) || '';
-        if (/\bstop(?:-button)?\b/i.test(sendCls) || /\bstop\b|停止|取消生成|终止|終止|中止/i.test(sendAria)) {
+        if (isStopBtnEl(el)) {
           return { clicked: false, reason: 'already_sending' };
         }
         // Guard against double-sending if isolated-world click already submitted the prompt or started generation
         try {
-          const stopBtns = document.querySelectorAll(
-            'button.stop-button, button.stop, .send-button.stop, button[aria-label*="Stop" i], button[aria-label*="停止"]'
-          );
-          for (let i = 0; i < stopBtns.length; i++) {
-            const sb = stopBtns[i];
-            if (!sb || sb.hidden === true || sb.disabled === true) continue;
-            if (sb.getAttribute && (sb.getAttribute('aria-hidden') === 'true' || sb.getAttribute('aria-disabled') === 'true')) {
-              continue;
+          if (prevQueryCount >= 0) {
+            const uqsNow = document.querySelectorAll('user-query, .user-query, [data-message-author-role="user"]');
+            if (uqsNow && uqsNow.length > prevQueryCount) {
+              return { clicked: false, reason: 'already_submitted' };
             }
-            if (typeof window.getComputedStyle === 'function') {
-              const sst = window.getComputedStyle(sb);
-              if (sst) {
-                if (sst.display === 'none' || sst.visibility === 'hidden' || sst.pointerEvents === 'none') continue;
-                const op = parseFloat(sst.opacity);
-                if (sst.opacity !== '' && Number.isFinite(op) && op === 0) continue;
-                if (sst.width === '0px' && sst.height === '0px') continue;
-              }
-            }
+          }
+          if (hasVisibleStopBtnOnPage()) {
             return { clicked: false, reason: 'already_sending' };
           }
           const composer = document.querySelector(
@@ -131,8 +199,17 @@
             const raw = cTag === 'TEXTAREA' || cTag === 'INPUT'
               ? String(composer.value || '')
               : String(composer.innerText || composer.textContent || '');
-            if (raw.replace(/[\u200B-\u200D\uFEFF]/g, '').trim().length === 0) {
+            const cleanComp = raw.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+            if (cleanComp.length === 0) {
               return { clicked: false, reason: 'already_sent' };
+            }
+            if (
+              gOpts &&
+              typeof gOpts.mustContain === 'string' &&
+              gOpts.mustContain &&
+              !cleanComp.toUpperCase().includes(gOpts.mustContain.toUpperCase())
+            ) {
+              return { clicked: false, reason: 'handoff_text_incomplete' };
             }
           }
         } catch (_) {}
@@ -140,24 +217,13 @@
         // Guard against double-submitting a persistent FollowUp / Continue button when the isolated-world
         // click already triggered generation or appended a <user-query> after this button.
         try {
-          const stopCandidates = document.querySelectorAll(
-            'button.stop-button, button.stop, .send-button.stop, button[aria-label*="Stop" i], button[aria-label*="停止"]'
-          );
-          for (let i = 0; i < stopCandidates.length; i++) {
-            const sb = stopCandidates[i];
-            if (!sb || sb.hidden === true || sb.disabled === true) continue;
-            if (sb.getAttribute && (sb.getAttribute('aria-hidden') === 'true' || sb.getAttribute('aria-disabled') === 'true')) {
-              continue;
+          if (prevQueryCount >= 0) {
+            const uqsNow = document.querySelectorAll('user-query, .user-query, [data-message-author-role="user"]');
+            if (uqsNow && uqsNow.length > prevQueryCount) {
+              return { clicked: false, reason: 'already_submitted' };
             }
-            if (typeof window.getComputedStyle === 'function') {
-              const sst = window.getComputedStyle(sb);
-              if (sst) {
-                if (sst.display === 'none' || sst.visibility === 'hidden' || sst.pointerEvents === 'none') continue;
-                const op = parseFloat(sst.opacity);
-                if (sst.opacity !== '' && Number.isFinite(op) && op === 0) continue;
-                if (sst.width === '0px' && sst.height === '0px') continue;
-              }
-            }
+          }
+          if (hasVisibleStopBtnOnPage()) {
             return { clicked: false, reason: 'already_generating' };
           }
           let lightAnchor = el;
@@ -205,7 +271,7 @@
                 if (ast.display === 'none' || ast.visibility === 'hidden' || ast.pointerEvents === 'none') {
                   return { clicked: false, reason: 'approval_dismissed' };
                 }
-                if (!document.hidden) {
+                if (!document.hidden && (typeof document.hasFocus !== 'function' || document.hasFocus())) {
                   const op = parseFloat(ast.opacity);
                   if (ast.opacity !== '' && Number.isFinite(op) && op === 0) {
                     return { clicked: false, reason: 'approval_dismissed' };
@@ -389,15 +455,278 @@
   }
 
   /**
+   * Self-contained MAIN-world target locator for CDP trusted Input.dispatchMouseEvent clicks.
+   * Respects extension/continue kill-switches, resolves nested Shadow DOM & Material chip buttons,
+   * and returns viewport center coordinates without removing the token if coordinates are 0x0
+   * (so caller can seamlessly fall back to mainWorldClickByToken).
+   */
+  function mainWorldLocateClickTargetByToken(token, kind, guardOpts) {
+    try {
+      if (typeof token !== 'string' || !token) return { found: false, blocked: true, reason: 'invalid_token' };
+      const gOpts = guardOpts && typeof guardOpts === 'object' ? guardOpts : null;
+      const isExplicitManual = Boolean(gOpts && gOpts.manual === true);
+      const docEl = document && document.documentElement;
+      const hasFlag = (attr) => Boolean(docEl && typeof docEl.getAttribute === 'function' && docEl.getAttribute(attr) === '1');
+      if (!isExplicitManual && hasFlag('data-gmah-disabled')) {
+        return { found: false, blocked: true, reason: 'extension_disabled' };
+      }
+      const isBypassContinueGuard = Boolean(gOpts && (gOpts.manual === true || gOpts.handoff === true));
+      if (kind === 'allow' && !isExplicitManual && hasFlag('data-gmah-allow-disabled')) {
+        return { found: false, blocked: true, reason: 'allow_disabled' };
+      }
+      if (
+        (kind === 'continue' || kind === 'send') &&
+        !isBypassContinueGuard &&
+        hasFlag('data-gmah-continue-disabled')
+      ) {
+        return { found: false, blocked: true, reason: 'continue_disabled' };
+      }
+      if (
+        (kind === 'model_trigger' ||
+          kind === 'model_option' ||
+          kind === 'thinking_level' ||
+          kind === 'thinking_submenu_trigger') &&
+        !isExplicitManual &&
+        hasFlag('data-gmah-model-lock-disabled')
+      ) {
+        return { found: false, blocked: true, reason: 'model_lock_disabled' };
+      }
+      const prevQueryCount =
+        gOpts && typeof gOpts.prevQueryCount === 'number' && gOpts.prevQueryCount >= 0
+          ? gOpts.prevQueryCount
+          : -1;
+      if ((kind === 'continue' || kind === 'send') && prevQueryCount >= 0) {
+        const uqsNow = document.querySelectorAll('user-query, .user-query, [data-message-author-role="user"]');
+        if (uqsNow && uqsNow.length > prevQueryCount) {
+          return { found: false, blocked: true, reason: 'already_submitted' };
+        }
+      }
+
+      const selector = `[data-gmah-click-target="${token.replace(/["\\]/g, '')}"]`;
+      const visited = new Set();
+      const findInRoot = (rootNode, depth) => {
+        if (!rootNode || depth > 32 || visited.has(rootNode)) return null;
+        visited.add(rootNode);
+        if (typeof rootNode.querySelector === 'function') {
+          const direct = rootNode.querySelector(selector);
+          if (direct) return direct;
+        }
+        const scanStart = rootNode === document ? (document.body || document.documentElement || document) : rootNode;
+        if (scanStart && scanStart.children && typeof scanStart.children.length === 'number') {
+          const stack = [];
+          for (let i = scanStart.children.length - 1; i >= 0; i--) stack.push(scanStart.children[i]);
+          let guard = 0;
+          while (stack.length > 0 && guard++ < 60000) {
+            const cur = stack.pop();
+            if (!cur || visited.has(cur)) continue;
+            visited.add(cur);
+            if (cur.shadowRoot && !visited.has(cur.shadowRoot)) {
+              const hit = findInRoot(cur.shadowRoot, depth + 1);
+              if (hit) return hit;
+            }
+            const ch = cur.children;
+            if (ch && ch.length > 0) {
+              for (let i = ch.length - 1; i >= 0; i--) stack.push(ch[i]);
+            }
+          }
+        }
+        return null;
+      };
+
+      const el = findInRoot(document, 0);
+      if (!el || el.isConnected === false) return { found: false, blocked: true, reason: 'not_found' };
+      const clearToken = () => {
+        try { el.removeAttribute('data-gmah-click-target'); } catch (_) {}
+      };
+      if (el.disabled === true || el.hidden === true) {
+        clearToken();
+        return { found: false, blocked: true, reason: 'disabled' };
+      }
+      if (el.getAttribute && (el.getAttribute('aria-disabled') === 'true' || el.getAttribute('aria-hidden') === 'true')) {
+        clearToken();
+        return { found: false, blocked: true, reason: 'aria_disabled' };
+      }
+      const isStopBtnNode = (node) => {
+        if (!node || node.nodeType !== 1) return false;
+        const cls = typeof node.className === 'string' ? node.className : '';
+        const aria = (node.getAttribute && node.getAttribute('aria-label')) || '';
+        const testId = (node.getAttribute && node.getAttribute('data-test-id')) || '';
+        if (
+          /\bstop(?:-button)?\b/i.test(cls) ||
+          /stop/i.test(testId) ||
+          /\bstop\b|停止|取消生成|终止|終止|中止/i.test(aria)
+        ) {
+          return true;
+        }
+        try {
+          if (typeof node.querySelector === 'function') {
+            if (
+              node.querySelector(
+                'mat-icon[fonticon="stop"], mat-icon[fonticon="stop_circle"], mat-icon[data-mat-icon-name="stop"], mat-icon[data-mat-icon-name="stop_circle"], .stop-icon'
+              )
+            ) {
+              return true;
+            }
+            const ic = node.querySelector('mat-icon, .material-symbols-outlined, .material-symbols-rounded, .google-symbols');
+            if (ic) {
+              const icTxt = String(ic.textContent || '').trim().toLowerCase();
+              if (icTxt === 'stop' || icTxt === 'stop_circle' || icTxt === 'square') return true;
+            }
+          }
+        } catch (_) {}
+        return false;
+      };
+      const hasVisibleStopBtn = () => {
+        try {
+          const stopBtns = document.querySelectorAll(
+            'button.stop-button, button.stop, .send-button.stop, button[aria-label*="Stop" i], button[aria-label*="停止"], button[aria-label*="取消生成"], [data-test-id*="stop"]'
+          );
+          for (let i = 0; i < stopBtns.length; i++) {
+            const sb = stopBtns[i];
+            if (!sb || sb.hidden === true || sb.disabled === true) continue;
+            if (sb.getAttribute && (sb.getAttribute('aria-hidden') === 'true' || sb.getAttribute('aria-disabled') === 'true')) {
+              continue;
+            }
+            if (typeof window.getComputedStyle === 'function') {
+              const sst = window.getComputedStyle(sb);
+              if (sst) {
+                if (sst.display === 'none' || sst.visibility === 'hidden' || sst.pointerEvents === 'none') continue;
+                const op = parseFloat(sst.opacity);
+                if (sst.opacity !== '' && Number.isFinite(op) && op === 0) continue;
+                if (sst.width === '0px' && sst.height === '0px') continue;
+              }
+            }
+            return true;
+          }
+        } catch (_) {}
+        return false;
+      };
+      if (kind === 'send') {
+        if (isStopBtnNode(el) || hasVisibleStopBtn()) {
+          clearToken();
+          return { found: false, blocked: true, reason: 'already_sending' };
+        }
+        try {
+          const composer = document.querySelector(
+            '.ql-editor[contenteditable="true"], [contenteditable="true"][role="textbox"], textarea.prompt-textarea, textarea'
+          );
+          if (composer) {
+            const cTag = (composer.tagName || '').toUpperCase();
+            const raw = cTag === 'TEXTAREA' || cTag === 'INPUT'
+              ? String(composer.value || '')
+              : String(composer.innerText || composer.textContent || '');
+            const cleanComp = raw.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+            if (cleanComp.length === 0) {
+              clearToken();
+              return { found: false, blocked: true, reason: 'already_sent' };
+            }
+            if (
+              gOpts &&
+              typeof gOpts.mustContain === 'string' &&
+              gOpts.mustContain &&
+              !cleanComp.toUpperCase().includes(gOpts.mustContain.toUpperCase())
+            ) {
+              clearToken();
+              return { found: false, blocked: true, reason: 'handoff_text_incomplete' };
+            }
+          }
+        } catch (_) {}
+      } else if (kind === 'continue') {
+        if (hasVisibleStopBtn()) {
+          clearToken();
+          return { found: false, blocked: true, reason: 'already_generating' };
+        }
+      } else if (kind === 'model_trigger' && el.getAttribute && el.getAttribute('aria-expanded') === 'true') {
+        clearToken();
+        return { found: false, blocked: true, reason: 'already_expanded' };
+      } else if (
+        kind === 'model_option' &&
+        el.getAttribute &&
+        (el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-selected') === 'true')
+      ) {
+        clearToken();
+        return { found: false, blocked: true, reason: 'already_selected' };
+      }
+
+      let target = el;
+      try {
+        if (target.shadowRoot && typeof target.shadowRoot.querySelector === 'function') {
+          const inner = target.shadowRoot.querySelector('button, [role="button"]');
+          if (inner && !inner.disabled) target = inner;
+        }
+      } catch (_) {}
+
+      if (typeof target.getBoundingClientRect !== 'function') {
+        return { found: true, hasCoords: false };
+      }
+      let r = target.getBoundingClientRect();
+      if (
+        r &&
+        r.width > 0 &&
+        r.height > 0 &&
+        (r.top < 0 || r.left < 0 || (window.innerHeight > 0 && r.bottom > window.innerHeight)) &&
+        typeof target.scrollIntoView === 'function'
+      ) {
+        try {
+          target.scrollIntoView({ block: 'center', inline: 'nearest' });
+          r = target.getBoundingClientRect();
+        } catch (_) {}
+      }
+      if (
+        !r ||
+        !Number.isFinite(r.width) ||
+        !Number.isFinite(r.height) ||
+        r.width <= 0 ||
+        r.height <= 0 ||
+        !Number.isFinite(r.left) ||
+        !Number.isFinite(r.top)
+      ) {
+        return { found: true, hasCoords: false };
+      }
+
+      const x = Math.round(r.left + r.width / 2);
+      const y = Math.round(r.top + r.height / 2);
+      if (x < 0 || y < 0) {
+        return { found: true, hasCoords: false };
+      }
+      // Verify the target is not occluded by an unrelated overlay (e.g. HUD or modal) at (x, y)
+      if (typeof document.elementFromPoint === 'function') {
+        try {
+          const hit = document.elementFromPoint(x, y);
+          if (hit) {
+            const matchesTarget =
+              hit === target ||
+              hit === el ||
+              (typeof target.contains === 'function' && target.contains(hit)) ||
+              (typeof el.contains === 'function' && el.contains(hit)) ||
+              (typeof hit.contains === 'function' && (hit.contains(target) || hit.contains(el)));
+            if (!matchesTarget) {
+              // Keep token intact so caller seamlessly falls back to DOM click!
+              return { found: true, hasCoords: false, reason: 'occluded' };
+            }
+          }
+        } catch (_) {}
+      }
+      // Do NOT remove data-gmah-click-target yet so fallback mainWorldClickByToken can still find it if CDP click fails!
+      return { found: true, hasCoords: true, x, y, width: r.width, height: r.height };
+    } catch (err) {
+      return { found: false, blocked: false, reason: String((err && err.message) || 'exception') };
+    }
+  }
+
+  /**
    * Self-contained MAIN-world prompt filler & optional sender for background / minimized tabs.
    * Directly updates Gemini's Quill .ql-editor / textarea inside MAIN world so Angular Zone.js
    * detects the text and enables the Send button even when the tab is hidden or occluded.
    */
-  function mainWorldFillPromptByToken(token, text, autoSend) {
+  function mainWorldFillPromptByToken(token, text, autoSend, guardOpts) {
     try {
       const cleanText = typeof text === 'string' ? text.trim() : '';
       if (!cleanText) return { filled: false, sent: false, reason: 'empty_text' };
+      const gOpts = guardOpts && typeof guardOpts === 'object' ? guardOpts : null;
+      const isExplicitManual = Boolean(gOpts && gOpts.manual === true);
       if (
+        !isExplicitManual &&
         document &&
         document.documentElement &&
         typeof document.documentElement.getAttribute === 'function' &&
@@ -405,6 +734,23 @@
       ) {
         return { filled: false, sent: false, reason: 'extension_disabled' };
       }
+      const isBypassFillGuard = Boolean(
+        gOpts && (gOpts.manual === true || gOpts.handoff === true)
+      );
+      if (
+        !isBypassFillGuard &&
+        document &&
+        document.documentElement &&
+        typeof document.documentElement.getAttribute === 'function' &&
+        document.documentElement.getAttribute('data-gmah-continue-disabled') === '1'
+      ) {
+        return { filled: false, sent: false, reason: 'continue_disabled' };
+      }
+      const onlyIfStillPresent = Boolean(gOpts && gOpts.onlyIfStillPresent === true);
+      const prevQueryCount =
+        gOpts && typeof gOpts.prevQueryCount === 'number' && gOpts.prevQueryCount >= 0
+          ? gOpts.prevQueryCount
+          : -1;
 
       // Single-pass ShadowRoot collector (iterative child DFS, zero repeated querySelectorAll('*'))
       const collectSearchRootsOnce = (startRoot) => {
@@ -495,9 +841,33 @@
       };
 
       const existing = readText(el);
-      const normExisting = existing.toLowerCase();
-      const normTarget = cleanText.toLowerCase();
-      if (normExisting && normExisting !== normTarget && !normTarget.startsWith(normExisting)) {
+      const normWs = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+      const normExisting = normWs(existing).toLowerCase();
+      const normTarget = normWs(cleanText).toLowerCase();
+      const appendAfterMention = Boolean(gOpts && gOpts.appendAfterMention === true);
+      const isHandoffFill = Boolean(gOpts && gOpts.handoff === true);
+      if (prevQueryCount >= 0) {
+        const uqsNow = collectAllInRoots('user-query, .user-query, [data-message-author-role="user"]', []);
+        if (uqsNow.length > prevQueryCount) {
+          return { filled: false, sent: false, reason: 'already_submitted' };
+        }
+      }
+      if (onlyIfStillPresent && !normExisting) {
+        return { filled: false, sent: false, reason: 'already_sent' };
+      }
+      const isSafeHandoffReplace = Boolean(
+        isHandoffFill &&
+          (normExisting.startsWith('@') ||
+            normTarget.includes(normExisting) ||
+            normExisting.includes('=== handoff start ==='))
+      );
+      if (
+        !appendAfterMention &&
+        !isSafeHandoffReplace &&
+        normExisting &&
+        normExisting !== normTarget &&
+        !normTarget.startsWith(normExisting)
+      ) {
         return { filled: false, sent: false, reason: 'draft_present' };
       }
 
@@ -521,65 +891,99 @@
         } catch (_) {}
       };
 
+      const targetNorm = normWs(cleanText);
+      const matchesFilled = () => {
+        const cur = normWs(readText(el));
+        return appendAfterMention ? cur.includes(targetNorm) : cur === targetNorm;
+      };
+
       const tag = (el.tagName || '').toUpperCase();
-      if (tag === 'TEXTAREA' || tag === 'INPUT') {
-        try {
-          const proto = tag === 'TEXTAREA'
-            ? window.HTMLTextAreaElement && window.HTMLTextAreaElement.prototype
-            : window.HTMLInputElement && window.HTMLInputElement.prototype;
-          const desc = proto ? Object.getOwnPropertyDescriptor(proto, 'value') : null;
-          if (desc && typeof desc.set === 'function') desc.set.call(el, cleanText);
-          else el.value = cleanText;
-        } catch (_) {
-          el.value = cleanText;
-        }
-        fireEvent(el, 'beforeinput', { inputType: 'insertText', data: cleanText });
-        fireEvent(el, 'input', { inputType: 'insertText', data: cleanText });
-        fireEvent(el, 'change');
-      } else {
-        let inserted = false;
-        if (typeof document.execCommand === 'function') {
+      if (!matchesFilled()) {
+        if (tag === 'TEXTAREA' || tag === 'INPUT') {
+          const nextVal = appendAfterMention
+            ? `${String(el.value || '')}${String(el.value || '') && !/\s$/.test(String(el.value || '')) ? '\n' : ''}${cleanText}`
+            : cleanText;
           try {
-            if (typeof window.getSelection === 'function' && typeof document.createRange === 'function') {
-              const range = document.createRange();
-              range.selectNodeContents(el);
-              const sel = window.getSelection();
-              if (sel) {
-                sel.removeAllRanges();
-                sel.addRange(range);
-              }
-            }
-            inserted = Boolean(document.execCommand('insertText', false, cleanText));
+            const proto = tag === 'TEXTAREA'
+              ? window.HTMLTextAreaElement && window.HTMLTextAreaElement.prototype
+              : window.HTMLInputElement && window.HTMLInputElement.prototype;
+            const desc = proto ? Object.getOwnPropertyDescriptor(proto, 'value') : null;
+            if (desc && typeof desc.set === 'function') desc.set.call(el, nextVal);
+            else el.value = nextVal;
           } catch (_) {
-            inserted = false;
-          }
-        }
-        if (!inserted || readText(el) !== cleanText) {
-          if (el.classList && typeof el.classList.remove === 'function') {
-            try { el.classList.remove('ql-blank'); } catch (_) {}
-          }
-          const cls = typeof el.className === 'string' ? el.className : '';
-          if (/\bql-editor\b/i.test(cls) && typeof document.createElement === 'function') {
-            el.textContent = '';
-            const p = document.createElement('p');
-            p.textContent = cleanText;
-            el.appendChild(p);
-          } else {
-            el.textContent = cleanText;
+            el.value = nextVal;
           }
           fireEvent(el, 'beforeinput', { inputType: 'insertText', data: cleanText });
           fireEvent(el, 'input', { inputType: 'insertText', data: cleanText });
-          fireEvent(el, 'compositionend');
-          if (typeof window.KeyboardEvent === 'function') {
-            try {
-              el.dispatchEvent(new window.KeyboardEvent('keyup', { key: cleanText.slice(-1) || ' ', bubbles: true, composed: true }));
-            } catch (_) {}
-          }
           fireEvent(el, 'change');
+        } else {
+          // NOTE: Never dispatch synthetic ClipboardEvent('paste') before execCommand('insertText') —
+          // Quill handles paste asynchronously, which causes double text insertion ("继续继续")!
+          let inserted = false;
+          if (typeof document.execCommand === 'function') {
+            try {
+              if (typeof window.getSelection === 'function' && typeof document.createRange === 'function') {
+                const range = document.createRange();
+                if (appendAfterMention) {
+                  const lastP = el.lastElementChild;
+                  range.selectNodeContents(lastP || el);
+                  range.collapse(false);
+                } else {
+                  range.selectNodeContents(el);
+                }
+                const sel = window.getSelection();
+                if (sel) {
+                  sel.removeAllRanges();
+                  sel.addRange(range);
+                }
+              }
+              if (!appendAfterMention && readText(el).length > 0) {
+                try { document.execCommand('delete', false, null); } catch (_) {}
+              }
+              inserted = Boolean(document.execCommand('insertText', false, appendAfterMention ? `\n${cleanText}` : cleanText));
+            } catch (_) {
+              inserted = false;
+            }
+          }
+          if (!inserted || !matchesFilled()) {
+            if (el.classList && typeof el.classList.remove === 'function') {
+              try { el.classList.remove('ql-blank'); } catch (_) {}
+            }
+            const cls = typeof el.className === 'string' ? el.className : '';
+            if (/\bql-editor\b/i.test(cls) && typeof document.createElement === 'function') {
+              if (!appendAfterMention) {
+                el.textContent = '';
+              }
+              const lines = cleanText.split(/\r?\n/);
+              for (let li = 0; li < lines.length; li++) {
+                const p = document.createElement('p');
+                if (lines[li]) {
+                  p.textContent = lines[li];
+                } else {
+                  p.appendChild(document.createElement('br'));
+                }
+                el.appendChild(p);
+              }
+            } else if (appendAfterMention) {
+              const cur = String(el.textContent || '');
+              el.textContent = cur ? `${cur}\n${cleanText}` : cleanText;
+            } else {
+              el.textContent = cleanText;
+            }
+            fireEvent(el, 'beforeinput', { inputType: 'insertText', data: cleanText });
+            fireEvent(el, 'input', { inputType: 'insertText', data: cleanText });
+            fireEvent(el, 'compositionend');
+            if (typeof window.KeyboardEvent === 'function') {
+              try {
+                el.dispatchEvent(new window.KeyboardEvent('keyup', { key: cleanText.slice(-1) || ' ', bubbles: true, composed: true }));
+              } catch (_) {}
+            }
+            fireEvent(el, 'change');
+          }
         }
       }
 
-      const filledOk = readText(el) === cleanText;
+      const filledOk = matchesFilled();
       if (!filledOk || !autoSend) {
         return { filled: filledOk, sent: false };
       }
@@ -736,13 +1140,6 @@
           } catch (_) {}
           if (typeof sendBtn.click === 'function') sendBtn.click();
           sent = true;
-          // If clicking Send in MAIN world didn't synchronously clear the composer, also nudge with Enter
-          if (readText(el) === cleanText && typeof window.KeyboardEvent === 'function') {
-            const keyOpts = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, composed: true };
-            for (const kt of ['keydown', 'keypress', 'keyup']) {
-              try { el.dispatchEvent(new window.KeyboardEvent(kt, keyOpts)); } catch (_) {}
-            }
-          }
         } else if (typeof window.KeyboardEvent === 'function') {
           const keyOpts = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true, composed: true };
           for (const kt of ['keydown', 'keypress', 'keyup']) {
@@ -779,7 +1176,8 @@
             d.hidden === true &&
               d.documentElement &&
               d.documentElement.dataset &&
-              d.documentElement.dataset.gmahBgActive === '1'
+              d.documentElement.dataset.gmahBgActive === '1' &&
+              !(typeof d.documentElement.getAttribute === 'function' && d.documentElement.getAttribute('data-gmah-disabled') === '1')
           );
         } catch (_) {
           return false;
@@ -837,6 +1235,7 @@
           }
           try {
             entry.timerId = w.setTimeout(() => {
+              if (!isBgBridgeEnabled()) return;
               runOne(id);
             }, 350);
           } catch (_) {
@@ -878,6 +1277,10 @@
     const ports = new Map(); // tabId -> port
     const portMeta = new Map(); // tabId -> { connectedAt, lastPongAt, rotateSent }
     const scheduledTicks = new Map(); // tabId -> { timerId, dueAt }
+    const pendingHandoffPayloads = new Map(); // tabId -> payload
+    const cdpAttachedTabs = new Map(); // tabId -> { attachedAt, active: true }
+    const cdpAttachingTabs = new Set(); // tabId currently awaiting debugger.attach
+    const cdpUserCanceledTabs = new Set(); // tabId where user dismissed Chrome debugger infobar
     let heartbeatTimer = null;
     let heartbeatTickCount = 0;
     let settingsLoaded = false;
@@ -887,7 +1290,13 @@
       enabled: true,
       backgroundMode: true,
       preventTabDiscard: true,
-      stallAlertEnabled: true
+      bgStealthKeepalive: true,
+      cdpKeepaliveEnabled: false,
+      stallAlertEnabled: true,
+      autoAllow: true,
+      autoContinue: true,
+      modelLockEnabled: false,
+      handoffMode: 'semi'
     };
 
     function trBg(key, vars, fallback) {
@@ -910,8 +1319,22 @@
         backgroundMode: typeof raw.backgroundMode === 'boolean' ? raw.backgroundMode : true,
         preventTabDiscard:
           typeof raw.preventTabDiscard === 'boolean' ? raw.preventTabDiscard : true,
+        bgStealthKeepalive:
+          typeof raw.bgStealthKeepalive === 'boolean' ? raw.bgStealthKeepalive : true,
+        cdpKeepaliveEnabled:
+          typeof raw.cdpKeepaliveEnabled === 'boolean' ? raw.cdpKeepaliveEnabled : false,
         stallAlertEnabled:
-          typeof raw.stallAlertEnabled === 'boolean' ? raw.stallAlertEnabled : true
+          typeof raw.stallAlertEnabled === 'boolean' ? raw.stallAlertEnabled : true,
+        autoAllow:
+          typeof raw.autoAllow === 'boolean' ? raw.autoAllow : true,
+        autoContinue:
+          typeof raw.autoContinue === 'boolean' ? raw.autoContinue : true,
+        modelLockEnabled:
+          typeof raw.modelLockEnabled === 'boolean' ? raw.modelLockEnabled : false,
+        handoffMode:
+          raw.handoffMode === 'off' || raw.handoffMode === 'semi' || raw.handoffMode === 'auto'
+            ? raw.handoffMode
+            : 'semi'
       };
     }
 
@@ -958,6 +1381,114 @@
         }
       }
       return false;
+    }
+
+    function isTabAutoAllowEnabled(tabUrl) {
+      if (!isTabEnabled(tabUrl)) return false;
+      if (typeof tabUrl === 'string' && tabUrl && D && typeof D.extractConversationKey === 'function') {
+        const chatKey = D.extractConversationKey(tabUrl);
+        if (chatKey && chatOverrides && chatOverrides[chatKey]) {
+          const ov = chatOverrides[chatKey];
+          if (typeof ov.autoAllow === 'boolean') return ov.autoAllow;
+        }
+      }
+      return settings.autoAllow !== false;
+    }
+
+    function isTabAutoContinueEnabled(tabUrl) {
+      if (!isTabEnabled(tabUrl)) return false;
+      if (typeof tabUrl === 'string' && tabUrl && D && typeof D.extractConversationKey === 'function') {
+        const chatKey = D.extractConversationKey(tabUrl);
+        if (chatKey && chatOverrides && chatOverrides[chatKey]) {
+          const ov = chatOverrides[chatKey];
+          if (typeof ov.autoContinue === 'boolean') return ov.autoContinue;
+        }
+      }
+      return settings.autoContinue !== false;
+    }
+
+    function isTabModelLockEnabled(tabUrl) {
+      if (!isTabEnabled(tabUrl)) return false;
+      if (typeof tabUrl === 'string' && tabUrl && D && typeof D.extractConversationKey === 'function') {
+        const chatKey = D.extractConversationKey(tabUrl);
+        if (chatKey && chatOverrides && chatOverrides[chatKey]) {
+          const ov = chatOverrides[chatKey];
+          if (typeof ov.modelLockEnabled === 'boolean') return ov.modelLockEnabled;
+        }
+      }
+      return Boolean(settings.modelLockEnabled);
+    }
+
+    function isTabHandoffEnabled(tabUrl) {
+      if (!isTabEnabled(tabUrl)) return false;
+      if (typeof tabUrl === 'string' && tabUrl && D && typeof D.extractConversationKey === 'function') {
+        const chatKey = D.extractConversationKey(tabUrl);
+        if (chatKey && chatOverrides && chatOverrides[chatKey]) {
+          const ov = chatOverrides[chatKey];
+          if (ov.handoffMode === 'off' || ov.handoffMode === 'semi' || ov.handoffMode === 'auto') {
+            return ov.handoffMode !== 'off';
+          }
+        }
+      }
+      return settings.handoffMode !== 'off';
+    }
+
+    function savePendingHandoffPayload(tabId, payload) {
+      if (!payload || typeof payload !== 'object') return false;
+      const key = typeof tabId === 'number' ? tabId : 'latest';
+      pendingHandoffPayloads.set(key, payload);
+      if (api && api.storage && api.storage.session && typeof api.storage.session.set === 'function') {
+        try {
+          api.storage.session.set({ gmah_pending_handoff_v1: { tabId: key, payload } }, () => {
+            void (api.runtime && api.runtime.lastError);
+          });
+        } catch (_) {}
+      }
+      return true;
+    }
+
+    function takePendingHandoffPayload(tabId, cb) {
+      const now = nowFn();
+      const key = typeof tabId === 'number' ? tabId : 'latest';
+      const mem = pendingHandoffPayloads.get(key) || (key !== 'latest' ? pendingHandoffPayloads.get('latest') : null);
+      if (mem) {
+        pendingHandoffPayloads.delete(key);
+        if (key !== 'latest') pendingHandoffPayloads.delete('latest');
+        if (api && api.storage && api.storage.session && typeof api.storage.session.remove === 'function') {
+          try {
+            api.storage.session.remove(['gmah_pending_handoff_v1'], () => {
+              void (api.runtime && api.runtime.lastError);
+            });
+          } catch (_) {}
+        }
+        const valid = !mem.expiresAt || now <= mem.expiresAt ? mem : null;
+        if (typeof cb === 'function') cb(valid);
+        return;
+      }
+      if (api && api.storage && api.storage.session && typeof api.storage.session.get === 'function') {
+        try {
+          api.storage.session.get(['gmah_pending_handoff_v1'], (res) => {
+            void (api.runtime && api.runtime.lastError);
+            const entry = res && res.gmah_pending_handoff_v1;
+            const rawPayload = entry && entry.payload ? entry.payload : entry;
+            const matchesTab = !entry || entry.tabId === undefined || entry.tabId === 'latest' || entry.tabId === key;
+            if (rawPayload && matchesTab && (!rawPayload.expiresAt || now <= rawPayload.expiresAt)) {
+              if (typeof api.storage.session.remove === 'function') {
+                try {
+                  api.storage.session.remove(['gmah_pending_handoff_v1'], () => {
+                    void (api.runtime && api.runtime.lastError);
+                  });
+                } catch (_) {}
+              }
+              if (typeof cb === 'function') cb(rawPayload);
+              return;
+            }
+            if (typeof cb === 'function') cb(null);
+          });
+          return;
+        } catch (_) {}
+      }
+      if (typeof cb === 'function') cb(null);
     }
 
     function isTabBackgroundActive(tabUrl) {
@@ -1051,6 +1582,7 @@
               'src/dom-queries.js',
               'src/model-guard.js',
               'src/recovery-flows.js',
+              'src/handoff-flow.js',
               'hud.js',
               'content.js'
             ]
@@ -1105,6 +1637,7 @@
             if (!tab || typeof tab.id !== 'number') continue;
             if (tab.url && !isGeminiUrl(tab.url)) continue;
             applyDiscardProtection(tab.id, tab.url);
+            syncCdpForTab(tab.id, tab.url);
             if (tab.discarded) continue;
             const tabBgActive = tab.url ? isTabBackgroundActive(tab.url) : bgActive;
             if (sendTick && tabBgActive) {
@@ -1135,6 +1668,8 @@
 
     function pingTab(tabId, source) {
       if (!isAnyBackgroundActive()) return;
+      const meta = portMeta.get(tabId);
+      if (meta && meta.url && !isTabBackgroundActive(meta.url)) return;
       const port = ports.get(tabId);
       if (port) {
         try {
@@ -1241,6 +1776,9 @@
         withLoadedSettings(() => {
           if (isAnyBackgroundActive()) {
             const meta = portMeta.get(tabId);
+            if (meta && meta.url && !isTabBackgroundActive(meta.url)) {
+              return;
+            }
             if (!meta || nowFn() - meta.lastPongAt >= 3000) {
               wakeTabRenderer(tabId);
             }
@@ -1293,6 +1831,11 @@
     }
 
     function wakeTabRenderer(tabId) {
+      const meta = portMeta.get(tabId);
+      if (meta && meta.url && !isTabBackgroundActive(meta.url)) return;
+      if (settings.cdpKeepaliveEnabled && cdpAttachedTabs.has(tabId)) {
+        sendCdpKeepaliveCommands(tabId);
+      }
       if (!api || !api.scripting || typeof api.scripting.executeScript !== 'function') return;
       if (typeof tabId !== 'number') return;
       try {
@@ -1310,7 +1853,245 @@
       } catch (_) {}
     }
 
-    function executeMainWorldClick(tabId, token, attempt, sendResponse, kind) {
+    function sendCdpCommand(tabId, method, params, cb) {
+      if (!api || !api.debugger || typeof api.debugger.sendCommand !== 'function') {
+        if (typeof cb === 'function') cb(false, null, 'debugger_unavailable');
+        return;
+      }
+      try {
+        const res = api.debugger.sendCommand({ tabId }, method, params || {}, (result) => {
+          const err = api.runtime && api.runtime.lastError;
+          if (typeof cb === 'function') {
+            cb(!err, result || null, err ? err.message || 'cdp_error' : null);
+          }
+        });
+        if (res && typeof res.then === 'function') {
+          res.then(
+            (r) => {
+              if (typeof cb === 'function') cb(true, r || null, null);
+            },
+            (e) => {
+              if (typeof cb === 'function') cb(false, null, (e && e.message) || 'cdp_rejected');
+            }
+          );
+        }
+      } catch (e) {
+        if (typeof cb === 'function') cb(false, null, (e && e.message) || 'cdp_exception');
+      }
+    }
+
+    function sendCdpKeepaliveCommands(tabId) {
+      if (!cdpAttachedTabs.has(tabId)) return;
+      // Lock Blink page lifecycle to 'active' and emulate focused state so background/minimized
+      // tabs never throttle timers, pause rAF, or suspend Gemini's Angular UI rendering.
+      sendCdpCommand(tabId, 'Page.setWebLifecycleState', { state: 'active' });
+      sendCdpCommand(tabId, 'Emulation.setFocusEmulationEnabled', { enabled: true });
+    }
+
+    function notifyTabCdpState(tabId, state) {
+      const port = ports.get(tabId);
+      if (port) {
+        try {
+          port.postMessage({ type: 'GMAH_CDP_STATE', state });
+          return;
+        } catch (_) {}
+      }
+      if (api && api.tabs && typeof api.tabs.sendMessage === 'function') {
+        try {
+          const res = api.tabs.sendMessage(tabId, { type: 'GMAH_CDP_STATE', state }, () => {
+            void (api.runtime && api.runtime.lastError);
+          });
+          if (res && typeof res.catch === 'function') res.catch(() => {});
+        } catch (_) {}
+      }
+    }
+
+    let debuggerDetachRegistered = false;
+
+    function ensureDebuggerDetachListener() {
+      if (debuggerDetachRegistered) return;
+      if (api && api.debugger && api.debugger.onDetach && typeof api.debugger.onDetach.addListener === 'function') {
+        try {
+          api.debugger.onDetach.addListener(handleDebuggerDetached);
+          debuggerDetachRegistered = true;
+        } catch (_) {}
+      }
+    }
+
+    function checkDebuggerPermission(cb) {
+      if (!api || !api.debugger || typeof api.debugger.attach !== 'function') {
+        if (typeof cb === 'function') cb(false);
+        return;
+      }
+      if (api.permissions && typeof api.permissions.contains === 'function') {
+        try {
+          api.permissions.contains({ permissions: ['debugger'] }, (granted) => {
+            const err = api.runtime && api.runtime.lastError;
+            const ok = Boolean(!err && granted);
+            if (ok) ensureDebuggerDetachListener();
+            if (typeof cb === 'function') cb(ok);
+          });
+          return;
+        } catch (_) {}
+      }
+      ensureDebuggerDetachListener();
+      if (typeof cb === 'function') cb(true);
+    }
+
+    function attachCdpToTab(tabId, opts, cb) {
+      const options = opts && typeof opts === 'object' ? opts : {};
+      const done = typeof cb === 'function' ? cb : () => {};
+      if (typeof tabId !== 'number') {
+        done({ ok: false, state: 'off', reason: 'invalid_tab' });
+        return;
+      }
+      if (!options.force && cdpUserCanceledTabs.has(tabId)) {
+        done({ ok: false, state: 'off', reason: 'user_canceled' });
+        return;
+      }
+      if (cdpAttachedTabs.has(tabId)) {
+        sendCdpKeepaliveCommands(tabId);
+        done({ ok: true, state: 'active' });
+        return;
+      }
+      if (cdpAttachingTabs.has(tabId)) {
+        done({ ok: true, state: 'attaching' });
+        return;
+      }
+      checkDebuggerPermission((granted) => {
+        if (!granted) {
+          notifyTabCdpState(tabId, 'permission_needed');
+          done({ ok: false, state: 'permission_needed', reason: 'permission_needed' });
+          return;
+        }
+        cdpAttachingTabs.add(tabId);
+        try {
+          api.debugger.attach({ tabId }, '1.3', () => {
+            cdpAttachingTabs.delete(tabId);
+            const err = api.runtime && api.runtime.lastError;
+            if (err) {
+              const msg = String(err.message || '');
+              if (/another debugger|already attached/i.test(msg)) {
+                cdpAttachedTabs.set(tabId, { attachedAt: nowFn(), active: true });
+                sendCdpKeepaliveCommands(tabId);
+                notifyTabCdpState(tabId, 'active');
+                done({ ok: true, state: 'active' });
+                return;
+              }
+              notifyTabCdpState(tabId, 'off');
+              done({ ok: false, state: 'off', error: msg || 'attach_failed' });
+              return;
+            }
+            cdpUserCanceledTabs.delete(tabId);
+            const metaNow = portMeta.get(tabId);
+            const resolvedTabUrl = options.tabUrl || (metaNow && metaNow.url) || null;
+            if (!settings.cdpKeepaliveEnabled || !isTabBackgroundActive(resolvedTabUrl)) {
+              cdpAttachedTabs.set(tabId, { attachedAt: nowFn(), active: true });
+              detachCdpFromTab(tabId, () => {
+                done({ ok: false, state: 'off', reason: 'disabled_during_attach' });
+              });
+              return;
+            }
+            cdpAttachedTabs.set(tabId, { attachedAt: nowFn(), active: true });
+            sendCdpCommand(tabId, 'Page.enable', {}, () => {
+              if (cdpAttachedTabs.has(tabId)) {
+                sendCdpKeepaliveCommands(tabId);
+              }
+            });
+            notifyTabCdpState(tabId, 'active');
+            done({ ok: true, state: 'active' });
+          });
+        } catch (e) {
+          cdpAttachingTabs.delete(tabId);
+          done({ ok: false, state: 'off', error: String((e && e.message) || 'attach_exception') });
+        }
+      });
+    }
+
+    function detachCdpFromTab(tabId, cb) {
+      const done = typeof cb === 'function' ? cb : () => {};
+      if (typeof tabId !== 'number') {
+        done({ ok: true, state: 'off' });
+        return;
+      }
+      const wasAttached = cdpAttachedTabs.has(tabId);
+      cdpAttachedTabs.delete(tabId);
+      cdpAttachingTabs.delete(tabId);
+      if (!wasAttached || !api || !api.debugger || typeof api.debugger.detach !== 'function') {
+        notifyTabCdpState(tabId, 'off');
+        done({ ok: true, state: 'off' });
+        return;
+      }
+      try {
+        sendCdpCommand(tabId, 'Emulation.setFocusEmulationEnabled', { enabled: false }, () => {
+          try {
+            api.debugger.detach({ tabId }, () => {
+              void (api.runtime && api.runtime.lastError);
+              notifyTabCdpState(tabId, 'off');
+              done({ ok: true, state: 'off' });
+            });
+          } catch (_) {
+            notifyTabCdpState(tabId, 'off');
+            done({ ok: true, state: 'off' });
+          }
+        });
+      } catch (_) {
+        notifyTabCdpState(tabId, 'off');
+        done({ ok: true, state: 'off' });
+      }
+    }
+
+    function detachAllCdpTabs() {
+      for (const tabId of Array.from(cdpAttachedTabs.keys())) {
+        detachCdpFromTab(tabId);
+      }
+    }
+
+    function syncCdpForTab(tabId, tabUrl) {
+      if (typeof tabId !== 'number') return;
+      const shouldAttach = Boolean(settings.cdpKeepaliveEnabled && isTabBackgroundActive(tabUrl));
+      if (shouldAttach) {
+        attachCdpToTab(tabId, { force: false, tabUrl });
+      } else if (cdpAttachedTabs.has(tabId)) {
+        detachCdpFromTab(tabId);
+      }
+    }
+
+    function executeCdpTrustedClick(tabId, x, y, cb) {
+      if (!cdpAttachedTabs.has(tabId)) {
+        if (typeof cb === 'function') cb(false);
+        return;
+      }
+      const cx = Math.round(Number(x));
+      const cy = Math.round(Number(y));
+      if (!Number.isFinite(cx) || !Number.isFinite(cy) || cx < 0 || cy < 0) {
+        if (typeof cb === 'function') cb(false);
+        return;
+      }
+      sendCdpCommand(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: cx, y: cy, button: 'none', clickCount: 0 }, () => {
+        sendCdpCommand(
+          tabId,
+          'Input.dispatchMouseEvent',
+          { type: 'mousePressed', x: cx, y: cy, button: 'left', buttons: 1, clickCount: 1 },
+          (okDown) => {
+            if (!okDown) {
+              if (typeof cb === 'function') cb(false);
+              return;
+            }
+            sendCdpCommand(
+              tabId,
+              'Input.dispatchMouseEvent',
+              { type: 'mouseReleased', x: cx, y: cy, button: 'left', buttons: 0, clickCount: 1 },
+              (okUp) => {
+                if (typeof cb === 'function') cb(Boolean(okUp));
+              }
+            );
+          }
+        );
+      });
+    }
+
+    function executeMainWorldClick(tabId, token, attempt, sendResponse, kind, guardOpts) {
       if (
         !api ||
         !api.scripting ||
@@ -1322,37 +2103,85 @@
         if (typeof sendResponse === 'function') sendResponse({ ok: false, reason: 'unavailable' });
         return;
       }
-      try {
-        const res = api.scripting.executeScript(
-          {
-            target: { tabId },
-            world: 'MAIN',
-            func: mainWorldClickByToken,
-            args: [token, Number(attempt) || 2, typeof kind === 'string' ? kind : '']
-          },
-          (results) => {
-            const err = api.runtime && api.runtime.lastError;
-            if (typeof sendResponse === 'function') {
-              if (err) {
-                sendResponse({ ok: false, error: err.message || 'execute_failed' });
-              } else {
-                const payload = Array.isArray(results) && results[0] ? results[0].result : null;
-                sendResponse({ ok: true, result: payload });
+      const safeGuardOpts = guardOpts && typeof guardOpts === 'object' ? guardOpts : null;
+      const runScriptClick = () => {
+        try {
+          const res = api.scripting.executeScript(
+            {
+              target: { tabId },
+              world: 'MAIN',
+              func: mainWorldClickByToken,
+              args: [token, Number(attempt) || 2, typeof kind === 'string' ? kind : '', safeGuardOpts]
+            },
+            (results) => {
+              const err = api.runtime && api.runtime.lastError;
+              if (typeof sendResponse === 'function') {
+                if (err) {
+                  sendResponse({ ok: false, error: err.message || 'execute_failed' });
+                } else {
+                  const payload = Array.isArray(results) && results[0] ? results[0].result : null;
+                  sendResponse({ ok: true, result: payload });
+                }
               }
             }
+          );
+          if (res && typeof res.catch === 'function') {
+            res.catch(() => {
+              if (typeof sendResponse === 'function') sendResponse({ ok: false, error: 'rejected' });
+            });
           }
-        );
-        if (res && typeof res.catch === 'function') {
-          res.catch(() => {
-            if (typeof sendResponse === 'function') sendResponse({ ok: false, error: 'rejected' });
-          });
+        } catch (_) {
+          if (typeof sendResponse === 'function') sendResponse({ ok: false, error: 'exception' });
         }
-      } catch (_) {
-        if (typeof sendResponse === 'function') sendResponse({ ok: false, error: 'exception' });
+      };
+
+      // Mode 2 (CDP Kernel Attached): locate target coordinates in MAIN world and dispatch
+      // native trusted browser input events (`isTrusted: true`). Automatically falls back to
+      // mainWorldClickByToken if target rect is 0x0 or CDP input fails.
+      if (cdpAttachedTabs.has(tabId)) {
+        try {
+          const locRes = api.scripting.executeScript(
+            {
+              target: { tabId },
+              world: 'MAIN',
+              func: mainWorldLocateClickTargetByToken,
+              args: [token, typeof kind === 'string' ? kind : '', safeGuardOpts]
+            },
+            (results) => {
+              const err = api.runtime && api.runtime.lastError;
+              const loc = !err && Array.isArray(results) && results[0] ? results[0].result : null;
+              if (loc && loc.blocked) {
+                if (typeof sendResponse === 'function') {
+                  sendResponse({ ok: true, result: { clicked: false, reason: loc.reason || 'blocked' } });
+                }
+                return;
+              }
+              if (loc && loc.found && loc.hasCoords) {
+                executeCdpTrustedClick(tabId, loc.x, loc.y, (cdpOk) => {
+                  if (cdpOk) {
+                    if (typeof sendResponse === 'function') {
+                      sendResponse({ ok: true, result: { clicked: true, method: 'cdp_trusted' } });
+                    }
+                  } else {
+                    runScriptClick();
+                  }
+                });
+                return;
+              }
+              runScriptClick();
+            }
+          );
+          if (locRes && typeof locRes.catch === 'function') {
+            locRes.catch(() => runScriptClick());
+          }
+          return;
+        } catch (_) {}
       }
+
+      runScriptClick();
     }
 
-    function executeMainWorldFillPrompt(tabId, token, text, autoSend, sendResponse) {
+    function executeMainWorldFillPrompt(tabId, token, text, autoSend, sendResponse, guardOpts) {
       if (
         !api ||
         !api.scripting ||
@@ -1365,12 +2194,13 @@
         return;
       }
       try {
+        const safeGuardOpts = guardOpts && typeof guardOpts === 'object' ? guardOpts : null;
         const res = api.scripting.executeScript(
           {
             target: { tabId },
             world: 'MAIN',
             func: mainWorldFillPromptByToken,
-            args: [typeof token === 'string' ? token : '', text, Boolean(autoSend)]
+            args: [typeof token === 'string' ? token : '', text, Boolean(autoSend), safeGuardOpts]
           },
           (results) => {
             const err = api.runtime && api.runtime.lastError;
@@ -1396,9 +2226,10 @@
 
     let standalonePopupWindowId = null;
 
-    function openStandaloneSettingsWindow(tab, sendResponse) {
+    function openStandaloneSettingsWindow(tab, sendResponse, opts) {
       const tabIdParam = tab && typeof tab.id === 'number' ? `&tabId=${tab.id}` : '';
-      const relUrl = `popup.html?standalone=1${tabIdParam}`;
+      const focusParam = opts && typeof opts.focus === 'string' && opts.focus ? `&focus=${encodeURIComponent(opts.focus)}` : '';
+      const relUrl = `popup.html?standalone=1${tabIdParam}${focusParam}`;
       const url =
         api && api.runtime && typeof api.runtime.getURL === 'function'
           ? api.runtime.getURL(relUrl)
@@ -1499,23 +2330,29 @@
       createPositionedWin();
     }
 
-    function openDetailedSettingsPopup(tab, sendResponse) {
+    function openDetailedSettingsPopup(tab, sendResponse, opts) {
       if (!api) {
         if (typeof sendResponse === 'function') sendResponse({ ok: false, reason: 'unavailable' });
+        return;
+      }
+      // For optional permission prompts (e.g. focus === 'cdp'), always open the standalone window
+      // because Chrome's native action popup auto-closes when chrome.permissions.request() opens its dialog!
+      if (opts && opts.focus === 'cdp') {
+        openStandaloneSettingsWindow(tab, sendResponse, opts);
         return;
       }
       const winId = tab && typeof tab.windowId === 'number' ? tab.windowId : undefined;
       if (api.action && typeof api.action.openPopup === 'function') {
         try {
-          const opts = typeof winId === 'number' ? { windowId: winId } : undefined;
-          const res = opts ? api.action.openPopup(opts) : api.action.openPopup();
+          const popOpts = typeof winId === 'number' ? { windowId: winId } : undefined;
+          const res = popOpts ? api.action.openPopup(popOpts) : api.action.openPopup();
           if (res && typeof res.then === 'function') {
             res.then(
               () => {
                 if (typeof sendResponse === 'function') sendResponse({ ok: true, method: 'action_popup' });
               },
               () => {
-                openStandaloneSettingsWindow(tab, sendResponse);
+                openStandaloneSettingsWindow(tab, sendResponse, opts);
               }
             );
             return;
@@ -1526,7 +2363,7 @@
           // Fall through to standalone settings popup window positioned at top-right
         }
       }
-      openStandaloneSettingsWindow(tab, sendResponse);
+      openStandaloneSettingsWindow(tab, sendResponse, opts);
     }
 
     function tickConnectedPorts() {
@@ -1543,6 +2380,9 @@
       for (const tabId of Array.from(ports.keys())) {
         const meta = portMeta.get(tabId);
         const port = ports.get(tabId);
+        if (meta && meta.url && !isTabBackgroundActive(meta.url)) {
+          continue;
+        }
         if (meta && port && !meta.rotateSent && now - meta.connectedAt >= PORT_ROTATE_MS) {
           meta.rotateSent = true;
           try {
@@ -1964,11 +2804,24 @@
       ports.delete(tabId);
       portMeta.delete(tabId);
       clearScheduledTick(tabId);
+      cdpUserCanceledTabs.delete(tabId);
+      detachCdpFromTab(tabId);
       if (ports.size === 0) {
         stopHeartbeat();
       }
       clearStallNotification(tabId);
       clearBreakerAlert(tabId);
+    }
+
+    function handleDebuggerDetached(source, reason) {
+      const tabId = source && typeof source.tabId === 'number' ? source.tabId : null;
+      if (tabId === null) return;
+      cdpAttachedTabs.delete(tabId);
+      cdpAttachingTabs.delete(tabId);
+      if (reason === 'canceled_by_user') {
+        cdpUserCanceledTabs.add(tabId);
+      }
+      notifyTabCdpState(tabId, 'off');
     }
 
     function handleTabActivated() {
@@ -2016,29 +2869,65 @@
         return true;
       } else if (msg.type === 'GMAH_MAIN_WORLD_CLICK' && typeof tabId === 'number') {
         withLoadedSettings(() => {
-          const isManualKind =
-            msg.kind === 'stop' ||
-            msg.kind === 'stop_confirm' ||
-            msg.kind === 'model_trigger' ||
-            msg.kind === 'model_option';
-          if (!isManualKind && !isTabEnabled(tabUrl)) {
+          const isManualKind = msg.kind === 'stop' || msg.kind === 'stop_confirm';
+          const isExplicitManual = Boolean(msg.guardOpts && msg.guardOpts.manual === true);
+          const isAllowedHandoff = Boolean(
+            msg.guardOpts && msg.guardOpts.handoff === true && (isExplicitManual || isTabHandoffEnabled(tabUrl))
+          );
+          if (!isManualKind && !isExplicitManual && !isAllowedHandoff && !isTabEnabled(tabUrl)) {
             if (typeof sendResponse === 'function') sendResponse({ ok: false, reason: 'disabled' });
             return;
           }
-          executeMainWorldClick(tabId, msg.token, msg.attempt, sendResponse, msg.kind);
+          if (msg.kind === 'allow' && !isExplicitManual && !isTabAutoAllowEnabled(tabUrl)) {
+            if (typeof sendResponse === 'function') sendResponse({ ok: false, reason: 'allow_disabled' });
+            return;
+          }
+          const isContinueOrSend = msg.kind === 'continue' || msg.kind === 'send';
+          if (!isManualKind && isContinueOrSend && !isExplicitManual && !isAllowedHandoff && !isTabAutoContinueEnabled(tabUrl)) {
+            if (typeof sendResponse === 'function') sendResponse({ ok: false, reason: 'continue_disabled' });
+            return;
+          }
+          const isModelKind =
+            msg.kind === 'model_trigger' ||
+            msg.kind === 'model_option' ||
+            msg.kind === 'thinking_level' ||
+            msg.kind === 'thinking_submenu_trigger';
+          if (isModelKind && !isExplicitManual && !isTabModelLockEnabled(tabUrl)) {
+            if (typeof sendResponse === 'function') sendResponse({ ok: false, reason: 'model_lock_disabled' });
+            return;
+          }
+          executeMainWorldClick(tabId, msg.token, msg.attempt, sendResponse, msg.kind, msg.guardOpts);
         });
         return true;
       } else if (msg.type === 'GMAH_MAIN_WORLD_FILL_PROMPT' && typeof tabId === 'number') {
         withLoadedSettings(() => {
-          if (!isTabEnabled(tabUrl)) {
+          const isExplicitManual = Boolean(msg.guardOpts && msg.guardOpts.manual === true);
+          const isAllowedHandoff = Boolean(
+            msg.guardOpts && msg.guardOpts.handoff === true && (isExplicitManual || isTabHandoffEnabled(tabUrl))
+          );
+          if (!isExplicitManual && !isAllowedHandoff && !isTabEnabled(tabUrl)) {
             if (typeof sendResponse === 'function') sendResponse({ ok: false, reason: 'disabled' });
             return;
           }
-          executeMainWorldFillPrompt(tabId, msg.token, msg.text, msg.autoSend, sendResponse);
+          if (!isExplicitManual && !isAllowedHandoff && !isTabAutoContinueEnabled(tabUrl)) {
+            if (typeof sendResponse === 'function') sendResponse({ ok: false, reason: 'continue_disabled' });
+            return;
+          }
+          executeMainWorldFillPrompt(tabId, msg.token, msg.text, msg.autoSend, sendResponse, msg.guardOpts);
+        });
+        return true;
+      } else if (msg.type === 'GMAH_SAVE_HANDOFF_PAYLOAD') {
+        const saved = savePendingHandoffPayload(tabId, msg.payload);
+        if (typeof sendResponse === 'function') sendResponse({ ok: saved });
+      } else if (msg.type === 'GMAH_TAKE_HANDOFF_PAYLOAD') {
+        takePendingHandoffPayload(tabId, (payload) => {
+          if (typeof sendResponse === 'function') sendResponse({ ok: true, payload });
         });
         return true;
       } else if (msg.type === 'GMAH_OPEN_POPUP') {
-        openDetailedSettingsPopup(sender && sender.tab ? sender.tab : null, sendResponse);
+        openDetailedSettingsPopup(sender && sender.tab ? sender.tab : null, sendResponse, {
+          focus: typeof msg.focus === 'string' ? msg.focus : ''
+        });
         return true;
       } else if (msg.type === 'GMAH_OPEN_GITHUB') {
         const repoUrl = (D && D.GITHUB_REPO_URL) || 'https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper';
@@ -2054,18 +2943,148 @@
         if (typeof sendResponse === 'function') sendResponse({ ok: false });
       } else if (msg.type === 'GMAH_TAB_KEEPALIVE' && typeof tabId === 'number') {
         withLoadedSettings(() => {
-          applyDiscardProtection(tabId, tabUrl);
+          const meta = portMeta.get(tabId);
+          const resolvedUrl = (typeof msg.url === 'string' && msg.url) || tabUrl || (meta && meta.url) || '';
+          if (meta) {
+            if (resolvedUrl) meta.url = resolvedUrl;
+            if (typeof msg.hidden === 'boolean') meta.hidden = msg.hidden;
+          }
+          applyDiscardProtection(tabId, resolvedUrl);
+          syncCdpForTab(tabId, resolvedUrl);
           ensureAlarm();
           if (isAnyBackgroundActive()) {
             keepServiceWorkerAlive();
             if (ports.size > 0 && heartbeatTimer === null) {
               startHeartbeat();
             }
-            if (!ports.has(tabId)) {
+            if (!ports.has(tabId) && isTabBackgroundActive(resolvedUrl)) {
               pingTab(tabId, 'keepalive_sync');
             }
+          } else {
+            stopHeartbeat();
+            clearAllScheduledTicks();
           }
-          if (typeof sendResponse === 'function') sendResponse({ ok: true, connected: ports.has(tabId) });
+          if (typeof sendResponse === 'function') {
+            sendResponse({
+              ok: true,
+              connected: ports.has(tabId),
+              cdpState: cdpAttachedTabs.has(tabId) ? 'active' : 'off'
+            });
+          }
+        });
+        return true;
+      } else if (msg.type === 'GMAH_CDP_SYNC') {
+        const targetTabId = typeof msg.tabId === 'number' ? msg.tabId : tabId;
+        withLoadedSettings(() => {
+          if (msg.enabled === false) {
+            settings.cdpKeepaliveEnabled = false;
+            if (typeof targetTabId === 'number' && !msg.syncAll) {
+              detachCdpFromTab(targetTabId, (res) => {
+                detachAllCdpTabs();
+                if (typeof sendResponse === 'function') sendResponse(res);
+              });
+            } else {
+              detachAllCdpTabs();
+              if (typeof sendResponse === 'function') sendResponse({ ok: true, state: 'off' });
+            }
+            return;
+          }
+          if (msg.enabled === true) {
+            settings.cdpKeepaliveEnabled = true;
+            cdpUserCanceledTabs.clear();
+            ensureDebuggerDetachListener();
+            if (typeof targetTabId === 'number' && !msg.syncAll) {
+              if (!isTabBackgroundActive(tabUrl)) {
+                detachCdpFromTab(targetTabId, () => {
+                  if (typeof sendResponse === 'function') {
+                    sendResponse({ ok: false, state: 'off', reason: 'tab_bg_inactive' });
+                  }
+                });
+                return;
+              }
+              attachCdpToTab(targetTabId, { force: true, tabUrl }, (res) => {
+                syncAllGeminiTabs(false, false);
+                if (typeof sendResponse === 'function') sendResponse(res);
+              });
+              return;
+            }
+            checkDebuggerPermission((granted) => {
+              if (!granted) {
+                if (typeof sendResponse === 'function') {
+                  sendResponse({ ok: false, state: 'permission_needed', reason: 'permission_needed' });
+                }
+                return;
+              }
+              if (!api || !api.tabs || typeof api.tabs.query !== 'function') {
+                if (typeof sendResponse === 'function') sendResponse({ ok: true, state: 'active', attachedCount: 0 });
+                return;
+              }
+              api.tabs.query({ url: GEMINI_URL_PATTERN }, (tabs) => {
+                if (api.runtime && api.runtime.lastError) {
+                  if (typeof sendResponse === 'function') sendResponse({ ok: false, state: 'off' });
+                  return;
+                }
+                const allGemini = Array.isArray(tabs)
+                  ? tabs.filter((tb) => tb && typeof tb.id === 'number' && !tb.discarded && (!tb.url || isGeminiUrl(tb.url)))
+                  : [];
+                const list = [];
+                for (const tb of allGemini) {
+                  if (!tb.url || isTabBackgroundActive(tb.url)) {
+                    list.push(tb);
+                  } else if (cdpAttachedTabs.has(tb.id)) {
+                    detachCdpFromTab(tb.id);
+                  }
+                }
+                if (list.length === 0) {
+                  if (typeof sendResponse === 'function') sendResponse({ ok: true, state: 'standby', attachedCount: 0 });
+                  return;
+                }
+                let remaining = list.length;
+                let attachedCount = 0;
+                let lastErr = '';
+                for (const tb of list) {
+                  attachCdpToTab(tb.id, { force: true, tabUrl: tb.url }, (res) => {
+                    if (res && res.ok) attachedCount += 1;
+                    else if (res && res.error) lastErr = res.error;
+                    remaining -= 1;
+                    if (remaining === 0 && typeof sendResponse === 'function') {
+                      sendResponse({
+                        ok: attachedCount > 0,
+                        state: attachedCount > 0 ? 'active' : 'off',
+                        attachedCount,
+                        error: attachedCount > 0 ? undefined : (lastErr || undefined)
+                      });
+                    }
+                  });
+                }
+              });
+            });
+            return;
+          }
+          if (typeof targetTabId === 'number') {
+            syncCdpForTab(targetTabId, tabUrl);
+            if (typeof sendResponse === 'function') {
+              sendResponse({ ok: true, state: cdpAttachedTabs.has(targetTabId) ? 'active' : 'off' });
+            }
+          } else {
+            syncAllGeminiTabs(false, false);
+            if (typeof sendResponse === 'function') {
+              sendResponse({ ok: true, state: cdpAttachedTabs.size > 0 ? 'active' : 'off' });
+            }
+          }
+        });
+        return true;
+      } else if (msg.type === 'GMAH_CDP_GET_STATE') {
+        const targetTabId = typeof msg.tabId === 'number' ? msg.tabId : tabId;
+        checkDebuggerPermission((granted) => {
+          const attached = typeof targetTabId === 'number' && cdpAttachedTabs.has(targetTabId);
+          if (typeof sendResponse === 'function') {
+            sendResponse({
+              ok: true,
+              granted,
+              state: attached ? 'active' : granted ? 'off' : 'permission_needed'
+            });
+          }
         });
         return true;
       } else if (msg.type === 'GMAH_STALL_ALERT' && typeof tabId === 'number') {
@@ -2124,6 +3143,7 @@
           }
           withLoadedSettings(() => {
             applyDiscardProtection(tabId, msg.url);
+            syncCdpForTab(tabId, msg.url);
             if (msg.hidden === true && isTabBackgroundActive(msg.url)) {
               wakeTabRenderer(tabId);
             }
@@ -2145,23 +3165,43 @@
           withLoadedSettings(() => {
             const meta = portMeta.get(tabId);
             const resolvedUrl = (meta && meta.url) || senderUrl || '';
-            const isManualKind =
-              msg.kind === 'stop' ||
-              msg.kind === 'stop_confirm' ||
+            const isManualKind = msg.kind === 'stop' || msg.kind === 'stop_confirm';
+            const isExplicitManual = Boolean(msg.guardOpts && msg.guardOpts.manual === true);
+            const isAllowedHandoff = Boolean(
+              msg.guardOpts && msg.guardOpts.handoff === true && (isExplicitManual || isTabHandoffEnabled(resolvedUrl))
+            );
+            if (!isManualKind && !isExplicitManual && !isAllowedHandoff && !isTabEnabled(resolvedUrl)) return;
+            if (msg.kind === 'allow' && !isExplicitManual && !isTabAutoAllowEnabled(resolvedUrl)) return;
+            const isContinueOrSend = msg.kind === 'continue' || msg.kind === 'send';
+            if (!isManualKind && isContinueOrSend && !isExplicitManual && !isAllowedHandoff && !isTabAutoContinueEnabled(resolvedUrl)) {
+              return;
+            }
+            const isModelKind =
               msg.kind === 'model_trigger' ||
-              msg.kind === 'model_option';
-            if (!isManualKind && !isTabEnabled(resolvedUrl)) return;
-            executeMainWorldClick(tabId, msg.token, msg.attempt, null, msg.kind);
+              msg.kind === 'model_option' ||
+              msg.kind === 'thinking_level' ||
+              msg.kind === 'thinking_submenu_trigger';
+            if (isModelKind && !isExplicitManual && !isTabModelLockEnabled(resolvedUrl)) return;
+            executeMainWorldClick(tabId, msg.token, msg.attempt, null, msg.kind, msg.guardOpts);
           });
         } else if (msg.type === 'GMAH_MAIN_WORLD_FILL_PROMPT') {
           withLoadedSettings(() => {
             const meta = portMeta.get(tabId);
             const resolvedUrl = (meta && meta.url) || senderUrl || '';
-            if (!isTabEnabled(resolvedUrl)) return;
-            executeMainWorldFillPrompt(tabId, msg.token, msg.text, msg.autoSend, null);
+            const isExplicitManual = Boolean(msg.guardOpts && msg.guardOpts.manual === true);
+            const isAllowedHandoff = Boolean(
+              msg.guardOpts && msg.guardOpts.handoff === true && (isExplicitManual || isTabHandoffEnabled(resolvedUrl))
+            );
+            if (!isExplicitManual && !isAllowedHandoff && !isTabEnabled(resolvedUrl)) return;
+            if (!isExplicitManual && !isAllowedHandoff && !isTabAutoContinueEnabled(resolvedUrl)) return;
+            executeMainWorldFillPrompt(tabId, msg.token, msg.text, msg.autoSend, null, msg.guardOpts);
           });
+        } else if (msg.type === 'GMAH_SAVE_HANDOFF_PAYLOAD') {
+          savePendingHandoffPayload(tabId, msg.payload);
         } else if (msg.type === 'GMAH_OPEN_POPUP') {
-          openDetailedSettingsPopup(port.sender && port.sender.tab ? port.sender.tab : null, null);
+          openDetailedSettingsPopup(port.sender && port.sender.tab ? port.sender.tab : null, null, {
+            focus: typeof msg.focus === 'string' ? msg.focus : ''
+          });
         } else if (msg.type === 'GMAH_STALL_ALERT') {
           showStallNotification(tabId, msg);
         } else if (msg.type === 'GMAH_STALL_CLEAR') {
@@ -2190,7 +3230,8 @@
 
       withLoadedSettings(() => {
         if (ports.get(tabId) !== port) return;
-        applyDiscardProtection(tabId);
+        applyDiscardProtection(tabId, senderUrl);
+        syncCdpForTab(tabId, senderUrl);
         ensureAlarm();
         if (isAnyBackgroundActive()) {
           startHeartbeat();
@@ -2218,6 +3259,8 @@
           (ports.has(tabId) ||
             portMeta.has(tabId) ||
             scheduledTicks.has(tabId) ||
+            cdpAttachedTabs.has(tabId) ||
+            cdpAttachingTabs.has(tabId) ||
             breakerBadgeMap.has(tabId) ||
             notifTabMap.has(`${STALL_NOTIF_PREFIX}${tabId}`))
         ) {
@@ -2236,6 +3279,7 @@
       if (!meaningfulChange) return;
       withLoadedSettings(() => {
         applyDiscardProtection(tabId, url);
+        syncCdpForTab(tabId, url);
         if (changeInfo && changeInfo.status === 'complete' && isTabBackgroundActive(url) && !ports.has(tabId)) {
           ensureTabInjected(tabId);
         }
@@ -2246,7 +3290,14 @@
       if (area !== 'local' || !changes) return;
       let shouldResync = false;
       if (changes[STORAGE_KEY] && changes[STORAGE_KEY].newValue) {
+        const prevCdp = Boolean(settings.cdpKeepaliveEnabled);
         applyRawSettings(changes[STORAGE_KEY].newValue);
+        if (settings.cdpKeepaliveEnabled && !prevCdp) {
+          cdpUserCanceledTabs.clear();
+        }
+        if (!settings.cdpKeepaliveEnabled || !isAnyBackgroundActive()) {
+          detachAllCdpTabs();
+        }
         if (!settings.enabled && !isAnyBackgroundActive()) {
           clearAllStallNotifications();
           clearAllBreakerAlerts(false);
@@ -2309,6 +3360,7 @@
       if (api.storage && api.storage.onChanged) {
         api.storage.onChanged.addListener(handleStorageChanged);
       }
+      ensureDebuggerDetachListener();
       if (api.runtime && api.runtime.onInstalled) {
         api.runtime.onInstalled.addListener(() => {
           loadSettings(() => {
@@ -2340,6 +3392,7 @@
       handleTabActivated,
       handleWindowFocusChanged,
       handleStorageChanged,
+      handleDebuggerDetached,
       syncAllGeminiTabs,
       injectIntoTab,
       scheduleDelayedTick,
@@ -2356,6 +3409,11 @@
       executeMainWorldFillPrompt,
       openDetailedSettingsPopup,
       wakeTabRenderer,
+      attachCdpToTab,
+      detachCdpFromTab,
+      detachAllCdpTabs,
+      syncCdpForTab,
+      getCdpAttachedTabIds: () => Array.from(cdpAttachedTabs.keys()),
       getConnectedTabIds: () => Array.from(ports.keys()),
       getScheduledTickTabIds: () => Array.from(scheduledTicks.keys()),
       getPortMeta: (tabId) => (portMeta.has(tabId) ? Object.assign({}, portMeta.get(tabId)) : null),
@@ -2374,6 +3432,7 @@
   root.GMAH_BG = {
     createBackgroundController,
     mainWorldClickByToken,
+    mainWorldLocateClickTargetByToken,
     mainWorldFillPromptByToken,
     mainWorldInstallOrFlushHiddenRafBridge,
     isGeminiUrl,

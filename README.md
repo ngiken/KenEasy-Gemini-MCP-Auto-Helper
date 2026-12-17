@@ -21,7 +21,7 @@
   </p>
 
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-v4.3.0-16a34a?logo=googlechrome&logoColor=white">
+    <img alt="Version" src="https://img.shields.io/badge/version-v5.0.0-16a34a?logo=googlechrome&logoColor=white">
     <img alt="Manifest" src="https://img.shields.io/badge/manifest-v3-00aeec">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-27c499">
   </p>
@@ -39,8 +39,8 @@ Running multi-step coding or MCP workflows in Google Gemini usually means babysi
 - **Auto-Approve MCP Tools** — Automatically clicks **Always allow** (with optional **Allow once** fallback) for Desktop Commander, filesystem, and other MCP tools.
 - **Auto-Continue & Self-Recover** — Clicks **Continue** chips, resumes when Gemini pauses mid-task, and retries transient errors automatically.
 - **Gemini 4 & Thinking Level Lock** — Keeps your chosen model (`Auto`, `4 Hydrogen`, `4 Neon`, `4 Carbon`, `4 Argon`) and thinking level (`Low / Medium / High / XHigh`) locked, and stops with an alert if unavailable.
-- **True Background Keepalive** — Stays active when you switch windows or minimize Chrome, rescues stalled MCP calls, and alerts you with native desktop notifications.
-- **Safety First** — Built-in circuit breakers stop immediately on quota limits, completion signals, stagnant loops, or high-risk actions (`git push`, delete, publish).
+- **True Dual Background Anti-Freeze** — Mode 1 zero-intrusion stealth keepalive (WebRTC Loopback + Web Worker + SW heartbeat + Web Lock) plus optional Mode 2 CDP kernel lock & trusted clicks keep background tabs responsive, and tear down cleanly when turned off.
+- **Airtight Toggle Isolation & Safety First** — Every global or per-chat OFF switch immediately cancels in-flight flows and blocks MAIN-world/CDP execution; built-in circuit breakers halt on quota limits, completion signals, stagnant loops, or high-risk actions (`git push`, delete, publish).
 
 ---
 
@@ -50,11 +50,11 @@ Running multi-step coding or MCP workflows in Google Gemini usually means babysi
 
 👉 **[Install directly from Chrome Web Store](https://chromewebstore.google.com/detail/keneasy-gemini-mcp-auto-h/dbhnboponfjmdpmkdnbbkdnibghhgmga?hl=zh_CN)** — One click to install, automatic updates, no manual setup required.
 
-### Option 2: Manual Install (Developer Mode · v4.3.0)
+### Option 2: Manual Install (Developer Mode · v5.0.0)
 
 1. **Download & unzip** the latest release:
-   - **[Download v4.3.0 Manual Install Bundle (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v4.3.0/KenEasy-Gemini-MCP-Auto-Helper-v4.3.0-manual-install.zip)**
-   - [Download Clean Extension Zip (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v4.3.0/KenEasy-Gemini-MCP-Auto-Helper-v4.3.0-store.zip)
+   - **[Download v5.0.0 Manual Install Bundle (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.0.0/KenEasy-Gemini-MCP-Auto-Helper-v5.0.0-manual-install.zip)**
+   - [Download Clean Extension Zip (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.0.0/KenEasy-Gemini-MCP-Auto-Helper-v5.0.0-store.zip)
 2. Open **`chrome://extensions/`** (or **`edge://extensions/`**), enable **Developer mode** (top-right), and click **Load unpacked**.
 3. Select the extracted folder containing `manifest.json`, then open or refresh **Google Gemini**.
 
@@ -143,11 +143,11 @@ Use the language button (`EN / 简体 / 繁體 / 日本語`) and theme icon (`�
 
 ---
 
-## What's New in v4.3.0
+## What's New in v4.3.1
 
-- **MCP Safety Guards & High-Risk Pause Gate**: Added an MCP approval mutex (never races error recovery or auto-continue while approving), empty-turn resend protection, default `<FollowUp>` suggestion card isolation, and a High-Risk Action Gate (`git commit`, `git push`, delete, publish, new repo) with a 6th visual keyword group.
-- **Persistent Thinking Level**: Your chosen thinking level (`Low / Medium / High / XHigh`) now stays saved across `Auto` / `4 Carbon` switches, new chats, and popup re-opens instead of resetting to "Any".
-- **True Global Disable & Unified Silent Audio Pill**: Disabling any global toggle now prunes conflicting per-chat overrides without async races, and the HUD Silent Audio toggle clearly shows ON/Off without confusing "Paused" states.
+- **Anti-Spam "Continue" Hard Breaker & Error-Recovery Fix**: Eliminated rare runaway `"Continue"` bursts by enforcing waiting/pending-query gates on error recovery, locking every continue/error send per turn DOM node (`WeakSet`), capping unproductive error-recovery composer sends at 2, and tripping `stagnant_output` whenever 2+ consecutive trailing `"Continue"` prompts receive no substantive new reply.
+- **Zero Async Double-Send Race**: Added `onlyIfStillPresent` and `prevQueryCount` guards to MAIN-world fill/click helpers and removed duplicate synchronous `Enter` submission after clicking Send.
+- **Includes All v4.3.0 Guards**: MCP approval mutex, empty-turn protection, default `<FollowUp>` card isolation, High-Risk Action Gate (`git commit`, `git push`, delete, publish, new repo), persistent thinking level lock, and true global disable.
 
 See the full release history in [CHANGELOG.md](CHANGELOG.md).
 

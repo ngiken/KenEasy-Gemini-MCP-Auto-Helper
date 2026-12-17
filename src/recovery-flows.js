@@ -24,6 +24,7 @@
     isElementVisible,
     collectSearchRoots,
     queryAllFromRoots,
+    containsDeep,
     isNodeBefore
   } = C;
 
@@ -54,7 +55,11 @@
     computeResponseFingerprint,
     computeContentFingerprint,
     getLatestResponseText,
+    isTurnNodeEmpty,
     isLatestTurnEmpty,
+    isContinueLikePromptText,
+    countUnproductiveTrailingContinues,
+    getUserQueryText,
     getLatestUserQueryText,
     hasConsecutiveDuplicateUserQuery,
     detectHighRiskAction,
@@ -362,7 +367,13 @@
         this.stallRecovery = null;
         return null;
       }
-      if (!isManualActive && (!this.settings.enabled || !this.settings.stallAutoRecoverEnabled || this.circuitBreaker.tripped)) {
+      if (
+        !isManualActive &&
+        (!this.settings.enabled ||
+          !this.settings.autoContinue ||
+          !this.settings.stallAutoRecoverEnabled ||
+          this.circuitBreaker.tripped)
+      ) {
         this.stallRecovery = null;
         return null;
       }
@@ -676,6 +687,11 @@
 
           if (inputEl) {
             const curText = readPromptInputText(inputEl);
+            const normCurText = D.normalizeText(curText);
+            const normExpected = D.normalizeText(sr.promptText);
+            if (normCurText && normCurText !== normExpected && !normExpected.startsWith(normCurText)) {
+              return abortRecovery('logStallRecoverDraftSkip', { prompt: sr.promptText });
+            }
             if (!curText && sr.fillAttempts < 2) {
               sr.fillAttempts += 1;
               sr.phaseAt = now;
@@ -691,21 +707,34 @@
           }
 
           const sendBtn = findSendButton(this.doc, this.win, searchRoots);
+          const stallQueries = getUserQueries(this.doc, searchRoots);
           let method = null;
           let targetEl = null;
           const fallbackDeadlineMs = targetSendSettleMs + STALL_SEND_FALLBACK_MS;
 
           if (sendBtn) {
-            this.clickFn(sendBtn, this.win, 1, this.randomFn);
-            if (!inputEl || readPromptInputText(inputEl).length > 0) {
-              this.triggerMainWorldClick(sendBtn, 2, 'send', 'Send');
+            if (this.cdpState === 'active' && this.onMainWorldClick) {
+              this.triggerMainWorldClick(sendBtn, 1, 'send', 'Send', {
+                prevQueryCount: stallQueries.length,
+                manual: Boolean(sr.manual)
+              });
+            } else {
+              this.clickFn(sendBtn, this.win, 1, this.randomFn);
+              if (!inputEl || readPromptInputText(inputEl).length > 0) {
+                this.triggerMainWorldClick(sendBtn, 2, 'send', 'Send', {
+                  prevQueryCount: stallQueries.length,
+                  manual: Boolean(sr.manual)
+                });
+              }
             }
             method = 'button';
             targetEl = sendBtn;
           } else if (sinceFill < fallbackDeadlineMs) {
             if (inputEl && !sr.bgFillRetried) {
               sr.bgFillRetried = true;
-              this.triggerMainWorldFillPrompt(inputEl, sr.promptText, false);
+              this.triggerMainWorldFillPrompt(inputEl, sr.promptText, false, {
+                manual: Boolean(sr.manual)
+              });
             }
             this.emitState();
             return {
@@ -716,7 +745,11 @@
           } else if (inputEl) {
             dispatchEnterKey(inputEl, this.win);
             if (isBackgroundOrUnfocused(this.doc, this.win) || readPromptInputText(inputEl).length > 0) {
-              this.triggerMainWorldFillPrompt(inputEl, sr.promptText, true);
+              this.triggerMainWorldFillPrompt(inputEl, sr.promptText, true, {
+                onlyIfStillPresent: true,
+                prevQueryCount: stallQueries.length,
+                manual: Boolean(sr.manual)
+              });
             }
             method = 'enter';
             targetEl = inputEl;
@@ -728,7 +761,6 @@
           const baselineFp = sr.baselineFp;
           const hadStopButton = sr.hadStopButton;
           const wasManual = Boolean(sr.manual);
-          const stallQueries = getUserQueries(this.doc, searchRoots);
           if (!wasManual) {
             this.stallRecoveryCount += 1;
             this.stallRecoveryBaselineFp = baselineFp;
@@ -750,7 +782,8 @@
               attempts: 0,
               prevQueryCount: stallQueries.length,
               fp: computeResponseFingerprint(turns),
-              source: 'stall_recover'
+              source: wasManual ? 'manual_stall_recover' : 'stall_recover',
+              manual: wasManual
             };
           } else {
             this.pendingPromptSendVerify = null;
@@ -1071,36 +1104,82 @@
       return null;
     }
 
-    detectQuotaOrError(turns, searchRoots) {
+    detectQuotaOrError(turns, searchRoots, userQueries) {
       if (!this.settings.stopOnQuotaOrError) return null;
+
+      const SOFT_RETRY_LATER_KWS = new Set([
+        'try again later',
+        '稍后再试',
+        '稍後再試',
+        'しばらくしてから'
+      ]);
+      const HIGH_DEMAND_OR_TRANSIENT_RE =
+        /\b(?:in\s+high\s+demand|high\s+demand|something\s+went\s+wrong|an\s+error\s+occurred|error\s+occurred|network\s+error|server\s+error|temporarily\s+unavailable|connection\s+lost|stream\s+interrupted|unable\s+to\s+load|there\s+was\s+a\s+problem)\b|需求量?[较較]大|需求[较較]高|出了[点點][问問][题題]|[发發]生[错錯][误誤]|网[络絡][错錯][误誤]|服务器[错錯][误誤]|暫不可用|暂不可用/i;
 
       const effectiveQuotaKws = (this.settings.quotaErrorKeywords || []).concat(
         this.settings.customQuotaErrorKeywords || []
       );
+      const hardQuotaKws = effectiveQuotaKws.filter((k) => !SOFT_RETRY_LATER_KWS.has(D.normalizeText(k)));
 
-      // 1. Check visible alert/toast banners
+      const matchQuotaKeyword = (txt, containerNode) => {
+        if (!txt) return null;
+        if (typeof D.isTurnToolLimitContinuePrompt === 'function' && D.isTurnToolLimitContinuePrompt(txt)) {
+          return null;
+        }
+        const hardHit = D.containsKeyword(txt, hardQuotaKws);
+        if (hardHit) return hardHit;
+        const softHit = D.containsKeyword(txt, effectiveQuotaKws);
+        if (!softHit) return null;
+        // Soft "try again later" / "稍后再试" alone is NOT a hard quota lock when paired with a
+        // high-demand notice, transient error message, or Retry/Try again button!
+        if (HIGH_DEMAND_OR_TRANSIENT_RE.test(txt)) {
+          return null;
+        }
+        if (containerNode && findRetryButtonNear(containerNode, this.doc, this.win)) {
+          return null;
+        }
+        return softHit;
+      };
+
+      // 1. Check visible alert/toast banners (skip older turns, user queries, and oversized prose containers)
       const roots = Array.isArray(searchRoots)
         ? searchRoots
         : collectSearchRoots(this.doc.body || this.doc, []);
+      const queries = Array.isArray(userQueries) ? userQueries : getUserQueries(this.doc, roots);
+      const hasTurns = Array.isArray(turns) && turns.length > 0;
+      const hasPendingQueryAfterTurn =
+        hasTurns && queries.length > 0 && hasPendingUserQueryAfterLatestTurn(turns, queries);
       const alertNodes = queryAllFromRoots(roots, ALERT_COMBINED_SELECTOR, []);
       for (const n of alertNodes) {
-        if (isIgnoredAncestor(n) || !isElementVisible(n, this.win, this.doc)) continue;
+        if (!n || isIgnoredAncestor(n) || !isElementVisible(n, this.win, this.doc)) continue;
+        if (hasTurns && isInsideOlderTurn(n, turns)) continue;
+        if (hasPendingQueryAfterTurn && isBeforeLatestUserQuery(n, queries)) continue;
+        if (queries.some((q) => q && containsDeep(q, n))) continue;
         const txt = readNodeTextFast(n).trim();
-        if (typeof D.isTurnToolLimitContinuePrompt === 'function' && D.isTurnToolLimitContinuePrompt(txt)) {
-          continue;
-        }
-        const hit = D.containsKeyword(txt, effectiveQuotaKws);
+        if (!txt || txt.length > 360) continue;
+        const hit = matchQuotaKeyword(txt, n);
         if (hit) return hit;
       }
 
-      // 2. Check latest assistant response only when short/error-like (avoids false positives in long coding/doc replies)
-      const latestText = getLatestResponseText(turns);
-      if (latestText && latestText.length <= 320) {
-        if (typeof D.isTurnToolLimitContinuePrompt === 'function' && D.isTurnToolLimitContinuePrompt(latestText)) {
-          return null;
+      // 2. Check latest assistant response only when short, unformatted, and truly error-like
+      //    (prevents false positives when Gemini discusses "rate limit" / "quota" / "已达上限" in code/lists/docs)
+      if (hasTurns && !hasPendingQueryAfterTurn) {
+        const latestTurn = turns[turns.length - 1];
+        const latestText = getLatestResponseText(turns);
+        if (latestText && latestText.length <= 320) {
+          let looksLikeFormattedDocReply = false;
+          if (latestTurn && typeof latestTurn.querySelector === 'function') {
+            try {
+              looksLikeFormattedDocReply = Boolean(
+                latestTurn.querySelector('pre, code, ul, ol, h1, h2, h3, h4, table, blockquote')
+              );
+            } catch (_) {}
+          }
+          if (!looksLikeFormattedDocReply) {
+            const hit = matchQuotaKeyword(latestText, latestTurn);
+            if (hit) return hit;
+          }
         }
-        const hit = D.containsKeyword(latestText, effectiveQuotaKws);
-        if (hit) return hit;
       }
       return null;
     }
@@ -1112,35 +1191,54 @@
      * 3) Short error assistant response (with optional regenerate/retry button)
      * Hard quota/rate-limit errors are strictly excluded so Layer A trips immediately.
      */
-    detectTransientError(turns, searchRoots) {
+    detectTransientError(turns, searchRoots, userQueries) {
       if (!this.doc) return null;
       const roots = Array.isArray(searchRoots)
         ? searchRoots
         : collectSearchRoots(this.doc.body || this.doc, []);
+      const queries = Array.isArray(userQueries) ? userQueries : getUserQueries(this.doc, roots);
+      const hasTurns = Array.isArray(turns) && turns.length > 0;
+      const latestTurn = hasTurns ? turns[turns.length - 1] : null;
+      const hasPendingQueryAfterTurn =
+        hasTurns && queries.length > 0 && hasPendingUserQueryAfterLatestTurn(turns, queries);
+      const latestTurnTextLen = hasTurns ? stripIconGlyphsAndLigatures(getLatestResponseText(turns)).length : 0;
       const transientKws =
         (this.settings && this.settings.transientErrorKeywords) ||
         D.DEFAULT_SETTINGS.transientErrorKeywords ||
         [];
+      const SOFT_RETRY_LATER_KWS = new Set([
+        'try again later',
+        '稍后再试',
+        '稍後再試',
+        'しばらくしてから'
+      ]);
       const quotaKws = (
         (this.settings && this.settings.quotaErrorKeywords) ||
         D.DEFAULT_SETTINGS.quotaErrorKeywords ||
         []
       ).concat((this.settings && this.settings.customQuotaErrorKeywords) || []);
+      const hardQuotaKws = quotaKws.filter((k) => !SOFT_RETRY_LATER_KWS.has(D.normalizeText(k)));
 
       // Pass 1: Explicit error containers / alerts / snackbars / MCP tool error cards
       const errNodes = queryAllFromRoots(roots, TRANSIENT_ERROR_CONTAINER_COMBINED, []);
       for (let i = errNodes.length - 1; i >= 0; i--) {
         const n = errNodes[i];
         if (!n || isIgnoredAncestor(n)) continue;
-        if (Array.isArray(turns) && turns.length > 0 && isInsideOlderTurn(n, turns)) continue;
+        if (hasTurns && isInsideOlderTurn(n, turns)) continue;
+        if (hasPendingQueryAfterTurn && isBeforeLatestUserQuery(n, queries)) continue;
         if (!isElementVisible(n, this.win, this.doc, { relaxHiddenLayout: true })) continue;
         const txt = stripIconGlyphsAndLigatures(readNodeTextFast(n));
         if (!txt || txt.length > 280) continue;
-        if (D.containsKeyword(txt, quotaKws)) return null;
+        if (D.containsKeyword(txt, hardQuotaKws)) return null;
         const kwHit = D.containsKeyword(txt, transientKws) || D.containsKeyword(txt, SHORT_ERROR_SIGNALS);
         if (kwHit) {
           const retryBtn = findRetryButtonNear(n, this.doc, this.win);
           const dismissBtn = findDismissButtonInside(n, this.doc, this.win);
+          // If Gemini already recovered from a tool error and finished writing a long substantive reply
+          // in the latest turn, ignore historical non-retryable tool-error cards inside that turn.
+          if (!retryBtn && latestTurn && latestTurnTextLen > 360 && containsDeep(latestTurn, n)) {
+            continue;
+          }
           return {
             kind: retryBtn ? 'error_banner_with_retry' : 'error_banner',
             detail: kwHit,
@@ -1152,18 +1250,18 @@
       }
 
       // Pass 2: Standalone right-side / inline error badge + reload icon button (even without role="alert")
-      const standalone = findStandaloneErrorWithReload(this.doc, this.win, roots, turns, this.settings);
+      const standalone = findStandaloneErrorWithReload(this.doc, this.win, roots, turns, this.settings, queries);
       if (standalone) return standalone;
 
       // Pass 3: Short error assistant turn (e.g. "Something went wrong", "出了点问题", "MCP error")
-      if (Array.isArray(turns) && turns.length > 0) {
-        const latestTurn = turns[turns.length - 1];
+      // Skip if a newer <user-query> has already been submitted after this turn!
+      if (hasTurns && !hasPendingQueryAfterTurn) {
         const latestText = stripIconGlyphsAndLigatures(getLatestResponseText(turns));
         if (latestText && latestText.length <= 320) {
           if (typeof D.isTurnToolLimitContinuePrompt === 'function' && D.isTurnToolLimitContinuePrompt(latestText)) {
             return null;
           }
-          if (D.containsKeyword(latestText, quotaKws)) return null;
+          if (D.containsKeyword(latestText, hardQuotaKws)) return null;
           const kwHit =
             D.containsKeyword(latestText, transientKws) ||
             (latestText.length <= 24 && !NON_ERROR_RESOLUTION_RE.test(latestText)
@@ -1203,12 +1301,24 @@
       }
 
       const queries = Array.isArray(userQueries) ? userQueries : getUserQueries(this.doc, searchRoots);
+      if (
+        this.manualStopBlocked ||
+        hasUserStoppedResponseNotice(this.doc, this.win, searchRoots, turns, queries)
+      ) {
+        this.errorContinueFlow = null;
+        this.errorBranchFlow = null;
+        return null;
+      }
       const isBgNow = isBackgroundOrUnfocused(this.doc, this.win);
       const threshold = Math.max(3, Number(this.settings.errorBranchThreshold) || 10);
       const maxBranches = Math.max(1, Number(this.settings.maxErrorBranchesPerTask) || 2);
 
       // 1. Advance in-progress native Edit -> Update branch flow
       if (this.errorBranchFlow) {
+        if (!this.settings.autoBranchOnRepeatedError) {
+          this.errorBranchFlow = null;
+          return null;
+        }
         const bf = this.errorBranchFlow;
         const submitBtn = findEditSubmitButton(this.doc, this.win, searchRoots, bf.userQueryEl);
         if (submitBtn) {
@@ -1272,6 +1382,10 @@
 
       // 2. Advance in-progress error-continue send flow (when error had no Retry button)
       if (this.errorContinueFlow && this.errorContinueFlow.phase === 'sending') {
+        if (!this.settings.autoContinue) {
+          this.errorContinueFlow = null;
+          return null;
+        }
         const ef = this.errorContinueFlow;
         const settleMs = this.settings.humanPacingEnabled ? 450 : 250;
         const sinceFill = now - ef.phaseAt;
@@ -1288,14 +1402,29 @@
           ef.inputEl && ef.inputEl.isConnected
             ? ef.inputEl
             : findPromptInput(this.doc, this.win, searchRoots);
+        if (inputEl) {
+          const curEf = D.normalizeText(readPromptInputText(inputEl));
+          const expEf = D.normalizeText(ef.promptText);
+          if (curEf && curEf !== expEf && !expEf.startsWith(curEf)) {
+            this.errorContinueFlow = null;
+            this.addLog(this.tr('logMissingChipDraftSkip', { prompt: ef.promptText }));
+            this.emitState();
+            return null;
+          }
+        }
         const sendBtn = findSendButton(this.doc, this.win, searchRoots);
+        const errQueries = getUserQueries(this.doc, searchRoots);
         let method = null;
         let targetEl = null;
 
         if (sendBtn) {
-          this.clickFn(sendBtn, this.win, 1, this.randomFn);
-          if (!inputEl || readPromptInputText(inputEl).length > 0) {
-            this.triggerMainWorldClick(sendBtn, 2, 'send', 'Send');
+          if (this.cdpState === 'active' && this.onMainWorldClick) {
+            this.triggerMainWorldClick(sendBtn, 1, 'send', 'Send', { prevQueryCount: errQueries.length });
+          } else {
+            this.clickFn(sendBtn, this.win, 1, this.randomFn);
+            if (!inputEl || readPromptInputText(inputEl).length > 0) {
+              this.triggerMainWorldClick(sendBtn, 2, 'send', 'Send', { prevQueryCount: errQueries.length });
+            }
           }
           method = 'button';
           targetEl = sendBtn;
@@ -1313,7 +1442,10 @@
         } else if (inputEl) {
           dispatchEnterKey(inputEl, this.win);
           if (isBgNow || readPromptInputText(inputEl).length > 0) {
-            this.triggerMainWorldFillPrompt(inputEl, ef.promptText, true);
+            this.triggerMainWorldFillPrompt(inputEl, ef.promptText, true, {
+              onlyIfStillPresent: true,
+              prevQueryCount: errQueries.length
+            });
           }
           method = 'enter';
           targetEl = inputEl;
@@ -1324,11 +1456,21 @@
 
         const isBranchFallback = Boolean(ef.isBranchFallback);
         const promptText = ef.promptText;
-        const errQueries = getUserQueries(this.doc, searchRoots);
+        const errContainer = ef.container || null;
+        const errTurnNode = Array.isArray(turns) && turns.length > 0 ? turns[turns.length - 1] : null;
         this.errorContinueFlow = null;
         this.lastErrorRecoverAt = now;
         this.lastMutationAt = now;
         this.recordAutomatedAction(now);
+        if (!isBranchFallback) {
+          this.errorContinueSendCount = (this.errorContinueSendCount || 0) + 1;
+          if (errContainer && this.handledErrorContainers) {
+            this.handledErrorContainers.add(errContainer);
+          }
+          if (errTurnNode && this.handledContinueTurns) {
+            this.handledContinueTurns.add(errTurnNode);
+          }
+        }
         if (inputEl && readPromptInputText(inputEl).length > 0) {
           this.pendingPromptSendVerify = {
             promptText,
@@ -1382,22 +1524,24 @@
       }
 
       // 3. Detect any active transient error on page
-      const errInfo = this.detectTransientError(turns, searchRoots);
+      const errInfo = this.detectTransientError(turns, searchRoots, queries);
       const curFp = computeResponseFingerprint(turns) || '';
 
       if (!errInfo) {
         if (!isLatestTurnEmpty(turns) && Array.isArray(turns) && turns.length > 0) {
           this.lastEmptyTurnRecoverQuery = null;
         }
-        // Genuine recovery: no error visible & output progressed to a new turn -> reset counter cleanly
+        // Genuine recovery: no error visible & output progressed to a new non-empty turn -> reset counters cleanly
         if (
-          this.consecutiveErrorCount > 0 &&
+          (this.consecutiveErrorCount > 0 || this.errorContinueSendCount > 0) &&
           !this.isGenerating &&
+          !isLatestTurnEmpty(turns) &&
           curFp &&
           this.lastErrorTurnFp &&
           curFp !== this.lastErrorTurnFp
         ) {
           this.consecutiveErrorCount = 0;
+          this.errorContinueSendCount = 0;
           this.lastErrorTurnFp = null;
           this.addLog(this.tr('logErrorRecovered'));
           if (this.statusKey === 'hudStatusErrorRetrying') {
@@ -1409,14 +1553,20 @@
       }
 
       // Idempotency / Empty-Turn Guard: if the latest assistant turn is empty and the same prompt
-      // was already sent consecutively (or we already attempted an empty-turn recovery for it),
-      // block duplicate resend so MCP auth/disconnect interruptions never loop.
+      // was already sent consecutively, block duplicate resend so MCP auth/disconnect interruptions never loop.
+      // When an explicit in-place Retry / "Try again" button is present on a single user query, allow
+      // retrying it up to threshold (instead of blocking after the 1st click).
       const latestTurnEmpty = isLatestTurnEmpty(turns);
       const latestQueryText = getLatestUserQueryText(queries);
       const isDuplicateEmptyResend =
         latestTurnEmpty &&
         (hasConsecutiveDuplicateUserQuery(queries) ||
-          Boolean(this.lastEmptyTurnRecoverQuery && latestQueryText && this.lastEmptyTurnRecoverQuery === latestQueryText));
+          (!errInfo.retryBtn &&
+            Boolean(
+              this.lastEmptyTurnRecoverQuery &&
+                latestQueryText &&
+                this.lastEmptyTurnRecoverQuery === latestQueryText
+            )));
       if (isDuplicateEmptyResend) {
         this.errorContinueFlow = null;
         this.errorBranchFlow = null;
@@ -1521,8 +1671,8 @@
             };
           }
 
-          // Strategy C: Fallback clean branch continuation prompt in composer (if unlocked & draft-free)
-          const inputEl = findPromptInput(this.doc, this.win, searchRoots);
+          // Strategy C: Fallback clean branch continuation prompt in composer (if unlocked, autoContinue ON & draft-free)
+          const inputEl = this.settings.autoContinue ? findPromptInput(this.doc, this.win, searchRoots) : null;
           if (inputEl) {
             const branchPrompt = '继续，刚才该分支连续报错，请从当前进度重新继续';
             const existing = D.normalizeText(readPromptInputText(inputEl));
@@ -1551,6 +1701,18 @@
             }
           }
 
+          // Strategy D: Fresh-chat recovery fallback if composer/native branch couldn't run
+          if (typeof this.triggerZeroReplyBranchOrFreshChat === 'function') {
+            const freshBranchRes = this.triggerZeroReplyBranchOrFreshChat(
+              now,
+              turns,
+              searchRoots,
+              queries,
+              this.consecutiveErrorCount
+            );
+            if (freshBranchRes) return freshBranchRes;
+          }
+
           this.addLog(this.tr('logErrorBranchFailed'));
         }
 
@@ -1565,12 +1727,9 @@
 
       // 5. Within 1..threshold retries: Priority 1 -> click Retry/Reload icon button directly
       if (errInfo.retryBtn) {
-        if (latestTurnEmpty && latestQueryText) {
-          this.lastEmptyTurnRecoverQuery = latestQueryText;
-        }
         this.clickFn(errInfo.retryBtn, this.win, 1, this.randomFn);
-        if (isBgNow) {
-          this.triggerMainWorldClick(errInfo.retryBtn, 1, 'error_retry', 'Retry');
+        if (isBgNow || this.consecutiveErrorCount >= 2) {
+          this.triggerMainWorldClick(errInfo.retryBtn, this.consecutiveErrorCount, 'error_retry', 'Retry');
         }
         this.recordAutomatedAction(now);
         this.lastMutationAt = now;
@@ -1608,7 +1767,53 @@
 
       // 6. Priority 2 -> Dismiss error banner (if present) and send "继续" via composer (only when autoContinue is ON)
       if (!this.settings.autoContinue) {
+        this.consecutiveErrorCount = Math.max(0, this.consecutiveErrorCount - 1);
         return null;
+      }
+      // Anti-Spam Hard Guards for composer "继续" fallback:
+      // a) Never type & send "继续" while a <user-query> is already pending a response.
+      if (hasPendingUserQueryAfterLatestTurn(turns, queries)) {
+        this.consecutiveErrorCount = Math.max(0, this.consecutiveErrorCount - 1);
+        this.emitState();
+        return { action: 'wait', reason: 'pending_user_query', retryInMs: 800 };
+      }
+      // b) Global unproductive trailing continues guard (>=2 consecutive "继续" with no real reply -> instant trip).
+      if (countUnproductiveTrailingContinues(turns, queries, this.settings) >= 2) {
+        this.errorContinueFlow = null;
+        this.tripBreaker('stagnant_output', null, 'breakerReasonStagnant');
+        return { action: 'tripped', reason: 'stagnant_output' };
+      }
+      // c) Never re-send composer "继续" for the same error container / same turn, or exceed 2 consecutive error-continue sends.
+      const latestTurnForErr = Array.isArray(turns) && turns.length > 0 ? turns[turns.length - 1] : null;
+      const alreadyHandledErrContainer = Boolean(
+        errInfo.container && this.handledErrorContainers && this.handledErrorContainers.has(errInfo.container)
+      );
+      const alreadyContinuedSameTurn = Boolean(
+        latestTurnForErr && this.handledContinueTurns && this.handledContinueTurns.has(latestTurnForErr)
+      );
+      if (
+        alreadyHandledErrContainer ||
+        alreadyContinuedSameTurn ||
+        (this.errorContinueSendCount || 0) >= 2
+      ) {
+        this.errorContinueFlow = null;
+        if (this.settings.stopOnStagnantOutput) {
+          this.stagnantCount += 1;
+          this.tripBreaker('stagnant_output', null, 'breakerReasonStagnant');
+          return { action: 'tripped', reason: 'stagnant_output' };
+        }
+        this.consecutiveErrorCount = Math.max(0, this.consecutiveErrorCount - 1);
+        this.emitState();
+        return { action: 'skipped', reason: 'error_continue_spam_guard', detail: errInfo.detail };
+      }
+      // d) Enforce per-task continue cap on error-recovery composer sends too.
+      if (this.taskContinueCount >= this.settings.maxContinuesPerTask) {
+        this.errorContinueFlow = null;
+        this.tripBreaker('task_limit', null, 'breakerReasonTaskLimit', {
+          task: this.taskContinueCount,
+          max: this.settings.maxContinuesPerTask
+        });
+        return { action: 'tripped', reason: 'task_limit' };
       }
       if (errInfo.dismissBtn) {
         this.clickFn(errInfo.dismissBtn, this.win, 1, this.randomFn);
@@ -1654,6 +1859,7 @@
         phase: 'sending',
         promptText,
         inputEl,
+        container: errInfo.container || null,
         phaseAt: now,
         isBranchFallback: false,
         bgFillRetried: false
@@ -1680,6 +1886,144 @@
         element: inputEl,
         retryInMs: this.settings.humanPacingEnabled ? 500 : 300
       };
+    }
+
+    /**
+     * When Gemini gets stuck in a silent zero-reply dead branch (e.g. 2..20 consecutive "继续"
+     * prompts with zero AI response, or repeated unrecoverable errors while autoBranchOnRepeatedError is ON),
+     * first tries Gemini's native Branch button on the last healthy non-empty turn, and otherwise
+     * opens a brand-new fresh chat (/app) carrying the last healthy reply + user goal + @MCP binding.
+     */
+    triggerZeroReplyBranchOrFreshChat(now, turns, searchRoots, userQueries, unproductiveCount) {
+      if (!this.settings || !this.settings.autoBranchOnRepeatedError) return null;
+      const maxBranches = Math.max(1, Number(this.settings.maxErrorBranchesPerTask) || 2);
+      if ((this.errorBranchCount || 0) >= maxBranches) return null;
+
+      const turnList = Array.isArray(turns) ? turns : [];
+      const queryList = Array.isArray(userQueries) ? userQueries : [];
+      const isBgNow = isBackgroundOrUnfocused(this.doc, this.win);
+      const count = Math.max(2, Number(unproductiveCount) || 2);
+
+      // Find the last healthy non-empty assistant turn (skip trailing empty/0-word turns)
+      const healthyTurns = [];
+      for (let i = 0; i < turnList.length; i++) {
+        if (turnList[i] && !(typeof isTurnNodeEmpty === 'function' && isTurnNodeEmpty(turnList[i]))) {
+          healthyTurns.push(turnList[i]);
+        }
+      }
+
+      // Priority 1: Native Gemini "Branch from here / 从此处展开新分支" button on the last healthy turn
+      const branchTurns = healthyTurns.length > 0 ? healthyTurns : turnList;
+      const nativeBranchBtn = findNativeBranchButton(this.doc, this.win, searchRoots, branchTurns);
+      if (nativeBranchBtn) {
+        this.clickFn(nativeBranchBtn, this.win, 1, this.randomFn);
+        if (isBgNow) {
+          this.triggerMainWorldClick(nativeBranchBtn, 1, 'error_branch_native', 'Branch');
+        }
+        this.errorBranchCount = (this.errorBranchCount || 0) + 1;
+        this.consecutiveErrorCount = 0;
+        this.errorContinueSendCount = 0;
+        this.lastMutationAt = now;
+        this.recordAutomatedAction(now);
+        this.setStatus('hudStatusErrorBranched', {
+          branch: this.errorBranchCount,
+          maxBranch: maxBranches
+        });
+        this.addLog(
+          `🌿 检测到连续 ${count} 次继续均无回复，已从最后一条有效回复展开新分支 (${this.errorBranchCount}/${maxBranches})`
+        );
+        this.emitToast(
+          this.tr('hudToastErrorBranchCreatedTitle', {
+            branch: this.errorBranchCount,
+            maxBranch: maxBranches
+          }),
+          this.tr('hudToastErrorBranchCreatedDetail', { method: 'Branch' }),
+          'success',
+          4500
+        );
+        this.emitState();
+        return {
+          action: 'error_branch_created',
+          method: 'native_branch',
+          unproductiveCount: count,
+          branchCount: this.errorBranchCount,
+          maxBranches,
+          element: nativeBranchBtn,
+          retryInMs: 600
+        };
+      }
+
+      // Priority 2: Open a brand-new fresh chat (/app) via handoff carrying last healthy context + @MCP
+      if (typeof this.navigateToFreshChatForHandoff === 'function') {
+        let lastRealQuery = '';
+        for (let i = queryList.length - 1; i >= 0; i--) {
+          const qt = typeof getUserQueryText === 'function'
+            ? getUserQueryText(queryList[i])
+            : String((queryList[i] && queryList[i].textContent) || '').trim();
+          if (qt && !(typeof isContinueLikePromptText === 'function' && isContinueLikePromptText(qt, this.settings))) {
+            lastRealQuery = qt.slice(0, 800);
+            break;
+          }
+        }
+        const lastHealthyReply = healthyTurns.length > 0
+          ? stripIconGlyphsAndLigatures(getLatestResponseText([healthyTurns[healthyTurns.length - 1]])).slice(-1800)
+          : '';
+        const mcpName =
+          typeof this.getEffectiveHandoffMcpName === 'function'
+            ? this.getEffectiveHandoffMcpName(turnList, queryList, searchRoots)
+            : '';
+        const lang = this.settings.language || 'zh-CN';
+        const briefParts =
+          lang === 'en'
+            ? [
+                `1. Why we branched: The previous Gemini conversation stopped responding (${count} consecutive continue/retry attempts returned zero output).`,
+                lastRealQuery ? `2. Last User Instruction:\n${lastRealQuery}` : '',
+                lastHealthyReply ? `3. Last Healthy AI Progress:\n${lastHealthyReply}` : '',
+                '4. Immediate Next Step: Please continue seamlessly from the exact progress above without repeating completed steps.'
+              ]
+            : [
+                `1. 【换新对话原因】：上一个 Gemini 对话出现无响应死分支（连续 ${count} 次发送继续/重试后 AI 均返回 0 字空白回复）。`,
+                lastRealQuery ? `2. 【最近一次有效用户指令】：\n${lastRealQuery}` : '',
+                lastHealthyReply ? `3. 【最后一条有效 AI 回复进度】：\n${lastHealthyReply}` : '',
+                '4. 【下一步立即执行】：请承接上述最后一条有效进度直接继续推进，不要重复已完成步骤。'
+              ];
+        const summaryText = briefParts.filter(Boolean).join('\n\n');
+
+        this.errorBranchCount = (this.errorBranchCount || 0) + 1;
+        this.consecutiveErrorCount = 0;
+        this.errorContinueSendCount = 0;
+        this.lastMutationAt = now;
+        this.recordAutomatedAction(now);
+        this.setStatus('hudStatusErrorBranched', {
+          branch: this.errorBranchCount,
+          maxBranch: maxBranches
+        });
+        this.addLog(
+          `🌿 检测到连续 ${count} 次继续均无回复，已自动开启全新对话继续${mcpName ? `（@${mcpName}）` : ''} (${this.errorBranchCount}/${maxBranches})`
+        );
+        this.emitToast(
+          this.tr('hudToastErrorBranchCreatedTitle', {
+            branch: this.errorBranchCount,
+            maxBranch: maxBranches
+          }),
+          this.tr('hudToastErrorBranchCreatedDetail', { method: 'New Chat' }),
+          'success',
+          4500
+        );
+        this.navigateToFreshChatForHandoff(summaryText, mcpName, false);
+        this.emitState();
+        return {
+          action: 'error_branch_created',
+          method: 'fresh_chat_handoff',
+          unproductiveCount: count,
+          branchCount: this.errorBranchCount,
+          maxBranches,
+          mcpName,
+          retryInMs: 800
+        };
+      }
+
+      return null;
     }
 
     stepMissingChipContinue(now, turns, searchRoots, userQueries) {
@@ -1733,15 +2077,29 @@
           mc.inputEl && mc.inputEl.isConnected
             ? mc.inputEl
             : findPromptInput(this.doc, this.win, searchRoots);
+        if (inputEl) {
+          const curMc = D.normalizeText(readPromptInputText(inputEl));
+          const expMc = D.normalizeText(mc.promptText);
+          if (curMc && curMc !== expMc && !expMc.startsWith(curMc)) {
+            this.missingChipContinue = null;
+            this.addLog(this.tr('logMissingChipDraftSkip', { prompt: mc.promptText }));
+            this.emitState();
+            return { action: 'skipped', reason: 'missing_chip_draft_present' };
+          }
+        }
         const sendBtn = findSendButton(this.doc, this.win, searchRoots);
         const isBgNow = isBackgroundOrUnfocused(this.doc, this.win);
         let method = null;
         let targetEl = null;
 
         if (sendBtn) {
-          this.clickFn(sendBtn, this.win, 1, this.randomFn);
-          if (!inputEl || readPromptInputText(inputEl).length > 0) {
-            this.triggerMainWorldClick(sendBtn, 2, 'send', 'Send');
+          if (this.cdpState === 'active' && this.onMainWorldClick) {
+            this.triggerMainWorldClick(sendBtn, 1, 'send', 'Send', { prevQueryCount: queries.length });
+          } else {
+            this.clickFn(sendBtn, this.win, 1, this.randomFn);
+            if (!inputEl || readPromptInputText(inputEl).length > 0) {
+              this.triggerMainWorldClick(sendBtn, 2, 'send', 'Send', { prevQueryCount: queries.length });
+            }
           }
           method = 'button';
           targetEl = sendBtn;
@@ -1759,7 +2117,10 @@
         } else if (inputEl) {
           dispatchEnterKey(inputEl, this.win);
           if (isBgNow || readPromptInputText(inputEl).length > 0) {
-            this.triggerMainWorldFillPrompt(inputEl, mc.promptText, true);
+            this.triggerMainWorldFillPrompt(inputEl, mc.promptText, true, {
+              onlyIfStillPresent: true,
+              prevQueryCount: queries.length
+            });
           }
           method = 'enter';
           targetEl = inputEl;
@@ -1769,8 +2130,12 @@
         }
 
         const promptText = mc.promptText;
+        const latestTurnSent = turns[turns.length - 1];
         this.missingChipContinue = null;
         this.handledFallbackTurnFps.add(fp);
+        if (latestTurnSent && this.handledContinueTurns) {
+          this.handledContinueTurns.add(latestTurnSent);
+        }
         this.lastContinueClickAt = now;
         this.recordAutomatedAction(now);
         this.nextContinueCooldownMs = this.computeEffectiveContinueCooldownMs(now);
@@ -1831,8 +2196,19 @@
         };
       }
 
-      // 2. Do not auto-type into initial historical chats or turns already handled
-      if (this.initialStaleTurnFp === fp || this.handledFallbackTurnFps.has(fp)) {
+      // 2. Do not auto-type into initial historical chats, turns already handled (by fingerprint OR DOM node),
+      // or chats that already have 2+ consecutive unproductive "继续" prompts.
+      const latestTurnObj = turns[turns.length - 1];
+      if (countUnproductiveTrailingContinues(turns, queries, this.settings) >= 2) {
+        this.missingChipContinue = null;
+        this.tripBreaker('stagnant_output', null, 'breakerReasonStagnant');
+        return { action: 'tripped', reason: 'stagnant_output' };
+      }
+      if (
+        this.initialStaleTurnFp === fp ||
+        this.handledFallbackTurnFps.has(fp) ||
+        (latestTurnObj && this.handledContinueTurns && this.handledContinueTurns.has(latestTurnObj))
+      ) {
         this.missingChipContinue = null;
         return null;
       }
@@ -2075,10 +2451,11 @@
     stepPendingPromptSendVerify(now, turns, searchRoots, userQueries) {
       const v = this.pendingPromptSendVerify;
       if (!v) return null;
+      const isManualOrHandoff = Boolean(v.manual || v.handoff || v.source === 'manual_stall_recover' || v.source === 'handoff');
       if (
         !this.settings.enabled ||
         this.circuitBreaker.tripped ||
-        (v.source === 'missing_chip' && !this.settings.autoContinue)
+        (!isManualOrHandoff && !this.settings.autoContinue)
       ) {
         this.pendingPromptSendVerify = null;
         return null;
@@ -2091,7 +2468,8 @@
         hasPendingUserQueryAfterLatestTurn(turns, queries) ||
         queries.length > v.prevQueryCount ||
         (v.fp && currentFp && currentFp !== v.fp) ||
-        hasUserStoppedResponseNotice(this.doc, this.win, searchRoots, turns, queries)
+        hasUserStoppedResponseNotice(this.doc, this.win, searchRoots, turns, queries) ||
+        countUnproductiveTrailingContinues(turns, queries, this.settings) >= 2
       ) {
         this.pendingPromptSendVerify = null;
         return null;
@@ -2109,7 +2487,13 @@
       const curText = readPromptInputText(inputEl);
       const normCur = D.normalizeText(curText);
       const normPrompt = D.normalizeText(v.promptText);
-      if (!normCur || normCur !== normPrompt) {
+      const matchesDraft = Boolean(
+        normCur &&
+          (normCur === normPrompt ||
+            (v.appendAfterMention && normCur.includes(normPrompt)) ||
+            (v.handoff && normCur.includes('=== handoff start ===')))
+      );
+      if (!matchesDraft) {
         // Composer was cleared (sent!) or user edited the draft -> stop verifying
         this.pendingPromptSendVerify = null;
         return null;
@@ -2141,7 +2525,13 @@
       }
 
       if (readPromptInputText(inputEl).length > 0) {
-        this.triggerMainWorldFillPrompt(inputEl, v.promptText, true);
+        this.triggerMainWorldFillPrompt(inputEl, v.promptText, true, {
+          onlyIfStillPresent: true,
+          prevQueryCount: v.prevQueryCount,
+          handoff: Boolean(v.handoff || v.source === 'handoff'),
+          manual: Boolean(v.manual || v.source === 'manual_stall_recover'),
+          appendAfterMention: Boolean(v.appendAfterMention)
+        });
       }
       this.lastMutationAt = now;
       this.addLog(`🔁 检测到「${v.promptText}」滞留在输入框，自动补发 (${v.attempts}/2)`);

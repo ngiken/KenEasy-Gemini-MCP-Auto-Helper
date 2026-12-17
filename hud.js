@@ -349,7 +349,7 @@
       btnContinue.type = 'button';
       rowContinue.appendChild(btnContinue);
 
-      // Row 4: Background Mode
+      // Row 4: Background Mode + inline optional CDP Kernel Mode pill
       const rowBackground = el('div', 'gmah-row');
       const lblBackgroundWrap = el('span', 'gmah-row-label');
       const lblBackground = el('span', '', tr('hudRowBackground'));
@@ -357,9 +357,15 @@
       lblBackgroundWrap.appendChild(lblBackground);
       lblBackgroundWrap.appendChild(dotBackgroundCustom);
       rowBackground.appendChild(lblBackgroundWrap);
+      const backgroundControls = el('div', 'gmah-row-controls');
+      const btnCdpMode = el('button', 'gmah-pill gmah-cdp-pill', 'CDP');
+      btnCdpMode.type = 'button';
+      btnCdpMode.title = tr('cdpPillEnableTip');
       const btnBackground = el('button', 'gmah-pill');
       btnBackground.type = 'button';
-      rowBackground.appendChild(btnBackground);
+      backgroundControls.appendChild(btnCdpMode);
+      backgroundControls.appendChild(btnBackground);
+      rowBackground.appendChild(backgroundControls);
 
       // Row 5: Silent Audio Anti-Freeze Keepalive + "?" Why Audio Explainer Button
       const rowSilentAudio = el('div', 'gmah-row');
@@ -396,6 +402,60 @@
       modelLockControls.appendChild(btnModelPick);
       modelLockControls.appendChild(btnModelLock);
       rowModelLock.appendChild(modelLockControls);
+
+      // Row 5b: 3-state Auto-Summarize & Fresh Chat Handoff (inline turn input + 3-color mode pill + sleek drawer toggle)
+      const rowHandoff = el('div', 'gmah-row');
+      const lblHandoffWrap = el('span', 'gmah-row-label');
+      const lblHandoff = el('span', '', tr('hudRowHandoff'));
+      const dotHandoffCustom = el('span', 'gmah-override-dot');
+      lblHandoffWrap.appendChild(lblHandoff);
+      lblHandoffWrap.appendChild(dotHandoffCustom);
+      rowHandoff.appendChild(lblHandoffWrap);
+      const handoffControls = el('div', 'gmah-row-controls');
+      const handoffTurnsBox = el('label', 'gmah-handoff-turns-box');
+      handoffTurnsBox.title = tr('handoffTurnsInputTip');
+      const inpHandoffTurns = el('input', 'gmah-handoff-turns-input');
+      inpHandoffTurns.type = 'number';
+      if (typeof inpHandoffTurns.setAttribute === 'function') {
+        inpHandoffTurns.setAttribute('min', '5');
+        inpHandoffTurns.setAttribute('max', '100');
+        inpHandoffTurns.setAttribute('step', '1');
+      }
+      inpHandoffTurns.value = '15';
+      const lblHandoffTurnsUnit = el('span', 'gmah-handoff-turns-unit', tr('handoffTurnsUnit'));
+      handoffTurnsBox.appendChild(inpHandoffTurns);
+      handoffTurnsBox.appendChild(lblHandoffTurnsUnit);
+      const btnHandoffMode = el('button', 'gmah-pill gmah-handoff-mode', tr('handoffModeSemi'));
+      btnHandoffMode.type = 'button';
+      const btnHandoffPanel = el('button', 'gmah-pill gmah-handoff-panel-btn', '▾');
+      btnHandoffPanel.type = 'button';
+      btnHandoffPanel.title = tr('handoffPanelBtnTip');
+      handoffControls.appendChild(handoffTurnsBox);
+      handoffControls.appendChild(btnHandoffMode);
+      handoffControls.appendChild(btnHandoffPanel);
+      rowHandoff.appendChild(handoffControls);
+
+      // Compact threshold callout banner (docked cleanly at bottom above statusBox, never cluttering toggle rows)
+      const handoffBanner = el('div', 'gmah-handoff-banner');
+      handoffBanner.style.display = 'none';
+      const handoffBannerHead = el('div', 'gmah-handoff-banner-head');
+      const handoffBannerTitle = el('div', 'gmah-handoff-banner-title', '');
+      const btnHandoffBannerClose = el('button', 'gmah-handoff-banner-close', '×');
+      btnHandoffBannerClose.type = 'button';
+      handoffBannerHead.appendChild(handoffBannerTitle);
+      handoffBannerHead.appendChild(btnHandoffBannerClose);
+      const handoffBannerBtns = el('div', 'gmah-handoff-banner-actions');
+      const btnHandoffBannerRun = el('button', 'gmah-handoff-banner-btn gmah-guide-primary-btn', tr('handoffBtnRun'));
+      btnHandoffBannerRun.type = 'button';
+      const btnHandoffBannerSummary = el('button', 'gmah-handoff-banner-btn', tr('handoffBtnSummaryOnly'));
+      btnHandoffBannerSummary.type = 'button';
+      const btnHandoffBannerDefer = el('button', 'gmah-handoff-banner-btn', tr('handoffBtnDefer'));
+      btnHandoffBannerDefer.type = 'button';
+      handoffBannerBtns.appendChild(btnHandoffBannerRun);
+      handoffBannerBtns.appendChild(btnHandoffBannerSummary);
+      handoffBannerBtns.appendChild(btnHandoffBannerDefer);
+      handoffBanner.appendChild(handoffBannerHead);
+      handoffBanner.appendChild(handoffBannerBtns);
 
       // Row 6: Auto-Branch on >10 Consecutive Errors Toggle (opt-in, default OFF)
       const rowErrorBranch = el('div', 'gmah-row');
@@ -447,9 +507,11 @@
       body.appendChild(rowContinue);
       body.appendChild(rowBackground);
       body.appendChild(rowSilentAudio);
+      body.appendChild(rowHandoff);
       body.appendChild(rowModelLock);
       body.appendChild(rowErrorBranch);
       body.appendChild(waitBar);
+      body.appendChild(handoffBanner);
       body.appendChild(statusBox);
       body.appendChild(actions);
       body.appendChild(panel);
@@ -779,9 +841,46 @@
       btnSilentAudio.addEventListener('click', () => {
         if (cb.onToggleSilentAudio) cb.onToggleSilentAudio(undefined, editScope);
       });
+      btnCdpMode.addEventListener('click', () => {
+        if (cb.onToggleCdpMode) cb.onToggleCdpMode();
+      });
       btnSilentAudioWhy.addEventListener('click', () => {
         activePanel = activePanel === 'audio_why' ? null : 'audio_why';
         renderPanel();
+      });
+      const commitInlineHandoffTurns = () => {
+        const rawNum = Number(inpHandoffTurns.value);
+        if (!Number.isFinite(rawNum)) return;
+        const clamped = Math.min(100, Math.max(5, Math.round(rawNum)));
+        inpHandoffTurns.value = String(clamped);
+        if (cb.onSetHandoffTurnThreshold) cb.onSetHandoffTurnThreshold(clamped);
+      };
+      inpHandoffTurns.addEventListener('change', commitInlineHandoffTurns);
+      inpHandoffTurns.addEventListener('keydown', (ev) => {
+        if (ev && ev.key === 'Enter') {
+          if (typeof ev.preventDefault === 'function') ev.preventDefault();
+          commitInlineHandoffTurns();
+          if (typeof inpHandoffTurns.blur === 'function') inpHandoffTurns.blur();
+        }
+      });
+      btnHandoffMode.addEventListener('click', () => {
+        if (cb.onCycleHandoffMode) cb.onCycleHandoffMode(editScope);
+      });
+      btnHandoffPanel.addEventListener('click', () => {
+        activePanel = activePanel === 'handoff' ? null : 'handoff';
+        renderPanel();
+      });
+      btnHandoffBannerClose.addEventListener('click', () => {
+        if (cb.onDismissHandoffPrompt) cb.onDismissHandoffPrompt();
+      });
+      btnHandoffBannerRun.addEventListener('click', () => {
+        if (cb.onTriggerHandoff) cb.onTriggerHandoff({ summaryOnly: false });
+      });
+      btnHandoffBannerSummary.addEventListener('click', () => {
+        if (cb.onTriggerHandoff) cb.onTriggerHandoff({ summaryOnly: true });
+      });
+      btnHandoffBannerDefer.addEventListener('click', () => {
+        if (cb.onDeferHandoff) cb.onDeferHandoff(5);
       });
       btnForceRecover.addEventListener('click', () => {
         if (cb.onForceStallRecover) cb.onForceStallRecover();
@@ -850,6 +949,21 @@
         dotSilentAudioCustom,
         btnSilentAudioWhy,
         btnSilentAudio,
+        btnCdpMode,
+        rowHandoff,
+        lblHandoff,
+        dotHandoffCustom,
+        handoffTurnsBox,
+        inpHandoffTurns,
+        lblHandoffTurnsUnit,
+        btnHandoffMode,
+        btnHandoffPanel,
+        handoffBanner,
+        handoffBannerTitle,
+        btnHandoffBannerClose,
+        btnHandoffBannerRun,
+        btnHandoffBannerSummary,
+        btnHandoffBannerDefer,
         btnForceRecover,
         rowModelLock,
         lblModelLock,
@@ -1081,6 +1195,89 @@
 
         const note = el('div', 'gmah-panel-meta gmah-model-hint', tr('modelPresetHint'));
         els.panel.appendChild(note);
+        ensureInViewport();
+        return;
+      }
+
+      if (activePanel === 'handoff') {
+        const s = (currentState && currentState.settings) || {};
+        const g = (currentState && currentState.globalSettings) || s;
+        const effectiveScope = currentState && currentState.isNonChatPage ? 'global' : editScope;
+        const view = effectiveScope === 'global' ? g : s;
+        const curTurns = (currentState && currentState.handoffTurnCount) || 0;
+        const turnLimit = (currentState && currentState.handoffTurnThreshold) || s.handoffTurnThreshold || 15;
+        const pct = (currentState && currentState.handoffPressurePct) || 0;
+        const mcpVal = view.handoffMcpName || '';
+        const detectedMcp = (currentState && currentState.detectedHandoffMcpName) || '';
+
+        const stateBar = el(
+          'div',
+          pct >= (s.handoffPressureThreshold || 75) || curTurns >= turnLimit
+            ? 'gmah-model-state warn'
+            : 'gmah-model-state ok',
+          tr('handoffPanelStatus', { turns: curTurns, limit: turnLimit, pct })
+        );
+        els.panel.appendChild(stateBar);
+
+        const presetsRow = el('div', 'gmah-model-chips');
+        const presets = [10, 15, 20, 30];
+        for (const n of presets) {
+          const chip = el('button', turnLimit === n ? 'gmah-model-chip active' : 'gmah-model-chip', n === 15 ? `${n} ★` : String(n));
+          chip.type = 'button';
+          chip.addEventListener('click', () => {
+            if (els.inpHandoffTurns) els.inpHandoffTurns.value = String(n);
+            if (cb.onSetHandoffTurnThreshold) cb.onSetHandoffTurnThreshold(n);
+          });
+          presetsRow.appendChild(chip);
+        }
+        els.panel.appendChild(presetsRow);
+
+        const mcpRow = el('div', 'gmah-model-input-row');
+        const mcpInput = el('input', 'gmah-model-input');
+        mcpInput.type = 'text';
+        mcpInput.value = mcpVal;
+        if (typeof mcpInput.setAttribute === 'function') {
+          mcpInput.setAttribute('maxlength', '80');
+          mcpInput.setAttribute(
+            'placeholder',
+            detectedMcp ? `@${detectedMcp}` : tr('phHandoffMcpName')
+          );
+        }
+        const commitMcp = () => {
+          if (cb.onSetHandoffMcpName) cb.onSetHandoffMcpName(mcpInput.value, effectiveScope);
+        };
+        mcpInput.addEventListener('keydown', (ev) => {
+          if (ev && ev.key === 'Enter') {
+            if (typeof ev.preventDefault === 'function') ev.preventDefault();
+            commitMcp();
+          }
+        });
+        const mcpSaveBtn = el('button', 'gmah-panel-mini-btn gmah-model-save', tr('handoffPanelMcpSave'));
+        mcpSaveBtn.type = 'button';
+        mcpSaveBtn.addEventListener('click', commitMcp);
+        mcpRow.appendChild(mcpInput);
+        mcpRow.appendChild(mcpSaveBtn);
+        els.panel.appendChild(mcpRow);
+
+        const actRow = el('div', 'gmah-model-actions');
+        const runNowBtn = el('button', 'gmah-handoff-banner-btn gmah-guide-primary-btn', tr('handoffBtnRun'));
+        runNowBtn.type = 'button';
+        runNowBtn.addEventListener('click', () => {
+          activePanel = null;
+          renderPanel();
+          if (cb.onTriggerHandoff) cb.onTriggerHandoff({ summaryOnly: false });
+        });
+        const sumOnlyBtn = el('button', 'gmah-handoff-banner-btn', tr('handoffBtnSummaryOnly'));
+        sumOnlyBtn.type = 'button';
+        sumOnlyBtn.addEventListener('click', () => {
+          activePanel = null;
+          renderPanel();
+          if (cb.onTriggerHandoff) cb.onTriggerHandoff({ summaryOnly: true });
+        });
+        actRow.appendChild(runNowBtn);
+        actRow.appendChild(sumOnlyBtn);
+        els.panel.appendChild(actRow);
+
         ensureInViewport();
         return;
       }
@@ -1323,11 +1520,22 @@
         s.silentAudioKeepalive ? 1 : 0,
         g.silentAudioKeepalive ? 1 : 0,
         state.silentAudioState || 'off',
+        g.cdpKeepaliveEnabled ? 1 : 0,
+        state.cdpState || 'off',
         g.onboardingCompleted ? 1 : 0,
         s.stallAlertEnabled ? 1 : 0,
         s.stallAutoRecoverEnabled ? 1 : 0,
         s.modelLockEnabled ? 1 : 0,
         s.autoBranchOnRepeatedError ? 1 : 0,
+        s.handoffMode || 'semi',
+        g.handoffMode || 'semi',
+        s.handoffTurnThreshold || 15,
+        s.handoffMcpName || '',
+        state.detectedHandoffMcpName || '',
+        state.handoffPromptActive ? 1 : 0,
+        state.handoffFlowActive ? 1 : 0,
+        state.handoffTurnCount || 0,
+        state.handoffPressurePct || 0,
         s.preferredModel || '',
         s.preferredThinkingLevel || '',
         g.preferredModel || '',
@@ -1435,6 +1643,9 @@
       if (els.lblSilentAudio) {
         els.lblSilentAudio.textContent = tr('hudRowSilentAudio');
       }
+      if (els.lblCdpMode) {
+        els.lblCdpMode.textContent = tr('hudRowCdpMode');
+      }
       if (els.githubBtn) {
         els.githubBtn.textContent = tr('githubBtnShort');
         els.githubBtn.title = tr('githubBtnTitle');
@@ -1476,6 +1687,7 @@
       markOverride(els.rowContinue, els.dotContinueCustom, 'autoContinue');
       markOverride(els.rowBackground, els.dotBackgroundCustom, 'backgroundMode');
       markOverride(els.rowSilentAudio, els.dotSilentAudioCustom, 'silentAudioKeepalive');
+      markOverride(els.rowHandoff, els.dotHandoffCustom, 'handoffMode', ['handoffMode', 'handoffMcpName']);
       markOverride(els.rowModelLock, els.dotModelLockCustom, 'modelLockEnabled', ['preferredModel', 'preferredThinkingLevel']);
       markOverride(els.rowErrorBranch, els.dotErrorBranchCustom, 'autoBranchOnRepeatedError');
 
@@ -1527,6 +1739,56 @@
         els.btnBackground.className = view.backgroundMode ? 'gmah-pill on' : 'gmah-pill';
       }
 
+      // Auto-Summarize & Fresh Chat Handoff row (clean inline turn input + 3-color mode pill + drawer toggle)
+      if (els.lblHandoff) {
+        els.lblHandoff.textContent = tr('hudRowHandoff');
+      }
+      if (els.handoffTurnsBox) {
+        els.handoffTurnsBox.title = tr('handoffTurnsInputTip');
+      }
+      if (els.lblHandoffTurnsUnit) {
+        els.lblHandoffTurnsUnit.textContent = tr('handoffTurnsUnit');
+      }
+      if (els.inpHandoffTurns) {
+        const isTypingTurns = typeof document !== 'undefined' && document.activeElement === els.inpHandoffTurns;
+        if (!isTypingTurns) {
+          els.inpHandoffTurns.value = String(s.handoffTurnThreshold || state.handoffTurnThreshold || 15);
+        }
+      }
+      if (els.btnHandoffPanel) {
+        els.btnHandoffPanel.textContent = activePanel === 'handoff' ? '▴' : '▾';
+        els.btnHandoffPanel.title = tr('handoffPanelBtnTip');
+        els.btnHandoffPanel.className = activePanel === 'handoff'
+          ? 'gmah-pill gmah-pill-action gmah-handoff-panel-btn'
+          : 'gmah-pill gmah-handoff-panel-btn';
+      }
+      if (els.btnHandoffMode) {
+        const hMode = (view.handoffMode || state.handoffMode || 'semi').toLowerCase();
+        if (hMode === 'auto') {
+          els.btnHandoffMode.textContent = tr('handoffModeAuto');
+          els.btnHandoffMode.className = 'gmah-pill on gmah-handoff-mode gmah-handoff-auto';
+        } else if (hMode === 'semi') {
+          els.btnHandoffMode.textContent = tr('handoffModeSemi');
+          els.btnHandoffMode.className = 'gmah-pill warn gmah-handoff-mode gmah-handoff-semi';
+        } else {
+          els.btnHandoffMode.textContent = tr('handoffModeOff');
+          els.btnHandoffMode.className = 'gmah-pill gmah-handoff-mode gmah-handoff-off';
+        }
+      }
+      if (els.handoffBanner) {
+        const showBanner = Boolean(state.handoffPromptActive || state.handoffFlowActive);
+        els.handoffBanner.style.display = showBanner ? 'flex' : 'none';
+        if (showBanner && els.handoffBannerTitle) {
+          els.handoffBannerTitle.textContent = tr('handoffBannerTitle', {
+            turns: state.handoffTurnCount || 0,
+            pct: state.handoffPressurePct || 0
+          });
+        }
+        if (els.btnHandoffBannerRun) els.btnHandoffBannerRun.textContent = tr('handoffBtnRun');
+        if (els.btnHandoffBannerSummary) els.btnHandoffBannerSummary.textContent = tr('handoffBtnSummaryOnly');
+        if (els.btnHandoffBannerDefer) els.btnHandoffBannerDefer.textContent = tr('handoffBtnDefer');
+      }
+
       // Silent Audio Keepalive pill (respects active scope: chat vs global)
       if (els.btnSilentAudio) {
         const audioWanted = Boolean(view.silentAudioKeepalive);
@@ -1562,6 +1824,29 @@
           els.btnSilentAudio.textContent = tr('stateOn');
           els.btnSilentAudio.className = 'gmah-pill on';
           els.btnSilentAudio.title = tr('silentAudioPillDisableTip');
+        }
+      }
+
+      // CDP Kernel Mode pill (inline inside Background row)
+      if (els.btnCdpMode) {
+        const cdpWanted = Boolean(g.cdpKeepaliveEnabled);
+        const cdpSt = state.cdpState || 'off';
+        if (!cdpWanted) {
+          els.btnCdpMode.textContent = 'CDP';
+          els.btnCdpMode.className = 'gmah-pill gmah-cdp-pill';
+          els.btnCdpMode.title = tr('cdpPillEnableTip');
+        } else if (cdpSt === 'active') {
+          els.btnCdpMode.textContent = '⚡ CDP';
+          els.btnCdpMode.className = 'gmah-pill on gmah-cdp-pill';
+          els.btnCdpMode.title = tr('cdpPillDisableTip');
+        } else if (cdpSt === 'permission_needed') {
+          els.btnCdpMode.textContent = `CDP·${tr('cdpStateGrantNeeded')}`;
+          els.btnCdpMode.className = 'gmah-pill warn gmah-cdp-pill';
+          els.btnCdpMode.title = tr('cdpPillEnableTip');
+        } else {
+          els.btnCdpMode.textContent = '⚡ CDP';
+          els.btnCdpMode.className = 'gmah-pill on gmah-cdp-pill';
+          els.btnCdpMode.title = tr('cdpPillDisableTip');
         }
       }
 
