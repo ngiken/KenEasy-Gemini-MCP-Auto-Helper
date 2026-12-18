@@ -1886,6 +1886,265 @@ function runTests(test) {
       assert.strictEqual(contBtn.clickCount, 1);
     }
   });
+
+  // =========================================================================
+  // 13. Auto-Continue Recovery Regression Guards (Single-Option, Native Continue,
+  //     Narrowed High-Risk Gate & Stale MCP Approval Mutex Release)
+  // =========================================================================
+  test('v5.0.2 auto-continue unblocking: chrome-filtered single-option bars, direct continue FollowUp cards, code/negated/past-tense risk exemptions & non-deadlocking MCP approval mutex', () => {
+    const {
+      isSingleOptionContinuationBar,
+      isFollowUpRecommendationCard,
+      detectHighRiskAction
+    } = require('../content.js');
+
+    // 1) Single-option continuation bar ignores Show thinking / Copy code / aria-expanded MCP headers
+    //    and recognizes expanded continuation labels (开始执行 / Proceed / 确认)
+    {
+      const { doc, win } = createEnv(`${ORIGIN}/app/single-opt-chrome-filter`);
+      const turn = doc.createElement('model-response');
+      const thinkingBtn = doc.createElement('button', {
+        attrs: { 'aria-expanded': 'false' },
+        text: 'Show thinking'
+      });
+      const pre = doc.createElement('pre');
+      const copyCodeBtn = doc.createElement('button', { text: 'Copy code' });
+      pre.appendChild(copyCodeBtn);
+      const prose = doc.createElement('div', {
+        className: 'markdown',
+        text: '重构方案已经确认，接下来立即实现并验证单元测试。'
+      });
+      const card = doc.createElement('div', { className: 'follow-up-card' });
+      card.appendChild(doc.createElement('span', { text: '开始实现剩余模块并运行测试？' }));
+      const startBtn = doc.createElement('button', { text: '开始执行' });
+      card.appendChild(startBtn);
+      turn.appendChild(thinkingBtn);
+      turn.appendChild(pre);
+      turn.appendChild(prose);
+      turn.appendChild(card);
+      doc.body.appendChild(turn);
+
+      assert.strictEqual(isSingleOptionContinuationBar(startBtn, '开始执行', turn), true);
+      assert.strictEqual(isFollowUpRecommendationCard(startBtn, '开始执行', turn), null);
+
+      const engine = new GmahEngine({
+        doc,
+        win,
+        now: () => 3000000,
+        settings: {
+          enabled: true,
+          autoContinue: true,
+          autoClickFollowUpCards: false,
+          humanPacingEnabled: false
+        }
+      });
+      const r = engine.scanOnce();
+      assert.strictEqual(r.action, 'clicked_continue');
+      assert.strictEqual(startBtn.clickCount, 1);
+    }
+
+    // 2) Single-button native FollowUp card with explicit "继续" / "Continue" is NOT blocked by autoClickFollowUpCards=false,
+    //    while multi-option cards & side suggestions ("顺便") remain isolated!
+    {
+      const { doc, win } = createEnv(`${ORIGIN}/app/native-continue-card`);
+      const turn = doc.createElement('model-response', { text: '第一部分已完成。' });
+      const card = doc.createElement('follow-up-card', {
+        attrs: { 'data-query': '继续' }
+      });
+      const contBtn = doc.createElement('button', { text: '继续' });
+      card.appendChild(contBtn);
+      turn.appendChild(card);
+      doc.body.appendChild(turn);
+
+      assert.strictEqual(isFollowUpRecommendationCard(contBtn, '继续', turn), null);
+      const engine = new GmahEngine({
+        doc,
+        win,
+        now: () => 3100000,
+        settings: { enabled: true, autoContinue: true, autoClickFollowUpCards: false, humanPacingEnabled: false }
+      });
+      const r = engine.scanOnce();
+      assert.strictEqual(r.action, 'clicked_continue');
+      assert.strictEqual(contBtn.clickCount, 1);
+
+      // Side suggestion ("顺便") MUST still be isolated even on a single-button card
+      const sideTurn = doc.createElement('model-response', { text: '修改完成。' });
+      const sideCard = doc.createElement('div', { className: 'follow-up-card' });
+      sideCard.appendChild(doc.createElement('span', { text: '顺便帮你重写整个 README 吗？' }));
+      const sideBtn = doc.createElement('button', { text: '继续' });
+      sideCard.appendChild(sideBtn);
+      sideTurn.appendChild(sideCard);
+      assert.ok(isFollowUpRecommendationCard(sideBtn, '继续', sideTurn), 'Side suggestion card must remain isolated');
+    }
+
+    // 3) Narrowed High-Risk Gate: code snippets, .push()/.delete(), negations & past-tense summaries never false-trip,
+    //    v15 migration strips bare push/publish/deploy/delete/destroy, while real git push / destructive proposals still pause!
+    {
+      const { doc } = createEnv(`${ORIGIN}/app/risk-narrowed`);
+      const safeCases = [
+        '这里使用 `arr.push(item)` 和 `cache.delete(key)` 处理队列，接下来继续改下一个文件？',
+        '我们已经把旧逻辑删除了，并清空了缓存，接下来继续跑回归测试？',
+        '本次改动不会删除任何用户文件，也无需推送远程，是否继续？',
+        'We updated the helper without deleting existing records; shall I continue?'
+      ];
+      for (const txt of safeCases) {
+        const t = doc.createElement('model-response', { text: txt });
+        const b = doc.createElement('button', { text: '继续' });
+        t.appendChild(b);
+        assert.strictEqual(
+          detectHighRiskAction(b, '继续', [t], D.DEFAULT_SETTINGS),
+          null,
+          `Safe coding/past-tense/negated text must NOT trip high-risk gate: ${txt}`
+        );
+      }
+
+      const riskyTurn = doc.createElement('model-response', {
+        text: '本地验证完成。下一步执行 `git push` 并删除旧构建目录后正式打包发布，是否继续？'
+      });
+      const riskyBtn = doc.createElement('button', { text: '继续' });
+      riskyTurn.appendChild(riskyBtn);
+      assert.ok(
+        detectHighRiskAction(riskyBtn, '继续', [riskyTurn], D.DEFAULT_SETTINGS),
+        'Real git push / destructive publish proposal MUST still pause'
+      );
+
+      const mig15 = D.migrateStoredSettings({
+        settingsVersion: 14,
+        highRiskActionKeywords: ['git push', 'push', 'publish', 'deploy', 'delete', 'destroy', '删除'],
+        customHighRiskActionKeywords: ['delete']
+      });
+      assert.strictEqual(mig15.migrated, true);
+      assert.strictEqual(mig15.settings.settingsVersion, D.SETTINGS_VERSION);
+      for (const stripped of ['push', 'publish', 'deploy', 'delete', 'destroy']) {
+        assert.strictEqual(
+          mig15.settings.highRiskActionKeywords.includes(stripped),
+          false,
+          `v15 migration must strip broad coding keyword "${stripped}" from defaults`
+        );
+      }
+      assert.strictEqual(mig15.settings.highRiskActionKeywords.includes('git push'), true);
+      assert.strictEqual(mig15.settings.highRiskActionKeywords.includes('删除'), true);
+      assert.strictEqual(mig15.settings.customHighRiskActionKeywords.includes('delete'), true);
+    }
+
+    // 4) Residual / older-turn / post-settle MCP approval card NEVER deadlocks Auto-Continue or missing-chip continue
+    {
+      const { doc, win } = createEnv(`${ORIGIN}/app/mcp-mutex-no-deadlock`);
+      let now = 3200000;
+
+      // Older turn still has a lingering "始终允许" button in DOM
+      const oldTurn = doc.createElement('model-response', { text: '旧回合已授权完成。' });
+      const oldAllowBtn = doc.createElement('button', { text: '始终允许' });
+      oldTurn.appendChild(oldAllowBtn);
+      doc.body.appendChild(oldTurn);
+
+      const uq = doc.createElement('user-query', { text: '继续下一步' });
+      doc.body.appendChild(uq);
+
+      // Current turn has an already-pressed Allow button AND a live Continue button
+      const curTurn = doc.createElement('model-response', { text: '本轮修改完毕，请点击继续执行下一步。' });
+      const pressedAllow = doc.createElement('button', {
+        text: '始终允许',
+        attrs: { 'aria-pressed': 'true' }
+      });
+      const contBtn = doc.createElement('button', { text: '继续' });
+      curTurn.appendChild(pressedAllow);
+      curTurn.appendChild(contBtn);
+      doc.body.appendChild(curTurn);
+
+      const engine = new GmahEngine({
+        doc,
+        win,
+        now: () => now,
+        settings: { enabled: true, autoAllow: false, autoContinue: true, humanPacingEnabled: false }
+      });
+
+      const r1 = engine.scanOnce();
+      assert.strictEqual(r1.action, 'clicked_continue', 'Older-turn & aria-pressed Allow buttons must NOT deadlock Auto-Continue');
+      assert.strictEqual(contBtn.clickCount, 1);
+
+      // Also verify a clicked foreground Allow button that fails to unmount releases mutex after MCP_APPROVAL_SETTLE_MS (2s)
+      const { doc: doc2, win: win2 } = createEnv(`${ORIGIN}/app/mcp-mutex-lingering`);
+      let now2 = 3300000;
+      const t2 = doc2.createElement('model-response', { text: '本轮已完成，继续下一步？' });
+      const stickyAllow = doc2.createElement('button', { text: '始终允许' });
+      const cont2 = doc2.createElement('button', { text: '继续' });
+      t2.appendChild(stickyAllow);
+      t2.appendChild(cont2);
+      doc2.body.appendChild(t2);
+
+      const eng2 = new GmahEngine({
+        doc: doc2,
+        win: win2,
+        now: () => now2,
+        settings: { enabled: true, autoAllow: true, autoContinue: true, humanPacingEnabled: false }
+      });
+      assert.strictEqual(eng2.scanOnce().action, 'clicked_allow');
+      // Within 2s settle window -> waits cleanly
+      now2 += 800;
+      assert.strictEqual(eng2.scanOnce().reason, 'mcp_approval_pending');
+      // Past 2s settle window -> releases mutex and clicks Continue even if Allow button lingered in DOM!
+      now2 += 1500;
+      const rAfterSettle = eng2.scanOnce();
+      assert.strictEqual(rAfterSettle.action, 'clicked_continue');
+      assert.strictEqual(cont2.clickCount, 1);
+    }
+
+    // 5) Single-option native arrow [↳ Yes] below ANY non-side-suggestion question (even without narrow prompt verbs)
+    //    auto-clicks cleanly, while high-risk git commit proposal still pauses!
+    {
+      const { doc, win } = createEnv(`${ORIGIN}/app/arrow-yes-any-verb`);
+      const turn = doc.createElement('model-response', {
+        text: '汇总好了。需要我把结果整理成表格并保存吗？'
+      });
+      const footer = doc.createElement('div', { className: 'followup-footer' });
+      const yesBtn = doc.createElement('button', { text: '↳ Yes' });
+      footer.appendChild(yesBtn);
+      turn.appendChild(footer);
+      doc.body.appendChild(turn);
+
+      assert.strictEqual(isSingleOptionContinuationBar(yesBtn, '↳ Yes', turn), true);
+      assert.strictEqual(isFollowUpRecommendationCard(yesBtn, '↳ Yes', turn), null);
+
+      const eng = new GmahEngine({
+        doc,
+        win,
+        now: () => 3400000,
+        settings: { enabled: true, autoContinue: true, autoClickFollowUpCards: false, humanPacingEnabled: false }
+      });
+      const rOk = eng.scanOnce();
+      assert.strictEqual(rOk.action, 'clicked_continue');
+      assert.strictEqual(yesBtn.clickCount, 1);
+
+      // Same single-option [↳ Yes] with git commit proposal MUST still pause on high-risk gate
+      const { doc: docRisk, win: winRisk } = createEnv(`${ORIGIN}/app/arrow-yes-git-commit`);
+      const riskTurn = docRisk.createElement('model-response', {
+        text: '需要我帮你把这批改动 git commit 并打上 tag 吗？'
+      });
+      const riskFooter = docRisk.createElement('div', { className: 'followup-footer' });
+      const riskYes = docRisk.createElement('button', { text: '↳ Yes' });
+      riskFooter.appendChild(riskYes);
+      riskTurn.appendChild(riskFooter);
+      docRisk.body.appendChild(riskTurn);
+
+      const engRisk = new GmahEngine({
+        doc: docRisk,
+        win: winRisk,
+        now: () => 3500000,
+        settings: {
+          enabled: true,
+          autoContinue: true,
+          autoClickFollowUpCards: false,
+          stopOnHighRiskActions: true,
+          humanPacingEnabled: false
+        }
+      });
+      const rRisk = engRisk.scanOnce();
+      assert.strictEqual(rRisk.action, 'skipped');
+      assert.strictEqual(rRisk.reason, 'high_risk_action');
+      assert.strictEqual(riskYes.clickCount, 0);
+    }
+  });
 }
 
 module.exports = { runTests };

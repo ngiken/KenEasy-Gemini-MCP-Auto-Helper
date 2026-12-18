@@ -1,0 +1,6 @@
+KenEasy Gemini MCP Auto Helper v5.0.2 — What's New
+
+• Single-Option Continuation & Chrome Button Filtering: Expanded single-option continuation label recognition (开始执行, 立即执行, 确认, Proceed, Go ahead, Confirm, Resume, 続行, etc.) and filtered non-option UI controls (Show thinking, aria-expanded accordions, Copy code, <pre>/<tool-call> buttons) so single continuation bars are never misclassified as multi-option cards.
+• Native Single-Button Continue Card Pass-Through: Explicit single-button Continue / 继续 FollowUp cards now run smoothly even when autoClickFollowUpCards is OFF by default, while multi-option choices and side suggestions (顺便 / by the way) remain safely isolated.
+• Narrowed High-Risk Gate (v15 Auto-Migration): Removed overly broad bare coding tokens (push, publish, deploy, delete, destroy) from default high-risk keywords (retaining git commit, git push, rm -rf, 删除, 发布, etc.) with automatic v15 migration, and exempted inline code snippets, .push()/.delete() method calls, negated sentences, and past-tense summaries.
+• Non-Deadlocking MCP Approval Mutex: Scoped MCP approval detection to skip older-turn, pre-query, and aria-pressed="true" buttons and release handled cards once the 2s settle window passes or the turn advances, eliminating stale permission buttons stalling Auto-Continue. Verified with 218/218 passing automated tests.

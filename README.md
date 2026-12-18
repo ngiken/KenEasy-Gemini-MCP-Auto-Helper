@@ -21,7 +21,7 @@
   </p>
 
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-v5.0.1-16a34a?logo=googlechrome&logoColor=white">
+    <img alt="Version" src="https://img.shields.io/badge/version-v5.0.2-16a34a?logo=googlechrome&logoColor=white">
     <img alt="Manifest" src="https://img.shields.io/badge/manifest-v3-00aeec">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-27c499">
   </p>
@@ -50,11 +50,11 @@ Running multi-step coding or MCP workflows in Google Gemini usually means babysi
 
 👉 **[Install directly from Chrome Web Store](https://chromewebstore.google.com/detail/keneasy-gemini-mcp-auto-h/dbhnboponfjmdpmkdnbbkdnibghhgmga?hl=zh_CN)** — One click to install, automatic updates, no manual setup required.
 
-### Option 2: Manual Install (Developer Mode · v5.0.1)
+### Option 2: Manual Install (Developer Mode · v5.0.2)
 
 1. **Download & unzip** the latest release:
-   - **[Download v5.0.1 Manual Install Bundle (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.0.1/KenEasy-Gemini-MCP-Auto-Helper-v5.0.1-manual-install.zip)**
-   - [Download Clean Extension Zip (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.0.1/KenEasy-Gemini-MCP-Auto-Helper-v5.0.1-store.zip)
+   - **[Download v5.0.2 Manual Install Bundle (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.0.2/KenEasy-Gemini-MCP-Auto-Helper-v5.0.2-manual-install.zip)**
+   - [Download Clean Extension Zip (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.0.2/KenEasy-Gemini-MCP-Auto-Helper-v5.0.2-store.zip)
 2. Open **`chrome://extensions/`** (or **`edge://extensions/`**), enable **Developer mode** (top-right), and click **Load unpacked**.
 3. Select the extracted folder containing `manifest.json`, then open or refresh **Google Gemini**.
 
@@ -143,11 +143,11 @@ Use the language button (`EN / 简体 / 繁體 / 日本語`) and theme icon (`�
 
 ---
 
-## What's New in v5.0.1
+## What's New in v5.0.2
 
-- **Minimalist HUD & 4-Tab Popup Polish**: Cleaned up excess emojis across all 4 locales, upgraded the HUD to a crisp `288px` glass-surface card with a single-row `[This Chat | Global] + Chat ID + Reset` bar, grouped primary controls, semantic left-accent status bar, collapsible **More Tools** (`N/4`), and a streamlined 4-tab Popup.
-- **6 Anti-Stall Auto-Run Optimizations**: Urgent scan preemption (MCP Allow never blocked by longer cooldown timers), re-render-safe human pacing without double-stacked burst delays, CDP-aware safety retries & Worker heartbeat, local timer safety nets alongside MV3 Service Worker ticks, sidebar mutation filtering, and fast `1.4s` residual spinner unblock once Send is active.
-- **Reliable Multiline Auto-Handoff Send & Relaxed Creation Gate**: Multiline handoff summaries now insert clean Quill `<p>` paragraphs (preserving `@MCP` mention chips), clear stale `data-gmah-sent-at` on SPA-reused Send buttons, unlock disabled Send buttons automatically, enforce single-channel anti-cancel Send & feedback-toolbar exclusion, and remove `"新建"` / `"create repo"` from default high-risk pause keywords (v14 auto-migration). Verified with **217/217** passing automated tests.
+- **Auto-Continue Unblocking & Chrome Button Filtering**: Expanded single-option continuation recognition (`开始执行`, `确认`, `Proceed`, `Go ahead`, `Resume`, `続行`, etc.) and filtered non-option UI controls (`Show thinking`, `aria-expanded` accordions, `Copy code`) so single continuation bars are never misclassified as multi-option cards.
+- **Native Single-Button Continue Pass-Through**: Explicit single-button `Continue` / `继续` FollowUp cards now run smoothly even with `autoClickFollowUpCards: false`, while multi-option choices and side suggestions (`顺便` / `by the way`) stay safely isolated.
+- **Narrowed High-Risk Gate (v15) & Non-Deadlocking MCP Mutex**: Removed overly broad bare coding tokens (`push`, `publish`, `deploy`, `delete`, `destroy`) from default high-risk keywords with v15 auto-migration, exempted inline code / `.push()` / `.delete()` / negations / past-tense summaries, and scoped `hasVisibleMcpApprovalCard()` so stale or older-turn permission buttons never deadlock Auto-Continue. Verified with **218/218** passing automated tests.
 
 See the full release history in [CHANGELOG.md](CHANGELOG.md).
 

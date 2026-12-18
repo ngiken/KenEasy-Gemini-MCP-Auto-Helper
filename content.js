@@ -2041,18 +2041,62 @@
       return minRemaining;
     }
 
-    hasVisibleMcpApprovalCard(clickables) {
+    hasVisibleMcpApprovalCard(clickables, turns, userQueries, now) {
       if (!Array.isArray(clickables) || clickables.length === 0) return false;
       const defaultAlways = this.settings.alwaysAllowKeywords || [];
       const customAlways = this.settings.customAlwaysAllowKeywords || [];
       const singleKws = this.settings.singleAllowKeywords || [];
       const denyKws = this.settings.denyBlacklistKeywords || [];
+      const ts = typeof now === 'number' && Number.isFinite(now) ? now : this.safeNow();
+      const curFp = Array.isArray(turns) && turns.length > 0 ? computeResponseFingerprint(turns) : '';
+      const turnAdvancedAfterAllow = Boolean(
+        this.lastAllowClickTurnFp && curFp && curFp !== this.lastAllowClickTurnFp && !isLatestTurnEmpty(turns)
+      );
+      const inAllowSettleWindow = Boolean(
+        this.lastAllowClickAt > 0 && ts - this.lastAllowClickAt < MCP_APPROVAL_SETTLE_MS && !turnAdvancedAfterAllow
+      );
+      const bgOrCdpRetryActive = Boolean(isBackgroundOrUnfocused(this.doc, this.win) || this.cdpState === 'active');
 
       for (const item of clickables) {
         if (!item || !item.el) continue;
+        if (item.el.getAttribute && item.el.getAttribute('aria-pressed') === 'true') continue;
+        if (Array.isArray(turns) && turns.length > 0 && isInsideOlderTurn(item.el, turns)) continue;
+        if (Array.isArray(userQueries) && userQueries.length > 0 && isBeforeLatestUserQuery(item.el, userQueries)) {
+          continue;
+        }
+        if (
+          (MODIFY_OR_UNDO_BUTTON_RE && MODIFY_OR_UNDO_BUTTON_RE.test(item.label)) ||
+          isResponseFeedbackToolbarButton(item.el) ||
+          isInsideResponseFeedbackToolbar(item.el)
+        ) {
+          continue;
+        }
+
         const attemptEntry = this.clickAttempts && this.clickAttempts.get(item.el);
+        const wasAlreadyHandled = Boolean(
+          this.clickedElements.has(item.el) ||
+            hasClickedSiblingButton(item.el, this.clickedElements, this.clickAttempts)
+        );
+        if (wasAlreadyHandled) {
+          // Keep mutex active ONLY during the short post-click settle window or while a background/CDP retry is still pending
+          if (inAllowSettleWindow) {
+            return true;
+          }
+          if (
+            bgOrCdpRetryActive &&
+            !turnAdvancedAfterAllow &&
+            attemptEntry &&
+            attemptEntry.kind === 'allow' &&
+            Boolean(this.getBgRetryPolicy('allow', attemptEntry.count)) &&
+            ts - attemptEntry.lastAttemptAt < 18000
+          ) {
+            return true;
+          }
+          continue;
+        }
         if (attemptEntry && attemptEntry.kind === 'allow') {
-          return true;
+          if (inAllowSettleWindow) return true;
+          continue;
         }
         if (!item.label || D.containsKeyword(item.label, denyKws)) continue;
         const lower = D.normalizeText(item.label);
@@ -2096,8 +2140,8 @@
       return false;
     }
 
-    isMcpApprovalPending(clickables, now, turns) {
-      if (this.hasVisibleMcpApprovalCard(clickables)) return true;
+    isMcpApprovalPending(clickables, now, turns, userQueries) {
+      if (this.hasVisibleMcpApprovalCard(clickables, turns, userQueries, now)) return true;
       if (this.lastAllowClickAt > 0 && now - this.lastAllowClickAt < MCP_APPROVAL_SETTLE_MS) {
         const curFp = computeResponseFingerprint(turns);
         if (!curFp || isLatestTurnEmpty(turns) || curFp === this.lastAllowClickTurnFp) {
@@ -2570,7 +2614,7 @@
 
       // MCP Approval Mutex: while an MCP permission card is present in DOM or settling right after click,
       // pause error resend & auto-continue so authorization never races with duplicate prompts or FollowUps.
-      const mcpApprovalPending = this.isMcpApprovalPending(clickables, now, turns);
+      const mcpApprovalPending = this.isMcpApprovalPending(clickables, now, turns, userQueries);
       const mcpApprovalRetryMs =
         this.lastAllowClickAt > 0 && now - this.lastAllowClickAt < MCP_APPROVAL_SETTLE_MS
           ? Math.max(250, Math.min(1000, MCP_APPROVAL_SETTLE_MS - (now - this.lastAllowClickAt)))

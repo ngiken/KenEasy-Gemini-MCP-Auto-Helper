@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.0.2] - 2026-12-18
+
+### 🔧 Auto-Continue Unblocking, Narrowed High-Risk Gate (v15) & Non-Deadlocking MCP Approval Mutex (`defaults.js`, `src/dom-queries.js`, `content.js`, `manifest.json`, `popup.html`, `README.md`, `README.zh-CN.md`, `tests/test_v50_toggle_isolation_and_bg_audit.js`)
+- **Single-Option Continuation & Chrome Button Filtering (`src/dom-queries.js`)**:
+  - Expanded `CONTINUATION_YES_TEXT_RE` / `ARROW_YES_CHIP_RE` and `SINGLE_CONTINUATION_PROMPT_RE` to cover single-option continuation labels (`开始执行`, `立即执行`, `马上执行`, `是的`, `确认`, `继续执行`, `继续下一步`, `好的，继续`, `Yes, continue`, `Proceed`, `Go ahead`, `Confirm`, `Resume`, `はい`, `続行`) and task-advancement verbs.
+  - Added `isNonOptionChromeButton()` inside `countButtonsInContainer()` to ignore non-option UI controls (`Show thinking` / `显示思路`, `aria-expanded` accordions, `Copy code`, `<pre>` / `<tool-call>` buttons) and stop parent climbing once reaching prose containers (`.markdown`, `message-content`, `pre`), preventing single continuation bars from being misclassified as multi-option cards.
+- **Native Single-Button Continue Card Pass-Through (`src/dom-queries.js`)**:
+  - Added `EXPLICIT_DIRECT_CONTINUE_SET` so native single-button FollowUp containers carrying explicit continue verbs (`继续`, `Continue`, `Yes, continue`, `继续执行`, `続行`, etc.) are no longer falsely blocked by default `autoClickFollowUpCards: false`, while multi-option cards and side suggestions (`顺便` / `by the way`) remain isolated.
+- **Narrowed High-Risk Action Gate & v15 Auto-Migration (`defaults.js`, `src/dom-queries.js`)**:
+  - Removed overly broad bare coding tokens (`push`, `publish`, `deploy`, `delete`, `destroy`) from default `highRiskActionKeywords` in favor of explicit destructive/release phrases (`deploy to production`, `delete files`, `delete all`, `destroy database`) while keeping `git commit`, `git push`, `rm -rf`, `删除`, `发布`, etc.; bumped `SETTINGS_VERSION` to `15` to auto-scrub legacy stored defaults without touching user custom keywords.
+  - Added `sanitizeRiskText()` to exempt non-command inline code snippets (e.g. `` `arr.push()` ``, `` `deleteBtn` ``), `.push()` / `.delete()` method calls, negated sentences (`不会删除`, `无需推送`, `without deleting`), and past-tense summaries (`把…删除了`, `清空了`).
+- **Non-Deadlocking MCP Approval Mutex (`content.js`)**:
+  - Scoped `hasVisibleMcpApprovalCard()` / `isMcpApprovalPending()` to skip older-turn (`isInsideOlderTurn`), pre-query (`isBeforeLatestUserQuery`), and `aria-pressed="true"` permission buttons, and to release already-handled approval cards once `MCP_APPROVAL_SETTLE_MS` (2s) elapses or the turn advances — eliminating stale DOM permission cards deadlocking Auto-Continue and missing-chip auto-send.
+- **Verification**: Added regression test #13 in `tests/test_v50_toggle_isolation_and_bg_audit.js`, verified **218/218** passing automated tests, and rebuilt `v5.0.2` store and manual-install packages.
+
+---
+
 ## [5.0.1] - 2026-12-17
 
 ### ✨ Minimalist UI Polish, 6 Anti-Stall Runtime Optimizations, Reliable Multiline Auto-Handoff Send, Anti-Cancel / Anti-Misclick Guards & Relaxed Creation Gate (`manifest.json`, `hud.js`, `hud.css`, `popup.html`, `popup.css`, `popup.js`, `defaults.js`, `content.js`, `background.js`, `src/dom-cache.js`, `src/dom-queries.js`, `src/handoff-flow.js`, `src/model-guard.js`, `src/recovery-flows.js`, `tests/test_v50_toggle_isolation_and_bg_audit.js`)

@@ -383,6 +383,33 @@
   const COMPLETED_ACTION_CLAUSE_RE =
     /(?:已|已经|已經|刚刚|剛剛|刚才|剛才|完成了?|已完成|already|finished|just)\s*(?:新建|创建|創建|删除|刪除|移除|清空|发布|發佈|部署|提交|推送|打包|created|deleted|removed|committed|pushed|deployed|published)/gi;
 
+  const COMPLETED_BA_ACTION_RE =
+    /(?:已|已经|已經|刚刚|剛剛|刚才|剛才|并|並)?(?:把|将|將)[^。！？!?;\n]{1,28}(?:删除|刪除|移除|清空|清理|提交|推送|发布|發佈|部署)了/gi;
+
+  const COMPLETED_LE_ACTION_RE =
+    /(?:删除|刪除|移除|清空|清理|发布|發佈|部署|提交|推送)了/gi;
+
+  const NEGATED_RISK_ACTION_RE =
+    /(?:不|不会|不會|不要|无需|無需|不必|避免|未|暂不|暫不|先不|without|won't|will\s+not|do\s+not|don't|never|not\s+going\s+to)\s*(?:执行|執行|进行|進行|做)?\s*(?:删除|刪除|移除|清空|销毁|銷毀|发布|發佈|部署|上线|上線|提交|推送|打包|delete|deleting|destroy|push|pushing|publish|deploy|commit)/gi;
+
+  const CRITICAL_INLINE_CMD_RE =
+    /\b(?:git\s+(?:commit|push|reset|rebase|clean)|force\s+push|npm\s+publish|gh\s+release|rm\s+-rf|drop\s+table|truncate\s+table)\b|--force/i;
+
+  function sanitizeRiskText(raw) {
+    if (typeof raw !== 'string' || !raw) return '';
+    // Strip inline code identifiers/snippets (e.g. `arr.push()`, `deleteBtn`) while preserving critical shell commands
+    let cleaned = raw.replace(/`([^`\n]{1,120})`/g, (match, inner) =>
+      CRITICAL_INLINE_CMD_RE.test(inner) ? match : ' '
+    );
+    // Strip programming method calls like .push(...) / .delete(...) / .destroy(...)
+    cleaned = cleaned.replace(/\.(?:push|delete|destroy|publish|deploy)\s*\(/gi, ' (');
+    cleaned = cleaned.replace(NEGATED_RISK_ACTION_RE, ' ');
+    cleaned = cleaned.replace(COMPLETED_BA_ACTION_RE, ' ');
+    cleaned = cleaned.replace(COMPLETED_ACTION_CLAUSE_RE, ' ');
+    cleaned = cleaned.replace(COMPLETED_LE_ACTION_RE, ' ');
+    return cleaned.replace(/\s+/g, ' ').trim();
+  }
+
   const NEXT_ACTION_SENTENCE_RE =
     /是否|需要我|要我|要不要|下一步|接下来|接下來|继续|繼續|确认|確認|回复|回覆|点下方|点击|would you like|shall i|should i|want me to|ready to|proceed|next step|confirm|続行|続けますか|次のステップ|[?？]/i;
 
@@ -1389,13 +1416,52 @@
   }
 
   const SINGLE_CONTINUATION_PROMPT_RE =
-    /(?:继续|繼續|收尾|剩余|剩餘|下一步|未完成|接续|接續|接着|接著|跑完|修复|修復|修改|写入|寫入|执行|執行|运行|運行|验证|驗證|测试|測試|完成剩余|完成剩餘|一次性|开始|開始|\bcontinue\b|\bproceed\b|\bresume\b|\bremaining\b|\bfinish\b|\bfix\b|\bapply\b|\brun\b|\bexecute\b|\bnext\s+step\b|続行|続ける|残り|修正|実行)/i;
+    /(?:继续|繼續|收尾|剩余|剩餘|下一步|未完成|接续|接續|接着|接著|跑完|修复|修復|修改|写入|寫入|执行|執行|运行|運行|验证|驗證|测试|測試|完成剩余|完成剩餘|一次性|开始|開始|接下来|接下來|推进|推進|处理|處理|实现|實現|更新|完善|补全|補全|排查|检查|檢查|\bcontinue\b|\bproceed\b|\bresume\b|\bgo\s+ahead\b|\bremaining\b|\bfinish\b|\bfix\b|\bapply\b|\brun\b|\bexecute\b|\bimplement\b|\bupdate\b|\bbuild\b|\bcheck\b|\bverify\b|\btest\b|\bwrite\b|\bedit\b|\brefactor\b|\bmove\s+on\b|\bnext\s+step\b|続行|続ける|残り|修正|実行|次のステップ|進め)/i;
   const SIDE_SUGGESTION_EXCLUSION_RE =
     /(?:顺便|順便|另外也可以|要不要顺便|要不要順便|\bby\s+the\s+way\b|\bside\s+note\b|\bexplore\s+another\b)/i;
   const ARROW_YES_CHIP_RE =
-    /^\s*[↪↳↵↩]\s*(?:yes(?:\s*,?\s*please)?|ok|okay|continue|proceed|继续|繼續|好的(?:[，,\s]*(?:继续|繼續))?)\s*$/i;
+    /^\s*[↪↳↵↩]\s*(?:yes(?:\s*,?\s*(?:please|continue|proceed|go\s+ahead))?|ok|okay|continue(?:\s+(?:please|generating))?|proceed|go\s+ahead|confirm|resume|keep\s+going|继续(?:生成|执行|完成|下一步|输出|处理|运行|回复|写)?|繼續(?:生成|執行|完成|下一步|輸出|處理|運行|回覆|寫)?|请继续|請繼續|好(?:的)?(?:[，,\s]*(?:继续|繼續))?|是(?:的)?|确认|確認|确定|確定|开始执行|開始執行|立即执行|立即執行|马上执行|馬上執行|係(?:呀)?|好呀|はい(?:[、,\s]*続けて)?|いいよ|続ける|続けて|続行(?:する)?)\s*$/i;
   const CONTINUATION_YES_TEXT_RE =
-    /^\s*[↪↳↵↩]?\s*(?:yes(?:\s*,?\s*please)?|ok|okay|continue|proceed|继续|繼續|好的(?:[，,\s]*(?:继续|繼續))?)\s*$/i;
+    /^\s*[↪↳↵↩]?\s*(?:yes(?:\s*,?\s*(?:please|continue|proceed|go\s+ahead))?|ok|okay|continue(?:\s+(?:please|generating))?|proceed|go\s+ahead|confirm|resume|keep\s+going|继续(?:生成|执行|完成|下一步|输出|处理|运行|回复|写)?|繼續(?:生成|執行|完成|下一步|輸出|處理|運行|回覆|寫)?|请继续|請繼續|好(?:的)?(?:[，,\s]*(?:继续|繼續))?|是(?:的)?|确认|確認|确定|確定|开始执行|開始執行|立即执行|立即執行|马上执行|馬上執行|係(?:呀)?|好呀|はい(?:[、,\s]*続けて)?|いいよ|続ける|続けて|続行(?:する)?)\s*$/i;
+  const EXPLICIT_DIRECT_CONTINUE_SET = new Set([
+    '继续',
+    '继续生成',
+    '继续执行',
+    '继续完成',
+    '继续输出',
+    '继续处理',
+    '继续运行',
+    '继续下一步',
+    '点击继续',
+    '请继续',
+    '繼續',
+    '繼續生成',
+    '繼續執行',
+    '繼續完成',
+    '繼續輸出',
+    '繼續處理',
+    '繼續運行',
+    '繼續下一步',
+    '點擊繼續',
+    '請繼續',
+    'continue',
+    'continue please',
+    'continue generating',
+    'continue generation',
+    'yes, continue',
+    'keep going',
+    'resume',
+    'click to continue',
+    '続ける',
+    '続けて',
+    '続行',
+    '続行する',
+    'はい、続けて',
+    '生成を続ける',
+    'クリックして続行'
+  ]);
+  const NON_OPTION_CHROME_BTN_RE =
+    /^(?:show\s+thinking|hide\s+thinking|thinking|thought\s+for\b.*|显示思路|隐藏思路|顯示思路|隱藏思路|思考过程|思考過程|思考を表示|思考を隠す|copy\s+code|copy|复制代码|複製程式碼|复制|複製|sources?|来源|來源|citations?|expand|collapse|展开|收起|展開|収起|export\s+to\s+sheets|open\s+in\s+colab)$/i;
   const NON_ARROW_ICON_RE =
     /\b(?:thumb_up|thumb_down|content_copy|copy|refresh|replay|autorenew|sync|edit|share|more_vert|more_horiz|stop|stop_circle|send|close|delete|mic|volume|flag|report|warning|error|undo|tune)\b/i;
 
@@ -1573,6 +1639,33 @@
     return false;
   }
 
+  function isNonOptionChromeButton(btn) {
+    if (!btn || btn.nodeType !== 1) return false;
+    try {
+      const tag = (btn.tagName || '').toUpperCase();
+      if (tag === 'MAT-EXPANSION-PANEL-HEADER') return true;
+      if (btn.getAttribute) {
+        const hasPopup = (btn.getAttribute('aria-haspopup') || '').toLowerCase();
+        if (hasPopup === 'menu' || hasPopup === 'listbox') return true;
+        if (btn.getAttribute('aria-expanded') !== null) return true;
+      }
+      if (
+        hasAncestorRoleOrTag(
+          btn,
+          [],
+          ['PRE', 'CODE', 'CODE-BLOCK', 'MAT-EXPANSION-PANEL-HEADER', 'TOOL-CALL', 'MCP-TOOL-CALL']
+        )
+      ) {
+        return true;
+      }
+      const lbl = getElementLabel(btn);
+      if (lbl && NON_OPTION_CHROME_BTN_RE.test(lbl.trim())) {
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
   function countButtonsInContainer(container) {
     if (!container || typeof container.querySelectorAll !== 'function') return 1;
     try {
@@ -1582,11 +1675,12 @@
         const b = btns[i];
         if (!b || b.hidden === true) continue;
         // Exclude Gemini's response feedback/modify toolbar icons (👍 👎 ↻Redo ↶Undo Share Copy ⋮)
+        // and non-option chrome controls (Show thinking, Copy code, MCP tool accordions, Sources)
         // so a single right-side [Yes]/[继续] pill sharing a footer container is never miscounted as multi-option!
         if (
           isResponseFeedbackToolbarButton(b) ||
           isInsideResponseFeedbackToolbar(b) ||
-          (b.getAttribute && (b.getAttribute('aria-haspopup') === 'menu' || b.getAttribute('aria-haspopup') === 'listbox'))
+          isNonOptionChromeButton(b)
         ) {
           continue;
         }
@@ -1618,27 +1712,34 @@
       return false;
     }
     if (!CONTINUATION_YES_TEXT_RE.test(raw)) return false;
+    const strippedRaw = D.stripEdgePunctuation(raw);
+    const isDirectContinueVerb = EXPLICIT_DIRECT_CONTINUE_SET.has(strippedRaw);
     const hasArrow = hasContinuationArrowVisual(el, raw);
     const isChipOrFollowUp = isFollowUpChipElement(el, raw);
-    const isExplicitYesPlease = /^\s*[↪↳↵↩]?\s*(?:yes\s*,\s*please|继续|繼續|continue|proceed)\s*$/i.test(raw);
+    const isExplicitYesPlease =
+      isDirectContinueVerb ||
+      /^\s*[↪↳↵↩]?\s*(?:yes\s*,\s*(?:please|proceed|go\s+ahead)|proceed|go\s+ahead|开始执行|開始執行|立即执行|立即執行|马上执行|馬上執行)\s*$/i.test(raw);
     if (!hasArrow && !isChipOrFollowUp && !isExplicitYesPlease) {
-      // Allow plain "Yes" / "好的" only when inside an explicit follow-up / latestTurn single-option bar
-      let hasFollowUpWrapper = false;
-      let wCur = el.parentElement || (el.getRootNode && el.getRootNode().host) || null;
-      let wDepth = 0;
-      while (wCur && wCur.nodeType === 1 && wDepth++ < 4) {
-        const wTag = (wCur.tagName || '').toUpperCase();
-        const wCls = typeof wCur.className === 'string' ? wCur.className : '';
-        if (
-          wTag === 'FOLLOW-UP' ||
-          wTag === 'FOLLOW-UP-CARD' ||
-          FOLLOWUP_CARD_HINT_RE.test(wCls) ||
-          (wCur.getAttribute && (wCur.getAttribute('data-query') || wCur.getAttribute('data-followup-query')))
-        ) {
-          hasFollowUpWrapper = true;
-          break;
+      // Allow plain "Yes" / "好的" / "是的" / "确认" when inside an explicit follow-up bar
+      // or inside the latest assistant turn
+      let hasFollowUpWrapper = Boolean(latestTurn && containsDeep(latestTurn, el));
+      if (!hasFollowUpWrapper) {
+        let wCur = el.parentElement || (el.getRootNode && el.getRootNode().host) || null;
+        let wDepth = 0;
+        while (wCur && wCur.nodeType === 1 && wDepth++ < 4) {
+          const wTag = (wCur.tagName || '').toUpperCase();
+          const wCls = typeof wCur.className === 'string' ? wCur.className : '';
+          if (
+            wTag === 'FOLLOW-UP' ||
+            wTag === 'FOLLOW-UP-CARD' ||
+            FOLLOWUP_CARD_HINT_RE.test(wCls) ||
+            (wCur.getAttribute && (wCur.getAttribute('data-query') || wCur.getAttribute('data-followup-query')))
+          ) {
+            hasFollowUpWrapper = true;
+            break;
+          }
+          wCur = wCur.parentElement || (wCur.getRootNode && wCur.getRootNode().host) || null;
         }
-        wCur = wCur.parentElement || (wCur.getRootNode && wCur.getRootNode().host) || null;
       }
       if (!hasFollowUpWrapper) return false;
     }
@@ -1647,6 +1748,7 @@
     let cur = el.parentElement || (el.getRootNode && el.getRootNode().host) || null;
     let depth = 0;
     let sawSingleButtonWrapper = false;
+    let matchedExplicitDirectInWrapper = false;
     const visited = new Set();
     while (cur && cur.nodeType === 1 && depth++ < 5) {
       if (visited.has(cur)) break;
@@ -1663,6 +1765,14 @@
         break;
       }
       if (tag === 'ELICITATIONS-GROUP') return false;
+      // Stop climbing if we reached a broad response wrapper that already encloses the full prose body
+      if (
+        depth > 1 &&
+        typeof cur.querySelector === 'function' &&
+        cur.querySelector('message-content, .markdown, pre, code-block')
+      ) {
+        break;
+      }
       const btnCount = countButtonsInContainer(cur);
       if (btnCount > 1) return false;
       sawSingleButtonWrapper = true;
@@ -1682,6 +1792,9 @@
         if (promptOnly.length >= 2 && SINGLE_CONTINUATION_PROMPT_RE.test(promptOnly)) {
           return true;
         }
+        if (isDirectContinueVerb) {
+          matchedExplicitDirectInWrapper = true;
+        }
       }
       try {
         cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
@@ -1690,7 +1803,13 @@
       }
     }
 
-    // Real Gemini DOM often places the single [↳ Yes] / [Yes, Please] pill inside its own footer wrapper
+    // If the button sits directly under latestTurn without a dedicated wrapper, verify latestTurn itself
+    // does not contain multiple competing option buttons.
+    if (!sawSingleButtonWrapper && latestTurn && countButtonsInContainer(latestTurn) > 1) {
+      return false;
+    }
+
+    // Real Gemini DOM often places the single [↳ Yes] / [Yes, Please] / [继续] pill inside its own footer wrapper
     // (or directly at the bottom of latestTurn) right below the bold question sentence
     // (e.g. "现在就把这 4 处底层 Bug 一次性修复...？"). Since any multi-button wrapper already
     // returned false above, inspect the tail of latestTurn as the fallback context!
@@ -1699,12 +1818,18 @@
       if (turnText) {
         const tail = turnText.slice(-260);
         const promptTail = tail.split(raw).join(' ').replace(/\s+/g, ' ').trim();
-        if (promptTail && !SIDE_SUGGESTION_EXCLUSION_RE.test(promptTail) && SINGLE_CONTINUATION_PROMPT_RE.test(promptTail)) {
+        if (promptTail && SIDE_SUGGESTION_EXCLUSION_RE.test(promptTail)) {
+          return false;
+        }
+        if (promptTail && SINGLE_CONTINUATION_PROMPT_RE.test(promptTail)) {
+          return true;
+        }
+        if (isDirectContinueVerb || hasArrow) {
           return true;
         }
       }
     }
-    return false;
+    return Boolean(matchedExplicitDirectInWrapper || hasArrow);
   }
 
   function isFollowUpRecommendationCard(el, rawLabel, latestTurn) {
@@ -1868,14 +1993,15 @@
     const { cardText, tail, proposedTailText } = extractActionRiskContext(el, rawLabel, turns);
 
     if (cardText) {
-      const cardHit = D.containsKeyword(cardText, riskKws);
+      const sanitizedCard = sanitizeRiskText(cardText);
+      const cardHit = D.containsKeyword(sanitizedCard, riskKws);
       if (cardHit) {
         return { keyword: cardHit, source: 'card' };
       }
     }
 
     if (proposedTailText) {
-      const sanitizedProposed = proposedTailText.replace(COMPLETED_ACTION_CLAUSE_RE, ' ');
+      const sanitizedProposed = sanitizeRiskText(proposedTailText);
       const proposedHit = D.containsKeyword(sanitizedProposed, riskKws);
       if (proposedHit) {
         return { keyword: proposedHit, source: 'prompt_tail' };
@@ -1883,7 +2009,7 @@
     }
 
     if (tail) {
-      const sanitizedTail = tail.replace(COMPLETED_ACTION_CLAUSE_RE, ' ');
+      const sanitizedTail = sanitizeRiskText(tail);
       const critHit = D.containsKeyword(sanitizedTail, CRITICAL_UNCONDITIONAL_RISK_KEYWORDS);
       if (critHit && D.containsKeyword(sanitizedTail, riskKws)) {
         return { keyword: critHit, source: 'critical_tail' };

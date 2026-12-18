@@ -21,7 +21,7 @@
   </p>
 
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-v5.0.1-16a34a?logo=googlechrome&logoColor=white">
+    <img alt="Version" src="https://img.shields.io/badge/version-v5.0.2-16a34a?logo=googlechrome&logoColor=white">
     <img alt="Manifest" src="https://img.shields.io/badge/manifest-v3-00aeec">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-27c499">
   </p>
@@ -50,11 +50,11 @@
 
 👉 **[前往 Chrome Web Store 一键安装](https://chromewebstore.google.com/detail/keneasy-gemini-mcp-auto-h/dbhnboponfjmdpmkdnbbkdnibghhgmga?hl=zh_CN)** — 点一下直接装好并自动接收更新，不用解压也不用开开发者模式。
 
-### 方式二：本地开发者模式手动安装（v5.0.1）
+### 方式二：本地开发者模式手动安装（v5.0.2）
 
 1. **点击直接下载并解压**安装包：
-   - **[下载 v5.0.1 手动安装完整包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.0.1/KenEasy-Gemini-MCP-Auto-Helper-v5.0.1-manual-install.zip)**
-   - [下载纯净扩展包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.0.1/KenEasy-Gemini-MCP-Auto-Helper-v5.0.1-store.zip)
+   - **[下载 v5.0.2 手动安装完整包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.0.2/KenEasy-Gemini-MCP-Auto-Helper-v5.0.2-manual-install.zip)**
+   - [下载纯净扩展包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.0.2/KenEasy-Gemini-MCP-Auto-Helper-v5.0.2-store.zip)
 2. 打开浏览器扩展页 **`chrome://extensions/`**（Edge 为 **`edge://extensions/`**），开启右上角 **开发者模式**，点击左上角 **加载已解压的扩展程序**。
 3. 选中解压后包含 `manifest.json` 的文件夹，然后打开或刷新 **Google Gemini** 即可开始使用。
 
@@ -143,11 +143,11 @@ Chrome 会自动冻结切到后台超过 5 分钟的普通网页，导致 Gemini
 
 ---
 
-## v5.0.1 主要更新
+## v5.0.2 主要更新
 
-- **极简悬浮窗与 4 分页控制面板质感升级**：清理全量冗余 Emoji，悬浮窗升级为 `288px` 轻磨砂外框卡片，将「本对话 / 全局默认 + 对话编号 + 恢复全局」整合为清爽单行分段栏，主控区独立分组、状态栏带语义竖条，次要工具折叠进「更多工具」（数字角标），设置面板整合为 4 个清爽分页。
-- **6 项自动运行防卡顿底层优化**：紧急扫描抢占长冷却定时器、拟人等待抗 DOM 重渲染且取消突发延迟双重叠加、CDP 模式同步纳入安全重试与 Worker 心跳、后台定时保留本地兜底、侧边栏历史刷新不再误重置输出停稳、发送按钮亮起后 `1.4s` 快速解除残留转圈动画。
-- **多行交接可靠自动发出与放宽新建停机规则**：多行交接单直接按 `<p>` 段落写入 Quill（完整保留 `@MCP` 芯片），切入新对话自动清除 SPA 复用发送按钮的 `data-gmah-sent-at` 残留并解锁禁用态发送按钮；严格单通道发送防误点停止键、屏蔽左下角重做/撤销菜单，并移除默认高风险词中的「新建 / 建库」类词汇（v14 自动迁移，仍支持自定义添加）。全量 **217/217** 项自动化测试通过。
+- **自动继续全链路解阻与非选项按钮过滤**：扩展单选续跑按钮与推进动词识别（覆盖 `开始执行 / 确认 / Proceed / Go ahead / Resume / 続行` 等），并在容器计数中自动过滤「显示思路 / `aria-expanded` 折叠头 / 复制代码」等非选项控件，避免单按钮续跑栏被误判成多选卡片。
+- **原生单按钮「继续」卡片精准放行**：默认 `autoClickFollowUpCards: false` 下，单按钮且明确写着「继续 / Continue」的原生 FollowUp 卡片不再被误拦，多选卡片与「顺便」类侧建议依然保持安全隔离。
+- **高风险闸门误杀收窄（v15 自动迁移）与权限互斥锁防卡死**：移除默认高风险词中极易在代码对话误伤的 5 个裸英文词（`push / publish / deploy / delete / destroy`）并自动迁移清理旧配置，豁免反引号代码、`.push()/.delete()`、否定句及过去式总结；修复 `hasVisibleMcpApprovalCard()` 跳过旧回合与 `aria-pressed="true"` 残留允许按钮并在 2s 稳定窗后释放互斥锁。全量 **218/218** 项自动化测试通过。
 
 完整历史版本记录请查看 [CHANGELOG.md](CHANGELOG.md)。
 
