@@ -129,6 +129,7 @@
     findOpenThinkingLevelMenu,
     extractThinkingLevelFromLabel,
     extractUserSelectedModelFromEvent,
+    extractVerifiedModelMenuOptionsFromEvent,
     extractUserSelectedThinkingLevelFromEvent,
     dismissModelMenu
   } = M;
@@ -146,6 +147,7 @@
       this.onStatsSave = typeof opts.onStatsSave === 'function' ? opts.onStatsSave : null;
       this.onSettingsSave = typeof opts.onSettingsSave === 'function' ? opts.onSettingsSave : null;
       this.onChatOverridesSave = typeof opts.onChatOverridesSave === 'function' ? opts.onChatOverridesSave : null;
+      this.onDiscoveredModelsSave = typeof opts.onDiscoveredModelsSave === 'function' ? opts.onDiscoveredModelsSave : null;
       this.onMainWorldClick = typeof opts.onMainWorldClick === 'function' ? opts.onMainWorldClick : null;
       this.onMainWorldFillPrompt = typeof opts.onMainWorldFillPrompt === 'function' ? opts.onMainWorldFillPrompt : null;
       this.onStallAlert = typeof opts.onStallAlert === 'function' ? opts.onStallAlert : null;
@@ -230,7 +232,10 @@
 
       // Default model lock & auto-switch guard state
       this.detectedModel = '';
-      this.availableModels = [];
+      this.availableModels =
+        typeof D.sanitizeDiscoveredModels === 'function' && Array.isArray(opts.discoveredModels)
+          ? D.sanitizeDiscoveredModels(opts.discoveredModels)
+          : [];
       this.modelGuard = null;
       this.modelSwitchFailures = 0;
       this.consecutiveModelReverts = 0;
@@ -3285,6 +3290,7 @@
     findOpenThinkingLevelMenu,
     extractThinkingLevelFromLabel,
     extractUserSelectedModelFromEvent,
+    extractVerifiedModelMenuOptionsFromEvent,
     extractUserSelectedThinkingLevelFromEvent,
     isUserComposerFocused,
     dismissModelMenu,
@@ -3568,6 +3574,19 @@
       }));
     };
 
+    const saveDiscoveredModels = (models) => {
+      if (!isContextAlive() || !hasChromeStorage) return;
+      const sanitized =
+        typeof D.sanitizeDiscoveredModels === 'function' ? D.sanitizeDiscoveredModels(models) : [];
+      if (sanitized.length === 0) return;
+      const keyName = D.DISCOVERED_MODELS_KEY || 'gmah_discovered_models_v1';
+      try {
+        chrome.storage.local.set({ [keyName]: sanitized });
+      } catch (_) {
+        teardownStaleContext();
+      }
+    };
+
     const engine = new GmahEngine({
       doc: document,
       win: window,
@@ -3598,6 +3617,7 @@
       },
       onSettingsSave: saveSettings,
       onChatOverridesSave: saveChatOverrides,
+      onDiscoveredModelsSave: saveDiscoveredModels,
       onStatsSave: saveStats,
       onHandoffNavigate: (payload) => {
         sendToBackground({ type: 'GMAH_SAVE_HANDOFF_PAYLOAD', payload });
@@ -4155,6 +4175,26 @@
             }
           }
         },
+        onDetectModels: () => {
+          if (!isContextAlive()) return;
+          const res = engine.forceModelCheckOrSwitch({ inspectOnly: true });
+          scheduleFollowupForResult(res);
+          if (res && res.reason === 'model_switcher_hidden_narrow' && hud && typeof hud.showToast === 'function') {
+            hud.showToast({
+              title: engine.tr('hudToastModelNarrowTitle'),
+              detail: engine.tr('toastModelNarrowHidden'),
+              tone: 'warn',
+              durationMs: 4000
+            });
+          } else if (res && res.reason === 'model_switcher_not_found' && hud && typeof hud.showToast === 'function') {
+            hud.showToast({
+              title: engine.tr('toastModelNotDetected'),
+              detail: '',
+              tone: 'warn',
+              durationMs: 3600
+            });
+          }
+        },
         onForceModelSwitch: () => {
           if (!isContextAlive()) return;
           const res = engine.forceModelCheckOrSwitch({ inspectOnly: false });
@@ -4225,8 +4265,11 @@
         if (!isContextAlive() || settingsReady) return;
         try {
           const chatOverridesKey = D.CHAT_OVERRIDES_KEY || 'gmah_chat_overrides_v1';
+          const discoveredModelsKey = D.DISCOVERED_MODELS_KEY || 'gmah_discovered_models_v1';
           const handoffStorageKey = (H && H.HANDOFF_SESSION_KEY) || 'gmah_pending_handoff_v1';
-          chrome.storage.local.get([D.STORAGE_KEY, D.STATS_KEY, chatOverridesKey, handoffStorageKey], (res) => {
+          chrome.storage.local.get(
+            [D.STORAGE_KEY, D.STATS_KEY, chatOverridesKey, discoveredModelsKey, handoffStorageKey],
+            (res) => {
             if (settingsRetryTimer) {
               clearTimeout(settingsRetryTimer);
               settingsRetryTimer = null;
@@ -4238,6 +4281,9 @@
               typeof D.sanitizeChatOverridesMap === 'function'
                 ? D.sanitizeChatOverridesMap(res && res[chatOverridesKey])
                 : {};
+            if (res && Array.isArray(res[discoveredModelsKey]) && typeof engine.setDiscoveredModels === 'function') {
+              engine.setDiscoveredModels(res[discoveredModelsKey], { persist: false });
+            }
             engine.recomputeEffectiveSettings();
             engine.applyEffectiveSettingsSideEffects(true);
             if (migratedRes.migrated) {
@@ -4341,9 +4387,17 @@
 
       try {
         const chatOverridesKey = D.CHAT_OVERRIDES_KEY || 'gmah_chat_overrides_v1';
+        const discoveredModelsKey = D.DISCOVERED_MODELS_KEY || 'gmah_discovered_models_v1';
         chrome.storage.onChanged.addListener((changes, area) => {
           if (!isContextAlive() || area !== 'local') return;
           let uiStateChanged = false;
+          if (changes[discoveredModelsKey] && Array.isArray(changes[discoveredModelsKey].newValue)) {
+            if (typeof engine.setDiscoveredModels === 'function') {
+              if (engine.setDiscoveredModels(changes[discoveredModelsKey].newValue, { persist: false })) {
+                uiStateChanged = true;
+              }
+            }
+          }
           if (changes[D.STORAGE_KEY] && changes[D.STORAGE_KEY].newValue) {
             const oldAlert = engine.settings ? engine.settings.stallAlertEnabled : true;
             // Route through engine.updateSettings(..., false) so turning off any global toggle
@@ -4473,9 +4527,13 @@
       engine.notifyUserGestureForAudio();
       if (isEventInsideHud(ev)) return;
       if ((ev.key === 'Enter' || ev.key === ' ') && !ev.isComposing) {
+        const verifiedMenuOptions = extractVerifiedModelMenuOptionsFromEvent(ev, document, window);
+        if (verifiedMenuOptions && verifiedMenuOptions.length > 0) {
+          engine.updateAvailableModelsFromOptions(verifiedMenuOptions);
+        }
         const pickedModel = extractUserSelectedModelFromEvent(ev, document, window);
         if (pickedModel) {
-          engine.recordUserSelectedModel(pickedModel);
+          engine.recordUserSelectedModel(pickedModel, { fromVerifiedMenu: Boolean(verifiedMenuOptions) });
           return;
         }
         const pickedLevel = extractUserSelectedThinkingLevelFromEvent(ev, document, window);
@@ -4505,9 +4563,13 @@
       if (!isContextAlive() || !ev.isTrusted) return;
       if (Date.now() < ignoreTrustedClickUntil) return;
       if (isEventInsideHud(ev)) return;
+      const verifiedMenuOptions = extractVerifiedModelMenuOptionsFromEvent(ev, document, window);
+      if (verifiedMenuOptions && verifiedMenuOptions.length > 0) {
+        engine.updateAvailableModelsFromOptions(verifiedMenuOptions);
+      }
       const pickedModel = extractUserSelectedModelFromEvent(ev, document, window);
       if (pickedModel) {
-        engine.recordUserSelectedModel(pickedModel);
+        engine.recordUserSelectedModel(pickedModel, { fromVerifiedMenu: Boolean(verifiedMenuOptions) });
         return;
       }
       const pickedLevel = extractUserSelectedThinkingLevelFromEvent(ev, document, window);

@@ -14,7 +14,7 @@
         <div class="brand-info">
           <div class="brand-title-row">
             <h1 data-i18n="popupTitle">Gemini MCP 助手</h1>
-            <span class="badge-beta" id="popupBetaBadge" data-i18n="betaBadge" data-i18n-title="betaBadgeTitle" title="正式发布版 (v5.0.2)">v5.0.2</span>
+            <span class="badge-beta" id="popupBetaBadge" data-i18n="betaBadge" data-i18n-title="betaBadgeTitle" title="正式发布版 (v5.1.0)">v5.1.0</span>
           </div>
           <p class="subtitle" data-i18n="popupSubtitle">后台自动允许 · 无推荐自动续接 · 预设模型锁定</p>
         </div>
@@ -224,19 +224,25 @@
       <div class="dashboard-grid">
         <div class="dashboard-col-left">
           <section class="card">
-            <h2 data-i18n="secModelLock">默认模型锁定与自动切换</h2>
+            <div class="card-header-row">
+              <h2 data-i18n="secModelLock">默认模型锁定与自动切换</h2>
+              <div class="model-header-right">
+                <span class="model-live-pill" id="modelListSourceBadge" data-i18n="modelListSourcePreset">内置预设</span>
+                <button type="button" id="btnDetectModels" class="btn secondary btn-xs" data-i18n="modelPanelDetectBtn">探测列表</button>
+              </div>
+            </div>
             <label class="toggle-row">
               <span data-i18n="lblModelLockEnable">启用默认模型锁定（偏离自动切回，不可用时报错停止）</span>
               <input type="checkbox" id="modelLockEnabled" />
             </label>
-            <p class="hint-text" data-i18n="modelPresetHint">直接点选预设模型（无需自动抓取，彻底避免乱码）</p>
+            <p class="hint-text" data-i18n="modelPresetHint">自动从 Gemini 原生菜单精准同步可用模型；也可点「探测模型」刷新或手动输入</p>
             <div class="model-preset-chips" id="modelPresetChips"></div>
             <div class="thinking-level-block">
               <span class="sub-section-label" data-i18n="lblThinkingLevel">思考等级（Thinking Level）</span>
               <div class="thinking-level-chips" id="thinkingLevelChips"></div>
             </div>
             <div class="model-input-bar">
-              <input type="text" id="preferredModel" maxlength="80" placeholder="例如：Auto、4 Hydrogen、4 Neon、4 Carbon" data-i18n-placeholder="phPreferredModel" />
+              <input type="text" id="preferredModel" maxlength="80" placeholder="例如：Auto、4 Hydrogen、4 Helium、4 Neon、4 Carbon" data-i18n-placeholder="phPreferredModel" />
               <button type="button" id="btnSwitchModelNow" class="btn secondary btn-sm" data-i18n="btnSwitchModelNow">立即切回</button>
             </div>
             <div class="grid-2">

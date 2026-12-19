@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.1.0] - 2026-12-19
+
+### ✨ New Model Support (`4 Helium`) & Accurate Auto-Discovery of Live Native Gemini Models (`defaults.js`, `src/model-guard.js`, `content.js`, `hud.js`, `hud.css`, `popup.html`, `popup.js`, `popup.css`, `manifest.json`, `tests/test_model_lock.js`)
+- **`4 Helium` & Future Version/Codename Model Support (`defaults.js`)**:
+  - Added **`4 Helium`** to `MODEL_PRESETS`, `MODEL_ALIAS_GROUPS`, and full thinking-level support (`Low / Medium / High / XHigh`), replacing index-based thinking-level checks with explicit model-name checks so adding new models never shifts other models' supported levels.
+  - Upgraded `isRecognizedModelName()`, `canonicalizeModelName()`, and `scoreModelMatch()` with generic future `<version> <codename>` matching (e.g. `4 Krypton` ↔ `Krypton High`, `5 Alpha`) while blocking cross-version collisions and numbered non-model phrases (`4 Steps`, `3 Options`).
+  - Added `DISCOVERED_MODELS_KEY` (`gmah_discovered_models_v1`) and pure sanitization helpers (`stripModelBadgeNoise`, `stripTrailingThinkingLevel`, `isPlausibleDiscoveredModelLabel`, `sanitizeDiscoveredModels`, `resolveSelectableModels`) to strip `NEW/Beta` badges, PUA glyphs, icon ligatures, upsell CTAs, thinking-level tokens, and MCP tool items (`Desktop Commander`).
+- **Accurate, Pollution-Free Auto-Discovery (`src/model-guard.js`, `content.js`)**:
+  - Refactored `extractStructuredOptionLines()` to unwrap up to 8-level Angular Material MDC wrappers while strictly skipping `<mat-icon>` / decorative nodes (fixing `check` / `lock` icon text concatenating onto model names like `4 Neoncheck`).
+  - Hardened `isModelMenuContainerNode()` / `isExplicitModelMenuContainer()` with strict CSS class token boundaries and item-role exclusions so `button.bard-mode-list-button` is never misclassified as a menu container.
+  - Added two-line sibling layout consensus (`collectModelOptionsInContainer`) and verified menu capture (`extractVerifiedModelMenuOptionsFromEvent`) so opening or picking from Gemini's native model menu automatically discovers brand-new models (even unknown codenames) without random focus-stealing popups, persists them to `chrome.storage.local`, and syncs live across tabs and Popup.
+- **Live Selectable Model Chips & One-Click Detect Refresh (`hud.js`, `hud.css`, `popup.html`, `popup.js`, `popup.css`)**:
+  - HUD model panel and Popup Model Lock card now render verified live page models automatically via `D.resolveSelectableModels()` (falling back cleanly to curated presets including `4 Helium` before first scan), display a `Live (N)` / `Presets` source badge, and include a one-click **Detect** refresh button cleanly positioned in the card header so the custom model input stays wide across all 4 locales.
+- **Verification**: Verified **220/220** automated unit/integration tests plus real headless Google Chrome E2E validation (6-level MDC DOM + HUD switching + 4-locale light/dark Popup geometry with zero overflow or JS errors), and rebuilt `v5.1.0` store and manual-install packages.
+
+---
+
 ## [5.0.2] - 2026-12-18
 
 ### 🔧 Auto-Continue Unblocking, Narrowed High-Risk Gate (v15) & Non-Deadlocking MCP Approval Mutex (`defaults.js`, `src/dom-queries.js`, `content.js`, `manifest.json`, `popup.html`, `README.md`, `README.zh-CN.md`, `tests/test_v50_toggle_isolation_and_bg_audit.js`)

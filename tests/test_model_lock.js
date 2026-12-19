@@ -17,7 +17,8 @@ const {
   isDisallowedModelTrigger,
   hasHiddenModelSwitcherInDom,
   isViewportNarrow,
-  extractUserSelectedModelFromEvent
+  extractUserSelectedModelFromEvent,
+  extractVerifiedModelMenuOptionsFromEvent
 } = require('../content.js');
 const { createBackgroundController, mainWorldClickByToken } = require('../background.js');
 const { createHud } = require('../hud.js');
@@ -1161,7 +1162,11 @@ function runTests(test) {
     popup.init();
     assert.strictEqual(pEnv.doc.getElementById('statLive').textContent, '模型异常停止');
     const chips = pEnv.doc.getElementById('modelPresetChips').querySelectorAll('.model-chip');
-    assert.strictEqual(chips.length, D.MODEL_PRESETS.length, 'Popup renders curated preset chips only (no scraped DOM labels)');
+    assert.deepStrictEqual(
+      chips.map((c) => c.textContent),
+      ['Fast', 'Thinking', 'Pro'],
+      'Popup renders verified live page models when available (filtering any garbage)'
+    );
 
     pEnv.doc.getElementById('preferredModel').value = 'Pro';
     pEnv.doc.getElementById('btnSwitchModelNow').click();
@@ -2607,6 +2612,326 @@ function runTests(test) {
       global.document = prevDoc;
       global.window = prevWin;
     }
+  });
+
+  // =========================================================================
+  // 19. 4 Helium + Dynamic Accurate Model Discovery & Anti-Pollution Sync
+  // =========================================================================
+  test('new model 4 Helium & future codename matching: presets, aliases, thinking levels, badge stripping & cross-model isolation', () => {
+    // 1. 4 Helium is included in curated presets and supports full Low..XHigh thinking levels
+    assert.ok(D.MODEL_PRESETS.includes('4 Helium'), 'MODEL_PRESETS must include 4 Helium');
+    assert.deepStrictEqual(D.getSupportedThinkingLevels('4 Helium'), ['Low', 'Medium', 'High', 'XHigh']);
+    assert.deepStrictEqual(D.getSupportedThinkingLevels('4 Neon'), ['Low', 'Medium', 'High', 'XHigh']);
+    assert.deepStrictEqual(D.getSupportedThinkingLevels('4 Carbon'), ['Low', 'Medium', 'High']);
+    assert.deepStrictEqual(D.getSupportedThinkingLevels('Auto'), []);
+
+    // 2. 4 Helium alias matching & strict isolation from other Gemini 4 models
+    assert.ok(D.isModelNameMatch('Gemini 4 Helium', '4 Helium'));
+    assert.ok(D.isModelNameMatch('Helium High', '4 Helium'));
+    assert.ok(D.isModelNameMatch('4-Helium', '4 Helium'));
+    assert.strictEqual(D.canonicalizeModelName('4 Helium NEW'), '4 Helium');
+    assert.strictEqual(D.canonicalizeModelName('Helium XHigh'), '4 Helium');
+    assert.strictEqual(D.isModelNameMatch('4 Hydrogen', '4 Helium'), false);
+    assert.strictEqual(D.isModelNameMatch('4 Neon', '4 Helium'), false);
+
+    // 3. Generic future version+codename models work without hardcoding (e.g. 4 Krypton, 5 Nova, 5 Alpha)
+    assert.strictEqual(D.isRecognizedModelName('4 Krypton'), true);
+    assert.strictEqual(D.isRecognizedModelName('5 Nova'), true);
+    assert.strictEqual(D.isRecognizedModelName('5 Alpha'), true, 'Badge stripping must NOT strip "Alpha" when only bare digits remain');
+    assert.strictEqual(D.canonicalizeModelName('5 Alpha'), '5 Alpha');
+    assert.strictEqual(D.canonicalizeModelName('Gemini 4 Krypton (New)'), '4 Krypton');
+    assert.strictEqual(D.canonicalizeModelName('4 Krypton High'), '4 Krypton');
+    assert.ok(D.isModelNameMatch('Krypton High', '4 Krypton'), 'Trigger pill "Krypton High" must match target "4 Krypton"');
+    assert.ok(D.isModelNameMatch('4 Krypton', 'Krypton'), 'Menu item "4 Krypton" must match target "Krypton"');
+    assert.strictEqual(D.isModelNameMatch('5 Krypton', '4 Krypton'), false, 'Different major versions must NOT false-match');
+    assert.deepStrictEqual(D.getSupportedThinkingLevels('4 Krypton'), ['Low', 'Medium', 'High', 'XHigh']);
+
+    // 4. Numbered non-model phrases & garbage are strictly rejected
+    assert.strictEqual(D.isRecognizedModelName('4 Steps'), false);
+    assert.strictEqual(D.isRecognizedModelName('3 Options'), false);
+    assert.strictEqual(D.isPlausibleDiscoveredModelLabel('4 Steps'), false);
+    assert.strictEqual(D.isPlausibleDiscoveredModelLabel('3 Options'), false);
+    assert.strictEqual(D.isPlausibleDiscoveredModelLabel('Desktop Commander'), false);
+    assert.strictEqual(D.isPlausibleDiscoveredModelLabel('\uE5CF garbled_junk'), false);
+    assert.strictEqual(D.isPlausibleDiscoveredModelLabel('Upgrade to Google AI Pro'), false);
+    assert.strictEqual(D.isPlausibleDiscoveredModelLabel('Thinking level'), false);
+    assert.strictEqual(D.isPlausibleDiscoveredModelLabel('XHigh'), false);
+
+    // 5. sanitizeDiscoveredModels + resolveSelectableModels deduplicate, strip noise, and fall back safely
+    const cleaned = D.sanitizeDiscoveredModels([
+      'Auto',
+      '4 Hydrogen NEW',
+      '4 Helium (Beta)',
+      '4 Neon High',
+      '4 Krypton',
+      '\uE5CF keyboard_arrow_down',
+      'Desktop Commander',
+      'Deeper analysis',
+      '4 neon'
+    ]);
+    assert.deepStrictEqual(cleaned, ['Auto', '4 Hydrogen', '4 Helium', '4 Neon', '4 Krypton']);
+
+    const liveRes = D.resolveSelectableModels(cleaned, '4 Helium');
+    assert.strictEqual(liveRes.isLive, true);
+    assert.deepStrictEqual(liveRes.models, ['Auto', '4 Hydrogen', '4 Helium', '4 Neon', '4 Krypton']);
+
+    const fallbackRes = D.resolveSelectableModels(['\uE5CF junk', 'Desktop Commander'], '4 Krypton');
+    assert.strictEqual(fallbackRes.isLive, false);
+    assert.ok(fallbackRes.models.includes('4 Helium'));
+    assert.ok(fallbackRes.models.includes('4 Krypton'), 'Newly detected model from trigger is merged into preset fallback');
+    assert.strictEqual(fallbackRes.models.some((m) => m.includes('Desktop Commander') || m.includes('junk')), false);
+  });
+
+  test('accurate auto-discovery: two-line menu + NEW badges + sibling consensus + icon isolation + HUD/Popup live sync & switching', () => {
+    const { doc, win } = createEnv(`${GEMINI_ORIGIN}/app/dynamic-models`);
+    let activeModel = 'Hydrogen';
+    let activeLevel = 'High';
+    let menuEl = null;
+
+    const switcherWrap = doc.createElement('bard-mode-switcher');
+    const triggerBtn = doc.createElement('button', {
+      className: 'input-area-switch',
+      attrs: { 'data-test-id': 'bard-mode-menu-button', 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
+      text: `${activeModel} ${activeLevel}`
+    });
+    switcherWrap.appendChild(triggerBtn);
+    doc.body.appendChild(switcherWrap);
+
+    const closeMenu = () => {
+      if (menuEl && menuEl.parentNode) menuEl.remove();
+      menuEl = null;
+      triggerBtn.setAttribute('aria-expanded', 'false');
+    };
+
+    const items = [
+      { line1: 'Auto', line2: 'Adapts to your needs', badge: '', key: 'Auto', pill: 'Auto', locked: false },
+      { line1: 'Everyday help', line2: '4 Hydrogen', badge: '', key: 'Hydrogen', pill: 'Hydrogen', locked: false },
+      { line1: 'Fast & capable', line2: '4 Helium', badge: 'NEW', key: 'Helium', pill: 'Helium', locked: false },
+      { line1: 'Deeper analysis', line2: '4 Neon', badge: '', key: 'Neon', pill: 'Neon', locked: false },
+      { line1: 'Brand-new frontier reasoning', line2: '4 Krypton', badge: 'Beta', key: 'Krypton', pill: 'Krypton', locked: false },
+      { line1: 'Experimental agentic mode', line2: 'Orion', badge: 'NEW', key: 'Orion', pill: 'Orion', locked: false },
+      { line1: 'Code & complex work', line2: '4 Carbon', badge: '', key: 'Carbon', pill: 'Carbon', locked: true }
+    ];
+
+    const openMenu = () => {
+      closeMenu();
+      triggerBtn.setAttribute('aria-expanded', 'true');
+      menuEl = doc.createElement('bard-mode-switcher-menu', {
+        className: 'mat-mdc-menu-panel',
+        attrs: { role: 'menu' }
+      });
+      for (const item of items) {
+        const isSel = item.key === activeModel;
+        const btn = doc.createElement('button', {
+          className: 'mat-mdc-menu-item bard-mode-list-button',
+          attrs: {
+            role: 'menuitemradio',
+            'aria-checked': isSel ? 'true' : 'false',
+            'aria-disabled': item.locked ? 'true' : 'false'
+          }
+        });
+        btn.appendChild(doc.createElement('div', { className: 'mode-title', text: item.line1 }));
+        btn.appendChild(doc.createElement('div', { className: 'mode-desc', text: item.line2 }));
+        if (item.badge) {
+          btn.appendChild(doc.createElement('span', { className: 'new-badge', text: item.badge }));
+        }
+        if (isSel) {
+          btn.appendChild(doc.createElement('mat-icon', { attrs: { fonticon: 'check' }, text: 'check' }));
+        }
+        if (item.locked) {
+          btn.appendChild(doc.createElement('mat-icon', { attrs: { fonticon: 'lock' }, text: 'lock' }));
+        }
+        btn.addEventListener('click', () => {
+          if (item.locked) return;
+          activeModel = item.key;
+          triggerBtn.textContent = item.pill === 'Auto' ? 'Auto' : `${item.pill} ${activeLevel}`;
+          closeMenu();
+        });
+        menuEl.appendChild(btn);
+      }
+      const subTrig = doc.createElement('button', {
+        className: 'mat-mdc-menu-item mat-mdc-menu-item-submenu-trigger',
+        attrs: { role: 'menuitem', 'aria-haspopup': 'menu' },
+        text: 'Thinking level'
+      });
+      menuEl.appendChild(subTrig);
+      const upsell = doc.createElement('button', {
+        className: 'mat-mdc-menu-item',
+        attrs: { role: 'menuitem' },
+        text: 'Upgrade to Google AI Ultra'
+      });
+      menuEl.appendChild(upsell);
+      doc.body.appendChild(menuEl);
+    };
+
+    triggerBtn.addEventListener('click', () => {
+      if (menuEl) closeMenu();
+      else openMenu();
+    });
+
+    const savedCatalogs = [];
+    let now = 700000;
+    const engine = new GmahEngine({
+      doc,
+      win,
+      now: () => now,
+      settings: {
+        enabled: true,
+        autoContinue: false,
+        modelLockEnabled: true,
+        preferredModel: ''
+      },
+      onDiscoveredModelsSave: (list) => savedCatalogs.push(list)
+    });
+
+    // 1. On-demand inspectOnly detection opens menu, extracts ALL 7 models cleanly (including 4 Helium,
+    //    4 Krypton, and sibling-consensus unknown codename "Orion"), strips badges/icons/Thinking level/Upsell,
+    //    persists them, and closes menu cleanly.
+    const rInspectOpen = engine.forceModelCheckOrSwitch({ inspectOnly: true });
+    assert.strictEqual(rInspectOpen.action, 'model_switch_open');
+    assert.ok(menuEl && menuEl.isConnected);
+    now += 400;
+    const rDetected = engine.scanOnce();
+    assert.strictEqual(rDetected.action, 'model_detected');
+    assert.strictEqual(menuEl, null, 'Menu must close cleanly after inspectOnly detection');
+    assert.deepStrictEqual(engine.availableModels, [
+      'Auto',
+      '4 Hydrogen',
+      '4 Helium',
+      '4 Neon',
+      '4 Krypton',
+      'Orion',
+      '4 Carbon'
+    ]);
+    assert.strictEqual(savedCatalogs.length, 1);
+    assert.deepStrictEqual(savedCatalogs[0], engine.availableModels);
+
+    // 2. Trusted user click on brand-new unknown codename "Orion" inside native menu captures both catalog & selection
+    openMenu();
+    const orionBtn = menuEl.querySelectorAll('button').find((b) => b.textContent.includes('Orion'));
+    assert.ok(orionBtn);
+    const verifiedOpts = extractVerifiedModelMenuOptionsFromEvent({ isTrusted: true, target: orionBtn }, doc, win);
+    assert.ok(Array.isArray(verifiedOpts) && verifiedOpts.some((o) => o.title === 'Orion'));
+    const pickedOrion = extractUserSelectedModelFromEvent({ isTrusted: true, target: orionBtn }, doc, win);
+    assert.strictEqual(pickedOrion, 'Orion');
+    assert.strictEqual(engine.recordUserSelectedModel(pickedOrion, { fromVerifiedMenu: true }), true);
+    assert.strictEqual(engine.settings.preferredModel, 'Orion');
+    closeMenu();
+
+    // 3. Auto-switch cleanly switches from Hydrogen -> newly discovered future model "4 Krypton"
+    engine.updateChatOverride({ preferredModel: '4 Krypton' }, false);
+    now += 5000;
+    assert.strictEqual(engine.scanOnce().action, 'model_switch_open');
+    now += 400;
+    const rSelKrypton = engine.scanOnce();
+    assert.strictEqual(rSelKrypton.action, 'model_switch_select');
+    assert.strictEqual(rSelKrypton.model, '4 Krypton');
+    assert.strictEqual(activeModel, 'Krypton');
+    now += 600;
+    const rDoneKrypton = engine.scanOnce();
+    assert.strictEqual(rDoneKrypton.action, 'model_switched');
+
+    // 4. HUD model panel renders live discovered chips + Detect button & invokes onDetectModels
+    const prevDoc = global.document;
+    const prevWin = global.window;
+    global.document = doc;
+    global.window = win;
+    try {
+      let hudDetectCalls = 0;
+      let hudSelectedModel = '';
+      const hud = createHud({
+        onDetectModels: () => { hudDetectCalls += 1; },
+        onSetPreferredModel: (m) => { hudSelectedModel = m; }
+      });
+      const rootEl = hud.mount();
+      hud.update(engine.getState());
+      hud.setActivePanel('model');
+      const hudChips = rootEl.querySelectorAll('.gmah-model-chip');
+      assert.deepStrictEqual(hudChips.map((c) => c.textContent), engine.availableModels);
+      const detectBtn = rootEl.querySelector('.gmah-model-detect');
+      assert.ok(detectBtn, 'HUD model panel must render Detect refresh button');
+      detectBtn.click();
+      assert.strictEqual(hudDetectCalls, 1);
+      hudChips.find((c) => c.textContent === '4 Helium').click();
+      assert.strictEqual(hudSelectedModel, '4 Helium');
+      hud.unmount();
+    } finally {
+      global.document = prevDoc;
+      global.window = prevWin;
+    }
+
+    // 5. Popup loads persisted discovered models, shows live badge, and triggers GMAH_DETECT_MODELS on click
+    const pEnv = createEnv();
+    for (const id of [
+      'enabled', 'modelLockEnabled', 'preferredModel', 'modelPresetChips',
+      'modelListSourceBadge', 'thinkingLevelChips', 'btnDetectModels', 'btnSwitchModelNow', 'toast'
+    ]) {
+      const tag = id.startsWith('btn') ? 'button' : (id === 'preferredModel' || id === 'enabled' || id === 'modelLockEnabled' ? 'input' : 'div');
+      pEnv.doc.body.appendChild(pEnv.doc.createElement(tag, { id }));
+    }
+
+    const popupMsgs = [];
+    const mockPopupChrome = {
+      runtime: { lastError: null },
+      storage: {
+        local: {
+          get: (_k, cb) => cb({
+            [D.STORAGE_KEY]: D.mergeSettings({ preferredModel: '4 Helium' }),
+            [D.DISCOVERED_MODELS_KEY]: ['Auto', '4 Hydrogen', '4 Helium', '4 Krypton']
+          }),
+          set: (_v, cb) => { if (cb) cb(); }
+        }
+      },
+      tabs: {
+        query: (_q, cb) => cb([{ id: 1, active: true, highlighted: true, windowId: 1 }]),
+        sendMessage: (_id, msg, cb) => {
+          popupMsgs.push(msg);
+          if (msg.type === 'GMAH_DETECT_MODELS') {
+            cb({
+              ok: true,
+              result: {
+                action: 'model_detected',
+                models: ['Auto', '4 Hydrogen', '4 Helium', '4 Neon', '4 Krypton', 'Orion']
+              },
+              state: {
+                settings: D.mergeSettings({ preferredModel: '4 Helium' }),
+                detectedModel: '4 Helium',
+                availableModels: ['Auto', '4 Hydrogen', '4 Helium', '4 Neon', '4 Krypton', 'Orion'],
+                circuitBreaker: { tripped: false }
+              }
+            });
+            return;
+          }
+          cb({
+            ok: true,
+            state: {
+              settings: D.mergeSettings({ preferredModel: '4 Helium' }),
+              detectedModel: '4 Helium',
+              availableModels: [],
+              circuitBreaker: { tripped: false }
+            }
+          });
+        }
+      }
+    };
+
+    const popup = createPopupController(pEnv.doc, mockPopupChrome);
+    popup.init();
+    const initChips = pEnv.doc.getElementById('modelPresetChips').querySelectorAll('.model-chip');
+    assert.deepStrictEqual(
+      initChips.map((c) => c.textContent),
+      ['Auto', '4 Hydrogen', '4 Helium', '4 Krypton'],
+      'Popup restores persisted discovered models even when tab availableModels is empty'
+    );
+    assert.ok(pEnv.doc.getElementById('modelListSourceBadge').className.includes('ok'));
+
+    pEnv.doc.getElementById('btnDetectModels').click();
+    assert.ok(popupMsgs.some((m) => m.type === 'GMAH_DETECT_MODELS'));
+    const refreshedChips = pEnv.doc.getElementById('modelPresetChips').querySelectorAll('.model-chip');
+    assert.deepStrictEqual(
+      refreshedChips.map((c) => c.textContent),
+      ['Auto', '4 Hydrogen', '4 Helium', '4 Neon', '4 Krypton', 'Orion']
+    );
   });
 }
 

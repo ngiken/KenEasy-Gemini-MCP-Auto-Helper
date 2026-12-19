@@ -10,9 +10,11 @@
     const api = chromeApi || (typeof chrome !== 'undefined' ? chrome : null);
     let toastTimer = null;
     let autoSaveTimer = null;
+    let detectRefreshTimer = null;
     let currentSettings = D.mergeSettings(D.DEFAULT_SETTINGS);
     let currentTabState = null;
     let currentTabMeta = null;
+    let persistedDiscoveredModels = [];
     let activeKeywordGroupId =
       (Array.isArray(D.KEYWORD_GROUPS) && D.KEYWORD_GROUPS[0] && D.KEYWORD_GROUPS[0].id) ||
       'continueKeywords';
@@ -280,22 +282,49 @@
       }
     }
 
-    function renderModelChips(settings) {
+    function renderModelChips(settings, tabState) {
       const wrap = byId('modelPresetChips');
       if (!wrap || !d || typeof d.createElement !== 'function') return;
       wrap.textContent = '';
       const s = settings || currentSettings || D.DEFAULT_SETTINGS;
-      const pref = (s.preferredModel || '').trim().toLowerCase();
-      // Strictly use curated preset models (no scraped/garbled DOM labels)
-      const presets = Array.isArray(D.MODEL_PRESETS)
+      const st = tabState !== undefined ? tabState : currentTabState;
+      const pref = (s.preferredModel || '').trim();
+      const tabModels =
+        st && Array.isArray(st.availableModels) && typeof D.sanitizeDiscoveredModels === 'function'
+          ? D.sanitizeDiscoveredModels(st.availableModels)
+          : [];
+      const sourceModels = tabModels.length >= 2 ? tabModels : persistedDiscoveredModels;
+      const fallbackPresets = Array.isArray(D.MODEL_PRESETS)
         ? D.MODEL_PRESETS
-        : ['Auto', '4 Hydrogen', '4 Neon', '4 Carbon', '4 Argon'];
-      for (const name of presets) {
+        : ['Auto', '4 Hydrogen', '4 Helium', '4 Neon', '4 Carbon', '4 Argon'];
+      const resolved =
+        typeof D.resolveSelectableModels === 'function'
+          ? D.resolveSelectableModels(sourceModels, st && st.detectedModel)
+          : { models: fallbackPresets, isLive: false };
+      const options = resolved && Array.isArray(resolved.models) && resolved.models.length > 0
+        ? resolved.models
+        : fallbackPresets;
+      const isLive = Boolean(resolved && resolved.isLive);
+
+      const sourceBadge = byId('modelListSourceBadge');
+      if (sourceBadge) {
+        sourceBadge.textContent = isLive
+          ? tr('modelListSourceLive', { count: options.length })
+          : tr('modelListSourcePreset');
+        sourceBadge.className = isLive ? 'model-live-pill ok' : 'model-live-pill';
+      }
+
+      for (const name of options) {
         if (typeof name !== 'string' || !name.trim()) continue;
         const clean = name.trim();
+        const isActive = Boolean(
+          pref &&
+            (clean.toLowerCase() === pref.toLowerCase() ||
+              (typeof D.isModelNameMatch === 'function' && D.isModelNameMatch(clean, pref)))
+        );
         const chip = d.createElement('button');
         chip.type = 'button';
-        chip.className = pref && clean.toLowerCase() === pref ? 'model-chip active' : 'model-chip';
+        chip.className = isActive ? 'model-chip active' : 'model-chip';
         chip.textContent = clean;
         chip.addEventListener('click', () => {
           const inp = byId('preferredModel');
@@ -688,7 +717,7 @@
       currentTabState = tabState || null;
       currentTabMeta = meta || null;
       renderChatControl(tabState);
-      renderModelChips(currentSettings);
+      renderModelChips(currentSettings, tabState);
 
       const liveEl = byId('statLive');
       if (!liveEl) return;
@@ -1068,11 +1097,16 @@
     }
 
     function loadInitial() {
+      const discoveredKey = D.DISCOVERED_MODELS_KEY || 'gmah_discovered_models_v1';
       if (api && api.storage && api.storage.local) {
-        api.storage.local.get([D.STORAGE_KEY, D.STATS_KEY], (res) => {
+        api.storage.local.get([D.STORAGE_KEY, D.STATS_KEY, discoveredKey], (res) => {
           const migratedRes = D.migrateStoredSettings(res && res[D.STORAGE_KEY]);
           const settings = migratedRes.settings;
           const stats = D.normalizeStats(res && res[D.STATS_KEY]);
+          persistedDiscoveredModels =
+            res && Array.isArray(res[discoveredKey]) && typeof D.sanitizeDiscoveredModels === 'function'
+              ? D.sanitizeDiscoveredModels(res[discoveredKey])
+              : [];
           if (migratedRes.migrated && typeof api.storage.local.set === 'function') {
             api.storage.local.set({ [D.STORAGE_KEY]: settings });
           }
@@ -1440,6 +1474,61 @@
       if (btnRestoreGroupKeywords) {
         btnRestoreGroupKeywords.addEventListener('click', () => {
           restoreDefaultsForActiveGroup();
+        });
+      }
+
+      const btnDetectModels = byId('btnDetectModels');
+      if (btnDetectModels) {
+        btnDetectModels.addEventListener('click', () => {
+          if (detectRefreshTimer) {
+            clearTimeout(detectRefreshTimer);
+            detectRefreshTimer = null;
+          }
+          sendToActiveGeminiTab({ type: 'GMAH_DETECT_MODELS' }, (state, meta) => {
+            renderLiveStatus(state, meta);
+            if (!state) {
+              if (meta && meta.reason === 'needs_reload') {
+                showToast(tr('toastNeedsReload'), true);
+              } else {
+                showToast(tr('toastNoGeminiTab'), true);
+              }
+              return;
+            }
+            const res = meta && meta.result;
+            if (res && res.reason === 'model_switcher_hidden_narrow') {
+              showToast(tr('toastModelNarrowHidden'), true);
+              return;
+            }
+            if (res && res.reason === 'model_switcher_not_found') {
+              showToast(tr('toastModelNotDetected'), true);
+              return;
+            }
+            if (res && res.action === 'model_detected' && Array.isArray(res.models) && res.models.length > 0) {
+              persistedDiscoveredModels =
+                typeof D.sanitizeDiscoveredModels === 'function'
+                  ? D.sanitizeDiscoveredModels(res.models)
+                  : res.models.slice();
+              renderModelChips(currentSettings, state);
+              showToast(tr('toastModelDetectedCount', { count: persistedDiscoveredModels.length }));
+              return;
+            }
+            showToast(tr('modelDetectingHint'));
+            detectRefreshTimer = setTimeout(() => {
+              detectRefreshTimer = null;
+              sendToActiveGeminiTab({ type: 'GMAH_GET_STATE' }, (freshState, freshMeta) => {
+                renderLiveStatus(freshState, freshMeta);
+                const freshList =
+                  freshState && Array.isArray(freshState.availableModels) && typeof D.sanitizeDiscoveredModels === 'function'
+                    ? D.sanitizeDiscoveredModels(freshState.availableModels)
+                    : [];
+                if (freshList.length > 0) {
+                  persistedDiscoveredModels = freshList;
+                  renderModelChips(currentSettings, freshState);
+                  showToast(tr('toastModelDetectedCount', { count: freshList.length }));
+                }
+              });
+            }, 850);
+          });
         });
       }
 
@@ -1902,6 +1991,21 @@
 
     function init() {
       bindEvents();
+      if (api && api.storage && api.storage.onChanged && typeof api.storage.onChanged.addListener === 'function') {
+        const discoveredKey = D.DISCOVERED_MODELS_KEY || 'gmah_discovered_models_v1';
+        api.storage.onChanged.addListener((changes, area) => {
+          if (area !== 'local' || !changes || !changes[discoveredKey]) return;
+          const nextList = Array.isArray(changes[discoveredKey].newValue)
+            ? (typeof D.sanitizeDiscoveredModels === 'function'
+                ? D.sanitizeDiscoveredModels(changes[discoveredKey].newValue)
+                : [])
+            : [];
+          if (nextList.length > 0) {
+            persistedDiscoveredModels = nextList;
+            renderModelChips(currentSettings, currentTabState);
+          }
+        });
+      }
       loadInitial();
     }
 

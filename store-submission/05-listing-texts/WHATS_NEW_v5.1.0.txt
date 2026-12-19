@@ -1,0 +1,5 @@
+KenEasy Gemini MCP Auto Helper v5.1.0 — What's New
+
+• New Model Support (4 Helium) & Future Codename Matching: Added 4 Helium (with full Low / Medium / High / XHigh thinking level support) and upgraded model matching/canonicalization to automatically recognize future <version> <codename> Gemini releases (e.g. 4 Krypton, 5 Alpha) while blocking cross-version collisions and numbered non-model phrases (4 Steps, 3 Options).
+• Accurate, Pollution-Free Live Model Auto-Discovery: Automatically syncs verified available models from Gemini's native model picker whenever opened or switched (plus one-click Detect refresh in both HUD and Popup), handling 2-line inverted menus, NEW/Beta badges, and deep Angular Material wrappers while strictly skipping <mat-icon> text, upsell items, and MCP tool menus (Desktop Commander).
+• Cross-Tab & Popup Live Sync: Persists discovered models (gmah_discovered_models_v1) across tabs and Popup so newly added Gemini models automatically appear as selectable chips (with Live (N) / Presets source badge) and cleanly fall back to curated presets before first scan. Verified with 220/220 passing automated tests and real Chromium E2E checks.

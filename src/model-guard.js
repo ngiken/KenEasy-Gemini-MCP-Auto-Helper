@@ -373,6 +373,7 @@
   const KNOWN_MODEL_NAME_HINTS = [
     'auto',
     'hydrogen',
+    'helium',
     'neon',
     'argon',
     'carbon',
@@ -382,6 +383,8 @@
     'flash',
     'ultra',
     '4.0',
+    '4.5',
+    '5.0',
     '2.5',
     '2.0',
     '3.0',
@@ -1223,8 +1226,88 @@
     return bestHeuristic;
   }
 
+  const PURE_MODEL_BADGE_RE =
+    /^(?:new|beta|alpha|preview|experimental|exp|default|recommended|current|selected|新|新功能|新模型|默认|預設|推荐|推薦|当前|當前|已选|已選|選択中)$/i;
+
+  function isPureBadgeText(text) {
+    if (typeof text !== 'string') return false;
+    const norm = D.normalizeModelName(text);
+    return Boolean(norm && PURE_MODEL_BADGE_RE.test(norm));
+  }
+
+  function extractStructuredOptionLines(el) {
+    if (!el) return [];
+    const lines = [];
+    const pushLine = (raw) => {
+      const cleaned = cleanModelTriggerText(raw || '');
+      if (!cleaned || isPureBadgeText(cleaned)) return;
+      const stripped =
+        typeof D.stripModelBadgeNoise === 'function' ? D.stripModelBadgeNoise(cleaned) : cleaned;
+      if (!stripped || isPureBadgeText(stripped)) return;
+      const norm = D.normalizeModelName(stripped);
+      if (!norm) return;
+      if (!lines.some((existing) => D.normalizeModelName(existing) === norm)) {
+        lines.push(stripped);
+      }
+    };
+    const pushBlock = (raw) => {
+      if (typeof raw !== 'string' || !raw) return;
+      const parts = raw.split(/[\r\n]+/);
+      for (let i = 0; i < parts.length; i++) {
+        pushLine(parts[i]);
+      }
+    };
+
+    // Unwrap single-child Angular Material wrappers (e.g. button > .mat-mdc-menu-item-text > div)
+    // while strictly skipping icon/decorative nodes (mat-icon check/lock, svg, etc.) so icon
+    // ligatures NEVER concatenate onto adjacent model names ("4 Neon" + "check" -> "4 Neoncheck").
+    let scope = el;
+    for (let depth = 0; depth < 8 && scope; depth++) {
+      const hasChildNodes = Boolean(scope.childNodes && typeof scope.childNodes.length === 'number' && scope.childNodes.length > 0);
+      const nonIconChildren = [];
+      if (scope.children && scope.children.length > 0) {
+        for (let i = 0; i < scope.children.length; i++) {
+          const ch = scope.children[i];
+          if (ch && !isIconOrDecorativeNode(ch)) nonIconChildren.push(ch);
+        }
+      }
+
+      // Check direct text nodes (real DOM) or _ownText (lightweight DOM mocks)
+      let ownText = '';
+      if (hasChildNodes) {
+        for (let i = 0; i < scope.childNodes.length; i++) {
+          const cn = scope.childNodes[i];
+          if (cn && cn.nodeType === 3 && cn.nodeValue) {
+            ownText += (ownText ? '\n' : '') + cn.nodeValue;
+          }
+        }
+      } else if (typeof scope._ownText === 'string' && scope._ownText.trim()) {
+        ownText = scope._ownText;
+      }
+
+      if (!ownText.trim() && nonIconChildren.length === 1) {
+        scope = nonIconChildren[0];
+        continue;
+      }
+
+      if (ownText.trim()) {
+        pushBlock(ownText);
+      }
+      for (let i = 0; i < nonIconChildren.length; i++) {
+        pushBlock(extractVisibleLabelText(nonIconChildren[i], true));
+      }
+      break;
+    }
+
+    if (lines.length === 0) {
+      pushBlock(extractVisibleLabelText(el, true));
+    }
+
+    return lines;
+  }
+
   function extractOptionTitleAndText(el) {
-    if (!el) return { title: '', fullText: '' };
+    if (!el) return { title: '', fullText: '', lines: [] };
     let fullText = '';
     try {
       fullText = extractVisibleLabelText(el, true);
@@ -1233,6 +1316,7 @@
       fullText = (el.getAttribute('aria-label') || el.getAttribute('title') || '').trim();
     }
 
+    const structuredLines = extractStructuredOptionLines(el);
     let title = '';
     const titleSelectors = [
       '.mode-title',
@@ -1259,7 +1343,7 @@
           const hit = el.querySelector(sel);
           if (hit) {
             const t = extractVisibleLabelText(hit, true);
-            if (t && t.length <= 64) {
+            if (t && t.length <= 64 && !isPureBadgeText(t)) {
               title = t;
               break;
             }
@@ -1268,96 +1352,44 @@
       }
     }
 
-    if (!title && fullText) {
-      // Unwrap single-child Angular Material wrappers (e.g. button > .mat-mdc-menu-item-text > div)
-      // so the first non-icon child block provides the clean model title instead of title + description.
-      let scope = el;
-      for (let depth = 0; depth < 4 && scope && scope.children; depth++) {
-        const nonIconChildren = [];
-        for (let i = 0; i < scope.children.length; i++) {
-          const ch = scope.children[i];
-          if (ch && !isIconOrDecorativeNode(ch)) nonIconChildren.push(ch);
-        }
-        if (nonIconChildren.length === 1) {
-          scope = nonIconChildren[0];
-          continue;
-        }
-        if (nonIconChildren.length > 1) {
-          const firstTxt = extractVisibleLabelText(nonIconChildren[0], true);
-          if (firstTxt && firstTxt.length <= 64 && firstTxt.length < fullText.length) {
-            title = firstTxt;
-          }
-          break;
-        }
-        break;
-      }
+    if (!title && structuredLines.length > 0 && structuredLines[0].length <= 64) {
+      title = structuredLines[0];
+    }
 
-      if (!title) {
-        const rawText = readNodeTextFast(el);
-        const firstLine = rawText
-          .split(/[\r\n]+/)
-          .map((line) => stripIconGlyphsAndLigatures(line))
-          .find((line) => line.length > 0 && !isGarbledModelText(line));
-        if (firstLine && firstLine.length <= 64 && firstLine.length < fullText.length) {
-          title = firstLine;
-        }
-      }
-      if (!title) {
-        title = stripIconGlyphsAndLigatures(fullText).slice(0, 64);
-      }
+    if (!title && fullText) {
+      title = stripIconGlyphsAndLigatures(fullText).slice(0, 64);
     }
 
     const cleanFull = stripIconGlyphsAndLigatures(fullText);
     let cleanTitle = cleanModelTriggerText(title || '');
+    if (cleanTitle && typeof D.stripModelBadgeNoise === 'function' && !isThinkingLevelSubmenuLabel(cleanTitle)) {
+      const noBadge = D.stripModelBadgeNoise(cleanTitle);
+      if (noBadge) cleanTitle = noBadge;
+    }
 
     // Gemini 4 menu items often display a usage description on line 1 ("Deeper analysis", "Everyday help",
-    // "Code & complex work") and the actual model name on line 2 ("4 Neon", "4 Hydrogen", "4 Carbon").
-    // Promote the real model name into `title` while preserving "Thinking level" submenu triggers as-is.
-    if (
-      cleanTitle &&
-      cleanFull &&
-      !isThinkingLevelSubmenuLabel(cleanTitle) &&
-      typeof D.isNonModelDescriptionText === 'function' &&
-      D.isNonModelDescriptionText(cleanTitle)
-    ) {
+    // "Fast & capable", "Code & complex work") and the actual model name on line 2 ("4 Neon", "4 Helium",
+    // "4 Hydrogen", "4 Carbon", or any future "<version> <codename>").
+    // Promote the real model name into `title` whenever line 1 is NOT a recognized model name while a
+    // sibling line IS a recognized model name — even if line 1 is a brand-new unknown tagline!
+    const isSubmenuTrig = Boolean(cleanTitle && isThinkingLevelSubmenuLabel(cleanTitle));
+    const titleIsRecognized = Boolean(
+      cleanTitle && typeof D.isRecognizedModelName === 'function' && D.isRecognizedModelName(cleanTitle)
+    );
+    const titleIsDesc = Boolean(
+      cleanTitle && typeof D.isNonModelDescriptionText === 'function' && D.isNonModelDescriptionText(cleanTitle)
+    );
+    if (cleanTitle && cleanFull && !isSubmenuTrig && (!titleIsRecognized || titleIsDesc)) {
       let promoted = '';
-      if (el.children && el.children.length > 0) {
-        let scope = el;
-        for (let depth = 0; depth < 4 && scope && scope.children; depth++) {
-          const nonIconChildren = [];
-          for (let i = 0; i < scope.children.length; i++) {
-            const ch = scope.children[i];
-            if (ch && !isIconOrDecorativeNode(ch)) nonIconChildren.push(ch);
-          }
-          if (nonIconChildren.length === 1) {
-            scope = nonIconChildren[0];
-            continue;
-          }
-          if (nonIconChildren.length > 1) {
-            for (let i = 0; i < nonIconChildren.length; i++) {
-              const seg = cleanModelTriggerText(extractVisibleLabelText(nonIconChildren[i], true));
-              if (seg && typeof D.isRecognizedModelName === 'function' && D.isRecognizedModelName(seg)) {
-                promoted = seg;
-                break;
-              }
-            }
-          }
+      for (let i = 0; i < structuredLines.length; i++) {
+        const seg = structuredLines[i];
+        if (!seg || D.normalizeModelName(seg) === D.normalizeModelName(cleanTitle)) continue;
+        if (typeof D.isRecognizedModelName === 'function' && D.isRecognizedModelName(seg)) {
+          promoted = seg;
           break;
         }
       }
-      if (!promoted) {
-        const lines = readNodeTextFast(el)
-          .split(/[\r\n]+/)
-          .map((line) => cleanModelTriggerText(line))
-          .filter(Boolean);
-        for (let i = 0; i < lines.length; i++) {
-          if (typeof D.isRecognizedModelName === 'function' && D.isRecognizedModelName(lines[i])) {
-            promoted = lines[i];
-            break;
-          }
-        }
-      }
-      if (!promoted && typeof D.canonicalizeModelName === 'function') {
+      if (!promoted && titleIsDesc && typeof D.canonicalizeModelName === 'function') {
         const canon = D.canonicalizeModelName(cleanFull);
         if (canon) promoted = canon;
       }
@@ -1368,7 +1400,8 @@
 
     return {
       title: cleanTitle,
-      fullText: cleanFull
+      fullText: cleanFull,
+      lines: structuredLines
     };
   }
 
@@ -1473,7 +1506,7 @@
       const tag = (el.tagName || '').toUpperCase();
       if (tag === 'A' && el.getAttribute && el.getAttribute('href')) continue;
 
-      const { title, fullText } = extractOptionTitleAndText(el);
+      const { title, fullText, lines } = extractOptionTitleAndText(el);
       if (!title && !fullText) continue;
       if ((title || fullText).length > 80) continue;
 
@@ -1502,6 +1535,7 @@
         el,
         title: title || fullText,
         fullText: fullText || title,
+        lines: Array.isArray(lines) ? lines : [],
         selected: optSelected,
         // An option that is ALREADY checked/selected (✓ / aria-checked="true") is actively usable —
         // never misclassify it as disabled/locked if Angular Material adds aria-disabled on the active item!
@@ -1545,9 +1579,45 @@
       }
     }
 
-    return candidates
+    const deduped = candidates
       .filter((c) => !dropSet.has(c.el))
       .map((c) => Object.assign({}, c, { disabled: Boolean(c.unavailableReason) }));
+
+    // Sibling layout consensus for future unknown models:
+    // If >= 2 options in this menu follow Gemini 4's inverted two-line structure
+    // (line[0] = tagline/description, line[1] = recognized model name), then for any
+    // remaining 2-line sibling whose line[0] isn't a recognized model or Thinking submenu,
+    // promote line[1] when it is a clean, plausible model label (e.g. a brand-new codename).
+    let secondLineModelVotes = 0;
+    for (let i = 0; i < deduped.length; i++) {
+      const item = deduped[i];
+      if (!item || !Array.isArray(item.lines) || item.lines.length < 2) continue;
+      if (isThinkingLevelSubmenuLabel(item.title)) continue;
+      const l0Rec = typeof D.isRecognizedModelName === 'function' && D.isRecognizedModelName(item.lines[0]);
+      const l1Rec = typeof D.isRecognizedModelName === 'function' && D.isRecognizedModelName(item.lines[1]);
+      if (!l0Rec && l1Rec) {
+        secondLineModelVotes += 1;
+      }
+    }
+    if (secondLineModelVotes >= 2) {
+      for (let i = 0; i < deduped.length; i++) {
+        const item = deduped[i];
+        if (!item || !Array.isArray(item.lines) || item.lines.length < 2) continue;
+        if (isThinkingLevelSubmenuLabel(item.title)) continue;
+        const curRec = typeof D.isRecognizedModelName === 'function' && D.isRecognizedModelName(item.title);
+        if (curRec) continue;
+        const line1 = item.lines[1];
+        if (
+          line1 &&
+          typeof D.isPlausibleDiscoveredModelLabel === 'function' &&
+          D.isPlausibleDiscoveredModelLabel(line1)
+        ) {
+          item.title = line1;
+        }
+      }
+    }
+
+    return deduped;
   }
 
   function isLikelyModelPickerOptions(options, preferredModel) {
@@ -1557,7 +1627,10 @@
       if (preferredModel && D.scoreModelMatch(opt.title, opt.fullText, preferredModel) >= 60) {
         return true;
       }
-      if (D.containsKeyword(opt.title, KNOWN_MODEL_NAME_HINTS)) {
+      if (
+        D.containsKeyword(opt.title, KNOWN_MODEL_NAME_HINTS) ||
+        (typeof D.isRecognizedModelName === 'function' && D.isRecognizedModelName(opt.title))
+      ) {
         modelLikeCount += 1;
       } else if (opt.selected && opt.title.length <= 36) {
         modelLikeCount += 0.5;
@@ -1806,7 +1879,11 @@
     return '';
   }
 
-  const EXPLICIT_MODEL_MENU_CONTAINER_RE = /\b(?:bard-mode|model-menu|mode-list|model-list)\b/i;
+  const EXPLICIT_MODEL_MENU_CONTAINER_RE =
+    /(?:^|\s)(?:bard-mode-list|bard-mode-menu|bard-mode-switcher-menu|model-menu|mode-list|model-list)(?=\s|$)/i;
+  const MODEL_MENU_CONTAINER_CLASS_RE =
+    /(?:^|\s)(?:bard-mode-list|mat-mdc-menu-panel|mat-bottom-sheet-container|cdk-overlay-pane)(?=\s|$)/i;
+  const MENU_ITEM_ROLE_SET = new Set(['menuitem', 'menuitemradio', 'option', 'radio', 'tab', 'button']);
 
   function isModelMenuContainerNode(node) {
     if (!node || node.nodeType !== 1) return false;
@@ -1814,16 +1891,23 @@
     if (node.getAttribute && node.getAttribute('data-gmah-ignore') === 'true') return false;
     try {
       const tag = (node.tagName || '').toUpperCase();
-      if (tag === 'BARD-MODE-SWITCHER-MENU' || tag === 'MAT-BOTTOM-SHEET-CONTAINER') return true;
+      if (tag === 'BUTTON') return false;
       const role = (node.getAttribute && node.getAttribute('role') || '').toLowerCase();
+      if (MENU_ITEM_ROLE_SET.has(role)) return false;
+      if (tag === 'BARD-MODE-SWITCHER-MENU' || tag === 'MAT-BOTTOM-SHEET-CONTAINER') return true;
       if (role === 'menu' || role === 'listbox') return true;
       const testId = (node.getAttribute && node.getAttribute('data-test-id') || '').toLowerCase();
-      if (testId.includes('bard-mode-menu') || testId.includes('model-menu')) return true;
+      if (
+        !testId.includes('button') &&
+        (testId.includes('bard-mode-menu') || testId.includes('model-menu'))
+      ) {
+        return true;
+      }
       const cls =
         typeof node.className === 'string'
           ? node.className
           : (node.getAttribute && node.getAttribute('class')) || '';
-      if (/\b(?:bard-mode-list|mat-mdc-menu-panel|mat-bottom-sheet-container|cdk-overlay-pane)\b/i.test(cls)) {
+      if (MODEL_MENU_CONTAINER_CLASS_RE.test(cls)) {
         return true;
       }
     } catch (_) {}
@@ -1834,9 +1918,17 @@
     if (!node || node.nodeType !== 1) return false;
     try {
       const tag = (node.tagName || '').toUpperCase();
+      if (tag === 'BUTTON') return false;
+      const role = (node.getAttribute && node.getAttribute('role') || '').toLowerCase();
+      if (MENU_ITEM_ROLE_SET.has(role)) return false;
       if (tag === 'BARD-MODE-SWITCHER-MENU') return true;
       const testId = (node.getAttribute && node.getAttribute('data-test-id') || '').toLowerCase();
-      if (testId.includes('bard-mode-menu') || testId.includes('model-menu')) return true;
+      if (
+        !testId.includes('button') &&
+        (testId.includes('bard-mode-menu') || testId.includes('model-menu'))
+      ) {
+        return true;
+      }
       const cls =
         typeof node.className === 'string'
           ? node.className
@@ -1910,8 +2002,20 @@
       return null;
     }
 
-    const { title, fullText } = extractOptionTitleAndText(optionEl);
-    const candidate = cleanModelTriggerText(title || '');
+    const explicitMenu = isExplicitModelMenuContainer(menuContainer);
+    const siblingOptions = collectModelOptionsInContainer(menuContainer, win, doc);
+    if (isResponseModifyMenuOptions(siblingOptions)) return null;
+
+    // Prefer consensus-promoted title from siblingOptions when available (handles unknown 2-line new models)
+    const matchedSibling = siblingOptions.find((o) => o && o.el === optionEl);
+    const extracted = matchedSibling
+      ? { title: matchedSibling.title, fullText: matchedSibling.fullText }
+      : extractOptionTitleAndText(optionEl);
+    const rawCandidate = cleanModelTriggerText(extracted.title || '');
+    const candidate =
+      rawCandidate && typeof D.stripModelBadgeNoise === 'function'
+        ? D.stripModelBadgeNoise(rawCandidate) || rawCandidate
+        : rawCandidate;
     if (!candidate || candidate.length > 48 || isGarbledModelText(candidate)) return null;
 
     const normCand = D.normalizeModelName(candidate);
@@ -1920,11 +2024,11 @@
     if (typeof D.isThinkingLevelOnlyLabel === 'function' && D.isThinkingLevelOnlyLabel(candidate)) return null;
     if (typeof D.isNonModelDescriptionText === 'function' && D.isNonModelDescriptionText(candidate)) return null;
     if (D.containsKeyword(candidate, NON_MODEL_TRIGGER_KEYWORDS)) return null;
-    if (getOptionUnavailableReason(optionEl, fullText, candidate, win, doc)) return null;
+    if (getOptionUnavailableReason(optionEl, extracted.fullText, candidate, win, doc)) return null;
 
     if (D.containsKeyword(candidate, MODEL_UPSELL_OPTION_KEYWORDS)) {
       const isPureClose = /^(?:close|dismiss|关闭|關閉|閉じる)$/i.test(normCand);
-      const hasUpgrade = D.containsKeyword(fullText || candidate, [
+      const hasUpgrade = D.containsKeyword(extracted.fullText || candidate, [
         'upgrade',
         'subscribe',
         'get gemini',
@@ -1941,7 +2045,6 @@
       if (isPureClose || hasUpgrade) return null;
     }
 
-    const explicitMenu = isExplicitModelMenuContainer(menuContainer);
     const matchesKnown = Boolean(
       (typeof D.isRecognizedModelName === 'function' && D.isRecognizedModelName(candidate)) ||
         (Array.isArray(D.MODEL_PRESETS) && D.MODEL_PRESETS.some((p) => D.isModelNameMatch(candidate, p)))
@@ -1954,12 +2057,13 @@
       if (!matchesKnown) {
         return null;
       }
-      const siblingOptions = collectModelOptionsInContainer(menuContainer, win, doc);
       if (!isLikelyModelPickerOptions(siblingOptions, null)) {
         return null;
       }
     } else if (!matchesKnown) {
-      const siblingOptions = collectModelOptionsInContainer(menuContainer, win, doc);
+      if (typeof D.isPlausibleDiscoveredModelLabel === 'function' && !D.isPlausibleDiscoveredModelLabel(candidate)) {
+        return null;
+      }
       const recognizedSiblings = siblingOptions.filter(
         (o) => o && o.title && typeof D.isRecognizedModelName === 'function' && D.isRecognizedModelName(o.title)
       );
@@ -1969,6 +2073,56 @@
     }
 
     return candidate;
+  }
+
+  function extractVerifiedModelMenuOptionsFromEvent(ev, doc, win) {
+    if (!ev || !ev.isTrusted) return null;
+    const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
+    const chain = [];
+    const seen = new Set();
+    for (let i = 0; i < path.length; i++) {
+      const n = path[i];
+      if (n && n.nodeType === 1 && !seen.has(n)) {
+        seen.add(n);
+        chain.push(n);
+      }
+    }
+    let cur = ev.target;
+    let guard = 0;
+    while (cur && cur.nodeType === 1 && guard++ < 48) {
+      if (!seen.has(cur)) {
+        seen.add(cur);
+        chain.push(cur);
+      }
+      try {
+        cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+      } catch (_) {
+        cur = null;
+      }
+    }
+    if (chain.length === 0) return null;
+
+    let menuContainer = null;
+    for (let i = 0; i < chain.length; i++) {
+      const node = chain[i];
+      if (node.id === 'gmah-hud' || (node.getAttribute && node.getAttribute('data-gmah-ignore') === 'true')) {
+        return null;
+      }
+      if (isModelMenuContainerNode(node)) {
+        menuContainer = node;
+        break;
+      }
+    }
+    if (!menuContainer || isIgnoredForModelSwitcher(menuContainer)) return null;
+    const options = collectModelOptionsInContainer(menuContainer, win, doc);
+    if (options.length < 2 || isResponseModifyMenuOptions(options)) return null;
+    const explicit = isExplicitModelMenuContainer(menuContainer);
+    const recognizedCount = options.filter(
+      (o) => o && o.title && typeof D.isRecognizedModelName === 'function' && D.isRecognizedModelName(o.title)
+    ).length;
+    if (recognizedCount === 0) return null;
+    if (!explicit && recognizedCount < 2 && !isLikelyModelPickerOptions(options, null)) return null;
+    return options;
   }
 
   function extractUserSelectedThinkingLevelFromEvent(ev, doc, win) {
@@ -2205,7 +2359,7 @@
      * Automatically records a model manually chosen by the user in Gemini's native UI
      * so Model Lock remembers it and switches back if Gemini later changes to another model.
      */
-    recordUserSelectedModel(modelName) {
+    recordUserSelectedModel(modelName, opts) {
       const rawClean = D.sanitizeModelName(modelName, '');
       if (!rawClean || isGarbledModelText(rawClean)) return false;
       if (typeof D.isThinkingLevelOnlyLabel === 'function' && D.isThinkingLevelOnlyLabel(rawClean)) return false;
@@ -2215,11 +2369,20 @@
           ? D.canonicalizeModelName(rawClean) || rawClean
           : rawClean;
       if (typeof D.isNonModelDescriptionText === 'function' && D.isNonModelDescriptionText(clean)) return false;
-      if (typeof D.isRecognizedModelName === 'function' && !D.isRecognizedModelName(clean)) return false;
+      const fromVerifiedMenu = Boolean(opts && opts.fromVerifiedMenu);
+      const inDiscoveredCatalog = Boolean(
+        Array.isArray(this.availableModels) &&
+          this.availableModels.some((m) => D.isModelNameMatch(m, clean))
+      );
+      const recognized = typeof D.isRecognizedModelName === 'function' && D.isRecognizedModelName(clean);
+      const plausible =
+        typeof D.isPlausibleDiscoveredModelLabel === 'function' && D.isPlausibleDiscoveredModelLabel(clean);
+      if (!recognized && !(plausible && (fromVerifiedMenu || inDiscoveredCatalog))) return false;
 
       const now = this.safeNow();
       const prevTarget = D.sanitizeModelName(this.settings.preferredModel, '');
       this.detectedModel = clean;
+      this.recordDetectedModelToCatalog(clean, { allowUnrecognized: fromVerifiedMenu });
       this.modelGuard = null;
       this.modelSwitchFailures = 0;
       this.consecutiveModelReverts = 0;
@@ -2294,25 +2457,100 @@
       return true;
     }
 
-    updateAvailableModelsFromOptions(options) {
-      if (!Array.isArray(options) || options.length === 0) return;
+    setDiscoveredModels(rawModels, opts) {
+      const sanitized =
+        typeof D.sanitizeDiscoveredModels === 'function'
+          ? D.sanitizeDiscoveredModels(rawModels)
+          : [];
+      if (sanitized.length === 0) return false;
+      const prevSig = Array.isArray(this.availableModels) ? this.availableModels.join('|') : '';
+      const nextSig = sanitized.join('|');
+      if (prevSig === nextSig) return false;
+      this.availableModels = sanitized;
+      if (opts && opts.persist && typeof this.onDiscoveredModelsSave === 'function') {
+        try {
+          this.onDiscoveredModelsSave(sanitized.slice());
+        } catch (_) {}
+      }
+      return true;
+    }
+
+    recordDetectedModelToCatalog(label, opts) {
+      if (typeof label !== 'string' || !label.trim()) return false;
+      const cleaned = cleanModelTriggerText(label);
+      if (!cleaned || isGarbledModelText(cleaned)) return false;
+      if (typeof D.isPlausibleDiscoveredModelLabel === 'function' && !D.isPlausibleDiscoveredModelLabel(cleaned)) {
+        return false;
+      }
+      const canon =
+        typeof D.canonicalizeModelName === 'function' ? D.canonicalizeModelName(cleaned) || cleaned : cleaned;
+      if (!canon) return false;
+      const allowUnrecognized = Boolean(opts && opts.allowUnrecognized);
+      if (
+        !allowUnrecognized &&
+        typeof D.isRecognizedModelName === 'function' &&
+        !D.isRecognizedModelName(canon)
+      ) {
+        return false;
+      }
+      // Only append into an already-established live list (>= 2 models); when no menu has been opened yet,
+      // resolveSelectableModels() merges detectedModel with MODEL_PRESETS cleanly without collapsing the list to 1 item.
+      if (!Array.isArray(this.availableModels) || this.availableModels.length < 2) {
+        return false;
+      }
+      if (this.availableModels.some((m) => D.isModelNameMatch(m, canon))) {
+        return false;
+      }
+      const next = this.availableModels.concat([canon]).slice(0, 16);
+      return this.setDiscoveredModels(next, { persist: true });
+    }
+
+    updateAvailableModelsFromOptions(options, opts) {
+      if (!Array.isArray(options) || options.length === 0) return false;
       const seen = new Set();
       const list = [];
+      let recognizedCount = 0;
+
       for (const opt of options) {
         if (!opt || typeof opt.title !== 'string') continue;
+        if (isThinkingLevelSubmenuLabel(opt.title)) continue;
         const clean = D.sanitizeModelName(cleanModelTriggerText(opt.title), '');
         if (!clean || isGarbledModelText(clean)) continue;
         if (typeof D.isThinkingLevelOnlyLabel === 'function' && D.isThinkingLevelOnlyLabel(clean)) continue;
         if (typeof D.isNonModelDescriptionText === 'function' && D.isNonModelDescriptionText(clean)) continue;
-        const key = clean.toLowerCase();
-        if (seen.has(key)) continue;
+        if (typeof D.isPlausibleDiscoveredModelLabel === 'function' && !D.isPlausibleDiscoveredModelLabel(clean)) {
+          continue;
+        }
+        const canon =
+          typeof D.canonicalizeModelName === 'function' ? D.canonicalizeModelName(clean) || clean : clean;
+        if (!canon || (typeof D.isPlausibleDiscoveredModelLabel === 'function' && !D.isPlausibleDiscoveredModelLabel(canon))) {
+          continue;
+        }
+        const key = D.normalizeModelName(canon);
+        if (!key || seen.has(key)) continue;
         seen.add(key);
-        list.push(clean);
+        if (typeof D.isRecognizedModelName === 'function' && D.isRecognizedModelName(canon)) {
+          recognizedCount += 1;
+        }
+        list.push(canon);
         if (list.length >= 16) break;
       }
-      if (list.length > 0) {
-        this.availableModels = list;
+
+      // Guard: require at least one recognized model name so non-model popovers can never pollute the catalog
+      if (list.length === 0 || recognizedCount === 0) return false;
+
+      const changed = this.setDiscoveredModels(list, { persist: true });
+      if (changed || (opts && opts.logEvenIfUnchanged)) {
+        if (changed || (opts && opts.manual)) {
+          this.addLog(
+            this.tr('logModelsDiscovered', {
+              count: list.length,
+              models: list.join(', ')
+            })
+          );
+        }
       }
+      return changed;
     }
 
     detectCurrentModelInfo(searchRoots) {
@@ -2323,6 +2561,11 @@
       const switcher = findModelSwitcherButton(this.doc, this.win, roots, this.settings.preferredModel);
       if (switcher && !switcher.isGeneric && switcher.label) {
         this.detectedModel = switcher.label;
+        const trigLevel = extractThinkingLevelFromLabel(switcher.label);
+        if (trigLevel) {
+          this.detectedThinkingLevel = trigLevel;
+        }
+        this.recordDetectedModelToCatalog(switcher.label);
       }
       // If a model menu is already open (e.g. user opened it or narrow-screen inspection), also read options & active check
       const openMenu = findOpenModelMenu(
@@ -2333,10 +2576,13 @@
         this.settings.preferredModel
       );
       if (openMenu && openMenu.options.length > 0) {
-        this.updateAvailableModelsFromOptions(openMenu.options);
+        const discoveredChanged = this.updateAvailableModelsFromOptions(openMenu.options);
         const sel = openMenu.options.find((o) => o.selected);
         if (sel && sel.title) {
           this.detectedModel = sel.title;
+        }
+        if (discoveredChanged) {
+          this.emitState();
         }
       }
       return { switcher, openMenu, detectedModel: this.detectedModel || '' };
@@ -2702,7 +2948,10 @@
             );
           }
 
-          this.updateAvailableModelsFromOptions(openMenu.options);
+          this.updateAvailableModelsFromOptions(openMenu.options, {
+            manual: Boolean(mg.manual && mg.inspectOnly),
+            logEvenIfUnchanged: Boolean(mg.manual && mg.inspectOnly)
+          });
           const selectedOpt =
             openMenu.options.find((o) => o.selected && D.isModelNameMatch(o.title, mg.targetModel)) ||
             openMenu.options.find((o) => o.selected) ||
@@ -2715,6 +2964,14 @@
           if (mg.inspectOnly) {
             dismissModelMenu(this.doc, this.win, triggerEl, openMenu.container, this.clickFn);
             this.modelGuard = null;
+            if (mg.manual && this.availableModels.length > 0) {
+              this.emitToast(
+                this.tr('toastModelDetectedCount', { count: this.availableModels.length }),
+                this.availableModels.join(' · '),
+                'success',
+                3600
+              );
+            }
             this.emitState();
             return {
               action: 'model_detected',
@@ -3802,7 +4059,15 @@
 
       if (inspectOnly) {
         if (info.openMenu && info.openMenu.options.length > 0) {
-          this.updateAvailableModelsFromOptions(info.openMenu.options);
+          this.updateAvailableModelsFromOptions(info.openMenu.options, { manual: true, logEvenIfUnchanged: true });
+          if (this.availableModels.length > 0) {
+            this.emitToast(
+              this.tr('toastModelDetectedCount', { count: this.availableModels.length }),
+              this.availableModels.join(' · '),
+              'success',
+              3600
+            );
+          }
           this.emitState();
           return {
             action: 'model_detected',
@@ -3810,7 +4075,24 @@
             currentModel: this.detectedModel
           };
         }
-        if (!info.switcher || info.switcher.disabled) {
+        if (!info.switcher) {
+          if (this.isModelSwitcherHiddenByResponsiveLayout(now, searchRoots)) {
+            this.modelDeferredNarrow = true;
+            this.emitState();
+            return {
+              action: 'noop',
+              reason: 'model_switcher_hidden_narrow',
+              currentModel: this.detectedModel
+            };
+          }
+          this.emitState();
+          return {
+            action: 'noop',
+            reason: 'model_switcher_not_found',
+            currentModel: this.detectedModel
+          };
+        }
+        if (info.switcher.disabled) {
           this.emitState();
           return {
             action: 'noop',
@@ -3998,6 +4280,7 @@
     findOpenThinkingLevelMenu,
     extractThinkingLevelFromLabel,
     extractUserSelectedModelFromEvent,
+    extractVerifiedModelMenuOptionsFromEvent,
     extractUserSelectedThinkingLevelFromEvent,
     dismissModelMenu,
     installModelGuardMethods

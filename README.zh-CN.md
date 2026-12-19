@@ -21,7 +21,7 @@
   </p>
 
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-v5.0.2-16a34a?logo=googlechrome&logoColor=white">
+    <img alt="Version" src="https://img.shields.io/badge/version-v5.1.0-16a34a?logo=googlechrome&logoColor=white">
     <img alt="Manifest" src="https://img.shields.io/badge/manifest-v3-00aeec">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-27c499">
   </p>
@@ -38,7 +38,7 @@
 
 - **MCP 权限自动放行** — 自动点击 **「始终允许」**（可选回退「允许一次」），解放双手跑完长任务。
 - **智能续接与报错自愈** — 自动点击「继续」按钮，AI 漏弹建议时自动补发续接，并自动重试临时网络/工具报错。
-- **Gemini 4 与思考等级锁定** — 锁定常用模型（`Auto`、`4 Hydrogen`、`4 Neon`、`4 Carbon`、`4 Argon`）与思考等级（`Low / Medium / High / XHigh`），偏离自动切回，不可用时立刻停机提醒。
+- **Gemini 4 与新模型自动同步锁定** — 支持 `Auto`、`4 Hydrogen`、`4 Helium`、`4 Neon`、`4 Carbon`、`4 Argon`，并从 Gemini 原生菜单精准自动同步新增模型与思考等级（`Low / Medium / High / XHigh`），偏离自动切回，不可用时立刻停机提醒。
 - **双引擎后台防冻结保活** — 模式 1 零侵入无感保活（WebRTC Loopback + Web Worker + SW 心跳 + Web Lock）+ 可选模式 2 CDP 内核防休眠与原生信任点击，切屏/最小化不卡死，关闭即彻底释放。
 - **全开关严格隔离与安全护栏** — 任意全局或单对话开关关闭后立刻中止进行中的流程并封锁 MAIN 世界与 CDP 执行；遇到限流、完工、空转或 `git push` / 删除 / 发布等高风险动作立刻暂停。
 
@@ -50,11 +50,11 @@
 
 👉 **[前往 Chrome Web Store 一键安装](https://chromewebstore.google.com/detail/keneasy-gemini-mcp-auto-h/dbhnboponfjmdpmkdnbbkdnibghhgmga?hl=zh_CN)** — 点一下直接装好并自动接收更新，不用解压也不用开开发者模式。
 
-### 方式二：本地开发者模式手动安装（v5.0.2）
+### 方式二：本地开发者模式手动安装（v5.1.0）
 
 1. **点击直接下载并解压**安装包：
-   - **[下载 v5.0.2 手动安装完整包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.0.2/KenEasy-Gemini-MCP-Auto-Helper-v5.0.2-manual-install.zip)**
-   - [下载纯净扩展包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.0.2/KenEasy-Gemini-MCP-Auto-Helper-v5.0.2-store.zip)
+   - **[下载 v5.1.0 手动安装完整包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.1.0/KenEasy-Gemini-MCP-Auto-Helper-v5.1.0-manual-install.zip)**
+   - [下载纯净扩展包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.1.0/KenEasy-Gemini-MCP-Auto-Helper-v5.1.0-store.zip)
 2. 打开浏览器扩展页 **`chrome://extensions/`**（Edge 为 **`edge://extensions/`**），开启右上角 **开发者模式**，点击左上角 **加载已解压的扩展程序**。
 3. 选中解压后包含 `manifest.json` 的文件夹，然后打开或刷新 **Google Gemini** 即可开始使用。
 
@@ -143,11 +143,11 @@ Chrome 会自动冻结切到后台超过 5 分钟的普通网页，导致 Gemini
 
 ---
 
-## v5.0.2 主要更新
+## v5.1.0 主要更新
 
-- **自动继续全链路解阻与非选项按钮过滤**：扩展单选续跑按钮与推进动词识别（覆盖 `开始执行 / 确认 / Proceed / Go ahead / Resume / 続行` 等），并在容器计数中自动过滤「显示思路 / `aria-expanded` 折叠头 / 复制代码」等非选项控件，避免单按钮续跑栏被误判成多选卡片。
-- **原生单按钮「继续」卡片精准放行**：默认 `autoClickFollowUpCards: false` 下，单按钮且明确写着「继续 / Continue」的原生 FollowUp 卡片不再被误拦，多选卡片与「顺便」类侧建议依然保持安全隔离。
-- **高风险闸门误杀收窄（v15 自动迁移）与权限互斥锁防卡死**：移除默认高风险词中极易在代码对话误伤的 5 个裸英文词（`push / publish / deploy / delete / destroy`）并自动迁移清理旧配置，豁免反引号代码、`.push()/.delete()`、否定句及过去式总结；修复 `hasVisibleMcpApprovalCard()` 跳过旧回合与 `aria-pressed="true"` 残留允许按钮并在 2s 稳定窗后释放互斥锁。全量 **218/218** 项自动化测试通过。
+- **新增模型支持（`4 Helium`）与未来新模型通用匹配**：内置补齐 `4 Helium`（完整支持 `Low / Medium / High / XHigh` 思考等级），并升级模型匹配与规范化层，自动兼容未来 `<版本号> <代号>` 新模型（同时严格隔离跨版本与非模型编号短语）。
+- **精准、防污染的原生模型自动探测与实时可选**：被动同步 Gemini 原生模型菜单（并在 HUD / 弹窗提供一键「探测」刷新），自动识别两行倒置菜单、剥离 `NEW/Beta` 徽章与深层 Angular Material `<mat-icon>` 图标文字，彻底过滤升级广告与 MCP 工具菜单（如 `Desktop Commander`）。
+- **跨标签页与弹窗持久化同步**：探测到的真实模型列表自动持久化至 `gmah_discovered_models_v1` 并实时同步到悬浮窗与弹窗，出现新模型即可直接点选锁定。全量 **220/220** 项自动化测试＋真实 Chromium 端到端实测通过。
 
 完整历史版本记录请查看 [CHANGELOG.md](CHANGELOG.md)。
 

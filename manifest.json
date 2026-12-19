@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "KenEasy Gemini MCP Auto Helper",
-  "version": "5.0.2",
-  "description": "Google Gemini MCP 自动化助手 v5.0.2：自动继续全链路解阻（单选续跑/原生继续卡片/高风险误杀收窄/权限互斥防卡死）、极简UI与双后台防冻结。",
+  "version": "5.1.0",
+  "description": "Google Gemini MCP 自动化助手 v5.1.0：支持 4 Helium 等新模型、精准自动探测同步原生模型列表、极简UI与双后台防冻结。",
   "permissions": [
     "storage",
     "tabs",

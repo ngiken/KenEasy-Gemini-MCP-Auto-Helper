@@ -1137,7 +1137,15 @@
           : targetDisplay;
         const isNarrowPaused = Boolean(currentState && currentState.modelDeferredNarrow);
         const isMismatch = Boolean(view.modelLockEnabled && currentState && currentState.modelMismatchActive);
-        const presets = (D && Array.isArray(D.MODEL_PRESETS) ? D.MODEL_PRESETS : ['Auto', '4 Hydrogen', '4 Neon', '4 Carbon', '4 Argon']);
+        const fallbackPresets = (D && Array.isArray(D.MODEL_PRESETS) ? D.MODEL_PRESETS : ['Auto', '4 Hydrogen', '4 Helium', '4 Neon', '4 Carbon', '4 Argon']);
+        const resolvedModels =
+          D && typeof D.resolveSelectableModels === 'function'
+            ? D.resolveSelectableModels(currentState && currentState.availableModels, detected)
+            : { models: fallbackPresets, isLive: false };
+        const modelOptions = resolvedModels && Array.isArray(resolvedModels.models) && resolvedModels.models.length > 0
+          ? resolvedModels.models
+          : fallbackPresets;
+        const isLiveCatalog = Boolean(resolvedModels && resolvedModels.isLive);
         const supportedLevels =
           D && typeof D.getSupportedThinkingLevels === 'function'
             ? D.getSupportedThinkingLevels(prefModel)
@@ -1161,19 +1169,37 @@
         els.panel.appendChild(stateBar);
 
         const toolbar = el('div', 'gmah-panel-toolbar');
-        const hintLabel = el('span', 'gmah-panel-meta', tr('modelPanelPresetsLabel'));
+        const hintLabel = el(
+          'span',
+          isLiveCatalog ? 'gmah-panel-meta gmah-model-source-live' : 'gmah-panel-meta',
+          isLiveCatalog
+            ? tr('modelListSourceLive', { count: modelOptions.length })
+            : tr('modelPanelPresetsLabel')
+        );
+        const toolbarActions = el('div', 'gmah-model-toolbar-actions');
+        const detectBtn = el('button', 'gmah-panel-mini-btn gmah-model-detect', tr('modelPanelDetectBtn'));
+        detectBtn.type = 'button';
+        detectBtn.addEventListener('click', () => {
+          if (cb.onDetectModels) cb.onDetectModels();
+        });
         const switchNowBtn = el('button', 'gmah-panel-mini-btn gmah-model-save', tr('modelPanelSwitchNowBtn'));
         switchNowBtn.type = 'button';
         switchNowBtn.addEventListener('click', () => {
           if (cb.onForceModelSwitch) cb.onForceModelSwitch();
         });
+        toolbarActions.appendChild(detectBtn);
+        toolbarActions.appendChild(switchNowBtn);
         toolbar.appendChild(hintLabel);
-        toolbar.appendChild(switchNowBtn);
+        toolbar.appendChild(toolbarActions);
         els.panel.appendChild(toolbar);
 
         const chipWrap = el('div', 'gmah-model-chips');
-        for (const name of presets) {
-          const isSelected = Boolean(prefModel && name.toLowerCase() === prefModel.toLowerCase());
+        for (const name of modelOptions) {
+          const isSelected = Boolean(
+            prefModel &&
+              (name.toLowerCase() === prefModel.toLowerCase() ||
+                (D && typeof D.isModelNameMatch === 'function' && D.isModelNameMatch(name, prefModel)))
+          );
           const chip = el('button', isSelected ? 'gmah-model-chip active' : 'gmah-model-chip', name);
           chip.type = 'button';
           chip.addEventListener('click', () => {

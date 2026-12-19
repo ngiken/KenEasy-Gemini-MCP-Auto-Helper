@@ -815,6 +815,18 @@
   border-color: #2383e2;
 }
 
+#gmah-hud .gmah-model-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+#gmah-hud .gmah-model-source-live {
+  color: #6bc9a4;
+  font-weight: 500;
+}
+
 #gmah-hud .gmah-model-save {
   background: rgba(35, 131, 226, 0.18);
   border-color: rgba(35, 131, 226, 0.35);
@@ -1235,6 +1247,10 @@
   background: #ffffff;
   border-color: rgba(55, 53, 47, 0.16);
   color: #37352f;
+}
+
+#gmah-hud.gmah-theme-light .gmah-model-source-live {
+  color: #0f7b6c;
 }
 
 #gmah-hud.gmah-theme-light .gmah-model-save {
