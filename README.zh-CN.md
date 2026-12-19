@@ -21,7 +21,7 @@
   </p>
 
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-v5.1.0-16a34a?logo=googlechrome&logoColor=white">
+    <img alt="Version" src="https://img.shields.io/badge/version-v5.1.1-16a34a?logo=googlechrome&logoColor=white">
     <img alt="Manifest" src="https://img.shields.io/badge/manifest-v3-00aeec">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-27c499">
   </p>
@@ -50,11 +50,11 @@
 
 👉 **[前往 Chrome Web Store 一键安装](https://chromewebstore.google.com/detail/keneasy-gemini-mcp-auto-h/dbhnboponfjmdpmkdnbbkdnibghhgmga?hl=zh_CN)** — 点一下直接装好并自动接收更新，不用解压也不用开开发者模式。
 
-### 方式二：本地开发者模式手动安装（v5.1.0）
+### 方式二：本地开发者模式手动安装（v5.1.1）
 
 1. **点击直接下载并解压**安装包：
-   - **[下载 v5.1.0 手动安装完整包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.1.0/KenEasy-Gemini-MCP-Auto-Helper-v5.1.0-manual-install.zip)**
-   - [下载纯净扩展包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.1.0/KenEasy-Gemini-MCP-Auto-Helper-v5.1.0-store.zip)
+   - **[下载 v5.1.1 手动安装完整包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.1.1/KenEasy-Gemini-MCP-Auto-Helper-v5.1.1-manual-install.zip)**
+   - [下载纯净扩展包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.1.1/KenEasy-Gemini-MCP-Auto-Helper-v5.1.1-store.zip)
 2. 打开浏览器扩展页 **`chrome://extensions/`**（Edge 为 **`edge://extensions/`**），开启右上角 **开发者模式**，点击左上角 **加载已解压的扩展程序**。
 3. 选中解压后包含 `manifest.json` 的文件夹，然后打开或刷新 **Google Gemini** 即可开始使用。
 
@@ -143,11 +143,11 @@ Chrome 会自动冻结切到后台超过 5 分钟的普通网页，导致 Gemini
 
 ---
 
-## v5.1.0 主要更新
+## v5.1.1 主要更新
 
-- **新增模型支持（`4 Helium`）与未来新模型通用匹配**：内置补齐 `4 Helium`（完整支持 `Low / Medium / High / XHigh` 思考等级），并升级模型匹配与规范化层，自动兼容未来 `<版本号> <代号>` 新模型（同时严格隔离跨版本与非模型编号短语）。
-- **精准、防污染的原生模型自动探测与实时可选**：被动同步 Gemini 原生模型菜单（并在 HUD / 弹窗提供一键「探测」刷新），自动识别两行倒置菜单、剥离 `NEW/Beta` 徽章与深层 Angular Material `<mat-icon>` 图标文字，彻底过滤升级广告与 MCP 工具菜单（如 `Desktop Commander`）。
-- **跨标签页与弹窗持久化同步**：探测到的真实模型列表自动持久化至 `gmah_discovered_models_v1` 并实时同步到悬浮窗与弹窗，出现新模型即可直接点选锁定。全量 **220/220** 项自动化测试＋真实 Chromium 端到端实测通过。
+- **单对话模型显式钉死、彻底防止回弹全局默认**：在单对话中选定的模型与思考等级即使恰好与当前全局默认同名也不再删钉（后续改全局默认绝不劫持本对话）；覆盖上限提升至 250 并保护当前活跃对话不被淘汰；全局关开关裁剪改用精准字段合并写入，杜绝多标签页并发互相冲刷。
+- **多标签页 `/app` 彻底隔离与双通道原生菜单捕获**：`/app` 落地页草稿改为仅本标签页内存隔离，互不污染且支持 `/app -> /app/<id>` 与 `/gem/<gemId> -> /gem/<gemId>/<chatId>` 首条消息自动迁移落盘；新增 `pointerdown + click + keydown` 双通道捕获与 `dialog` 模型菜单支持，彻底避免手选模型漏记后自动弹回全局默认。
+- **「总结换新对话」完整继承原对话设定且不损坏全局默认**：换新对话自动携带原对话的独立模型、思考等级、单对话开关、`handoffMode` 与 `@MCP` 绑定（剔除紧急停止），进入新对话后先对齐模型＋思考等级再发送交接单并绑定到新会话 ID；而手动普通新开的 `/app` 对话依然干净遵循全局默认。全量 **222/222** 项自动化测试通过。
 
 完整历史版本记录请查看 [CHANGELOG.md](CHANGELOG.md)。
 

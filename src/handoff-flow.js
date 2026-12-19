@@ -969,12 +969,42 @@
         '';
       const nativeNewChatBtn = findNativeNewChatButton(this.doc, this.win);
 
+      const sourceChatOverride =
+        typeof this.getCurrentChatOverride === 'function' ? Object.assign({}, this.getCurrentChatOverride()) : {};
+      delete sourceChatOverride.emergencyStopped;
+      delete sourceChatOverride.updatedAt;
+      const inheritedChatOverride =
+        D && typeof D.sanitizeChatOverride === 'function'
+          ? D.sanitizeChatOverride(sourceChatOverride)
+          : sourceChatOverride;
+      // Preserve effective per-chat model/thinking-level if they differ from global defaults
+      if (
+        this.settings &&
+        this.settings.preferredModel &&
+        !inheritedChatOverride.preferredModel &&
+        (!this.globalSettings || this.settings.preferredModel !== this.globalSettings.preferredModel)
+      ) {
+        inheritedChatOverride.preferredModel = this.settings.preferredModel;
+      }
+      if (
+        this.settings &&
+        this.settings.preferredThinkingLevel &&
+        !inheritedChatOverride.preferredThinkingLevel &&
+        (!this.globalSettings || this.settings.preferredThinkingLevel !== this.globalSettings.preferredThinkingLevel)
+      ) {
+        inheritedChatOverride.preferredThinkingLevel = this.settings.preferredThinkingLevel;
+      }
+
       const payload = {
         summaryText: cleanSummary,
         mcpName: cleanMcp,
         lang: this.settings ? this.settings.language : 'zh-CN',
         preferredModel: this.settings ? this.settings.preferredModel || '' : '',
         preferredThinkingLevel: this.settings ? this.settings.preferredThinkingLevel || '' : '',
+        inheritedChatOverride:
+          D && typeof D.hasChatOverrideChanges === 'function' && D.hasChatOverrideChanges(inheritedChatOverride)
+            ? inheritedChatOverride
+            : null,
         manual: Boolean(manualFlag || (this.handoffFlow && this.handoffFlow.manual)),
         sourceConversationKey: nativeNewChatBtn ? sourceConversationKey : '',
         fallbackFreshUrl: freshUrl,
@@ -1049,6 +1079,74 @@
       }
     }
 
+    applyHandoffInheritedOverride(payload) {
+      if (!payload || payload.overrideApplied) return false;
+      payload.overrideApplied = true;
+      if (typeof this.updateChatOverride !== 'function') return false;
+
+      const patch = {};
+      if (payload.inheritedChatOverride && typeof payload.inheritedChatOverride === 'object') {
+        const cleaned =
+          D && typeof D.sanitizeChatOverride === 'function'
+            ? D.sanitizeChatOverride(payload.inheritedChatOverride)
+            : Object.assign({}, payload.inheritedChatOverride);
+        delete cleaned.emergencyStopped;
+        delete cleaned.updatedAt;
+        Object.assign(patch, cleaned);
+      }
+
+      // Also honor explicit payload preferredModel / preferredThinkingLevel if they differ from current settings
+      const curModel = this.settings && this.settings.preferredModel ? this.settings.preferredModel : '';
+      const curLevel = this.settings && this.settings.preferredThinkingLevel ? this.settings.preferredThinkingLevel : '';
+      if (
+        !patch.preferredModel &&
+        typeof payload.preferredModel === 'string' &&
+        payload.preferredModel.trim() &&
+        payload.preferredModel.trim() !== curModel
+      ) {
+        patch.preferredModel = payload.preferredModel.trim();
+      }
+      if (
+        !Object.prototype.hasOwnProperty.call(patch, 'preferredThinkingLevel') &&
+        typeof payload.preferredThinkingLevel === 'string' &&
+        payload.preferredThinkingLevel.trim() &&
+        payload.preferredThinkingLevel.trim() !== curLevel
+      ) {
+        patch.preferredThinkingLevel = payload.preferredThinkingLevel.trim();
+      }
+
+      // Respect global OFF switches: never resurrect a feature that the user turned OFF globally
+      if (this.globalSettings) {
+        const boolKeys = Array.isArray(D && D.CHAT_OVERRIDE_KEYS) ? D.CHAT_OVERRIDE_KEYS : [];
+        for (const k of boolKeys) {
+          if (patch[k] === true && this.globalSettings[k] === false) {
+            delete patch[k];
+          }
+        }
+        if (patch.handoffMode && patch.handoffMode !== 'off' && this.globalSettings.handoffMode === 'off') {
+          delete patch.handoffMode;
+        }
+      }
+
+      const hasChanges =
+        D && typeof D.hasChatOverrideChanges === 'function'
+          ? D.hasChatOverrideChanges(patch)
+          : Object.keys(patch).length > 0;
+      if (!hasChanges) return false;
+
+      // Apply ONLY to this new conversation (tab-local `landing` on /app, which migrates cleanly
+      // to `chat:<newId>` on first send) — NEVER mutates globalSettings!
+      this.updateChatOverride(patch, true);
+      if (patch.preferredModel) {
+        this.addLog(
+          `🎯 新对话已继承原对话设定（模型：${patch.preferredModel}${patch.preferredThinkingLevel ? ` · ${patch.preferredThinkingLevel}` : ''}，全局默认不受影响）`
+        );
+      } else {
+        this.addLog('🎛️ 新对话已继承原对话独立设定（全局默认不受影响）');
+      }
+      return true;
+    }
+
     consumePendingNewChatHandoff(now, turns, searchRoots, userQueries) {
       const payload = this.pendingNewChatHandoff;
       if (!payload) return null;
@@ -1097,6 +1195,11 @@
         }
       }
 
+      // Apply source conversation's inherited per-chat settings to the fresh chat BEFORE aligning model & sending
+      if (!payload.overrideApplied) {
+        this.applyHandoffInheritedOverride(payload);
+      }
+
       if (!payload.reusedSendCleared) {
         payload.reusedSendCleared = true;
         if (typeof this.clearReusedSendButtonGuard === 'function') {
@@ -1119,8 +1222,11 @@
         const alignElapsed = now - payload.modelAlignStartedAt;
         if (alignElapsed < 12000) {
           if (this.modelGuard) {
-            const activeModelStep = this.stepModelGuard(now, turns, searchRoots);
+            const activeModelStep = this.stepModelGuard(now, turns, searchRoots, { bypassDefer: true });
             if (activeModelStep) return activeModelStep;
+          }
+          if (typeof this.detectCurrentModelInfo === 'function') {
+            this.detectCurrentModelInfo(searchRoots);
           }
           const modelMatches = Boolean(
             this.detectedModel &&
@@ -1128,8 +1234,20 @@
               typeof D.isModelNameMatch === 'function' &&
               D.isModelNameMatch(this.detectedModel, this.settings.preferredModel)
           );
-          if (!modelMatches) {
-            const modelStep = this.stepModelGuard(now, turns, searchRoots);
+          const rawLvl = (this.settings.preferredThinkingLevel || '').trim();
+          const targetLvl =
+            rawLvl && D && typeof D.normalizeThinkingLevelForModel === 'function'
+              ? D.normalizeThinkingLevelForModel(this.settings.preferredModel, rawLvl)
+              : rawLvl;
+          const levelCoolingDown = Boolean(this.thinkingLevelCooldownUntil > 0 && now < this.thinkingLevelCooldownUntil);
+          const thinkingMatches = Boolean(
+            !targetLvl ||
+              levelCoolingDown ||
+              (this.detectedThinkingLevel && this.detectedThinkingLevel.toLowerCase() === targetLvl.toLowerCase()) ||
+              (this.detectedModel && D && typeof D.isThinkingLevelMatch === 'function' && D.isThinkingLevelMatch(this.detectedModel, targetLvl))
+          );
+          if (!modelMatches || !thinkingMatches) {
+            const modelStep = this.stepModelGuard(now, turns, searchRoots, { bypassDefer: true });
             if (modelStep) return modelStep;
           }
         }

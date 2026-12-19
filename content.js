@@ -578,9 +578,14 @@
       if (!this.onChatOverridesSave) return;
       const sanitized =
         typeof D.sanitizeChatOverridesMap === 'function'
-          ? D.sanitizeChatOverridesMap(this.chatOverrides)
+          ? D.sanitizeChatOverridesMap(this.chatOverrides, undefined, this.conversationKey)
           : Object.assign({}, this.chatOverrides);
       this.chatOverrides = sanitized;
+      // Keep ephemeral `/app` landing draft overrides strictly tab-local so opening a new
+      // `/app` tab NEVER inherits another tab's draft or deletes another tab's `/app` model pick.
+      if (this.conversationKey === 'landing' && !removedKey) {
+        return;
+      }
       this.onChatOverridesSave(sanitized, {
         conversationKey: this.conversationKey,
         override: this.conversationKey ? this.chatOverrides[this.conversationKey] || null : null,
@@ -929,6 +934,7 @@
       // Auto-Continue, Background Mode, Silent Audio Keepalive, Model Lock, etc.), clear conflicting
       // per-chat `true` overrides so turning it off globally truly stops it across every conversation.
       let overridesPruned = false;
+      const prunedFields = [];
       const pruneKeys = Array.isArray(D.CHAT_OVERRIDE_KEYS)
         ? D.CHAT_OVERRIDE_KEYS
         : ['enabled', 'autoAllow', 'autoContinue', 'backgroundMode', 'silentAudioKeepalive', 'modelLockEnabled'];
@@ -954,6 +960,7 @@
             partial[key] === false &&
             (prevGlobal[key] !== false || isTargetedPatch)
           ) {
+            prunedFields.push(key);
             for (const chatKey of Object.keys(this.chatOverrides)) {
               const ov = this.chatOverrides[chatKey];
               if (ov && typeof ov === 'object' && ov[key] === true) {
@@ -977,6 +984,7 @@
           partial.handoffMode === 'off' &&
           (prevGlobal.handoffMode !== 'off' || isTargetedPatch)
         ) {
+          prunedFields.push('handoffMode');
           for (const chatKey of Object.keys(this.chatOverrides)) {
             const ov = this.chatOverrides[chatKey];
             if (ov && typeof ov === 'object' && ov.handoffMode && ov.handoffMode !== 'off') {
@@ -1001,6 +1009,7 @@
           this.globalSettings.preferredThinkingLevel &&
           Object.prototype.hasOwnProperty.call(partial, 'preferredThinkingLevel')
         ) {
+          prunedFields.push('__emptyThinkingShadow');
           for (const chatKey of Object.keys(this.chatOverrides)) {
             const ov = this.chatOverrides[chatKey];
             if (ov && typeof ov === 'object' && ov.preferredThinkingLevel === '') {
@@ -1026,8 +1035,8 @@
       if (persist && this.onSettingsSave) {
         this.onSettingsSave(this.globalSettings);
       }
-      if (persist && overridesPruned && this.onChatOverridesSave) {
-        this.onChatOverridesSave(this.chatOverrides, null);
+      if (persist && (overridesPruned || prunedFields.length > 0) && this.onChatOverridesSave) {
+        this.onChatOverridesSave(this.chatOverrides, { pruneFields: prunedFields.slice() });
       }
       if (!this.reconcileBreakerWithSettings()) {
         this.emitState();
@@ -1102,7 +1111,10 @@
             clean = D.sanitizeModelName(val, '');
           }
           const globalVal = typeof this.globalSettings[key] === 'string' ? this.globalSettings[key] : '';
-          if (clean === globalVal) {
+          const shouldPinExplicit =
+            (key === 'preferredModel' && Boolean(clean)) ||
+            (key === 'preferredThinkingLevel' && Boolean(clean));
+          if (!shouldPinExplicit && clean === globalVal) {
             if (Object.prototype.hasOwnProperty.call(current, key)) {
               delete current[key];
               changed = true;
@@ -1131,11 +1143,12 @@
         }
       }
 
+      const isTabLocalLanding = this.conversationKey === 'landing';
       if (typeof D.hasChatOverrideChanges === 'function' && D.hasChatOverrideChanges(current)) {
         current.updatedAt = this.safeNow();
         const sanitizedEntry = D.sanitizeChatOverride(current);
         this.chatOverrides[this.conversationKey] = sanitizedEntry;
-        if (persist && changed && this.pendingChatOverrideWrites && typeof this.pendingChatOverrideWrites.set === 'function') {
+        if (!isTabLocalLanding && persist && changed && this.pendingChatOverrideWrites && typeof this.pendingChatOverrideWrites.set === 'function') {
           const prevEntry = this.pendingChatOverrideWrites.get(this.conversationKey);
           this.pendingChatOverrideWrites.set(this.conversationKey, {
             seq: ((prevEntry && prevEntry.seq) || 0) + 1,
@@ -1144,7 +1157,7 @@
         }
       } else {
         delete this.chatOverrides[this.conversationKey];
-        if (persist && changed && this.pendingChatOverrideWrites && typeof this.pendingChatOverrideWrites.set === 'function') {
+        if (!isTabLocalLanding && persist && changed && this.pendingChatOverrideWrites && typeof this.pendingChatOverrideWrites.set === 'function') {
           const prevEntry = this.pendingChatOverrideWrites.get(this.conversationKey);
           this.pendingChatOverrideWrites.set(this.conversationKey, {
             seq: ((prevEntry && prevEntry.seq) || 0) + 1,
@@ -1191,7 +1204,13 @@
       const hadOverride = this.hasChatOverride();
       const wasEmergency = this.circuitBreaker.tripped && this.circuitBreaker.reasonCode === 'emergency_stop';
       delete this.chatOverrides[this.conversationKey];
-      if (persist && hadOverride && this.pendingChatOverrideWrites && typeof this.pendingChatOverrideWrites.set === 'function') {
+      if (
+        this.conversationKey !== 'landing' &&
+        persist &&
+        hadOverride &&
+        this.pendingChatOverrideWrites &&
+        typeof this.pendingChatOverrideWrites.set === 'function'
+      ) {
         const prevEntry = this.pendingChatOverrideWrites.get(this.conversationKey);
         this.pendingChatOverrideWrites.set(this.conversationKey, {
           seq: ((prevEntry && prevEntry.seq) || 0) + 1,
@@ -1216,13 +1235,23 @@
 
     setChatOverridesMap(rawMap) {
       const prevStallAlert = this.settings ? this.settings.stallAlertEnabled : true;
+      const localLandingOverride =
+        this.chatOverrides && this.chatOverrides.landing
+          ? Object.assign({}, this.chatOverrides.landing)
+          : null;
       const sanitizedMap =
         typeof D.sanitizeChatOverridesMap === 'function'
-          ? D.sanitizeChatOverridesMap(rawMap)
+          ? D.sanitizeChatOverridesMap(rawMap, undefined, this.conversationKey)
           : {};
+      // Never accept shared storage `landing` drafts from other tabs; preserve this tab's own local `landing` override!
+      if (localLandingOverride && typeof D.hasChatOverrideChanges === 'function' && D.hasChatOverrideChanges(localLandingOverride)) {
+        sanitizedMap.landing = D.sanitizeChatOverride(localLandingOverride);
+      } else {
+        delete sanitizedMap.landing;
+      }
       if (this.pendingChatOverrideWrites && this.pendingChatOverrideWrites.size > 0) {
         for (const [key, entry] of Array.from(this.pendingChatOverrideWrites.entries())) {
-          if (!entry) continue;
+          if (!entry || key === 'landing') continue;
           if (entry.override && typeof D.hasChatOverrideChanges === 'function' && D.hasChatOverrideChanges(entry.override)) {
             sanitizedMap[key] = D.sanitizeChatOverride(entry.override);
           } else {
@@ -1232,7 +1261,7 @@
       }
       this.chatOverrides =
         typeof D.sanitizeChatOverridesMap === 'function'
-          ? D.sanitizeChatOverridesMap(sanitizedMap)
+          ? D.sanitizeChatOverridesMap(sanitizedMap, undefined, this.conversationKey)
           : sanitizedMap;
       this.recomputeEffectiveSettings();
       this.applyEffectiveSettingsSideEffects(prevStallAlert);
@@ -1810,34 +1839,49 @@
       this.isNonChatPage = isNextNonChat;
       const nextKey =
         typeof D.extractConversationKey === 'function' ? D.extractConversationKey(newUrl) : null;
-      if (
-        isFreshChatCreation &&
-        prevKey === 'landing' &&
-        nextKey &&
-        nextKey !== 'landing' &&
-        this.chatOverrides &&
-        this.chatOverrides.landing
-      ) {
-        const inherited = Object.assign({}, this.chatOverrides.landing, { updatedAt: this.safeNow() });
+      const isFreshGemChatCreation = Boolean(
+        !isNextNonChat &&
+          prevKey &&
+          nextKey &&
+          prevKey.startsWith('gem:') &&
+          prevKey.split(':').length === 2 &&
+          nextKey.startsWith(`${prevKey}:`)
+      );
+      const shouldMigrateFreshOverride = Boolean(
+        ((isFreshChatCreation && prevKey === 'landing') || isFreshGemChatCreation) &&
+          nextKey &&
+          nextKey !== prevKey &&
+          this.chatOverrides &&
+          this.chatOverrides[prevKey]
+      );
+      if (shouldMigrateFreshOverride) {
+        const inherited = Object.assign({}, this.chatOverrides[prevKey], { updatedAt: this.safeNow() });
         const sanitizedInherited =
           typeof D.sanitizeChatOverride === 'function' ? D.sanitizeChatOverride(inherited) : inherited;
         this.chatOverrides[nextKey] = sanitizedInherited;
-        delete this.chatOverrides.landing;
+        delete this.chatOverrides[prevKey];
         if (this.pendingChatOverrideWrites && typeof this.pendingChatOverrideWrites.set === 'function') {
           const prevNext = this.pendingChatOverrideWrites.get(nextKey);
           this.pendingChatOverrideWrites.set(nextKey, {
             seq: ((prevNext && prevNext.seq) || 0) + 1,
             override: sanitizedInherited
           });
-          const prevLanding = this.pendingChatOverrideWrites.get('landing');
-          this.pendingChatOverrideWrites.set('landing', {
-            seq: ((prevLanding && prevLanding.seq) || 0) + 1,
-            override: null
-          });
+          if (prevKey !== 'landing') {
+            const prevDraft = this.pendingChatOverrideWrites.get(prevKey);
+            this.pendingChatOverrideWrites.set(prevKey, {
+              seq: ((prevDraft && prevDraft.seq) || 0) + 1,
+              override: null
+            });
+          }
         }
         this.conversationKey = nextKey;
-        this.persistChatOverrides('landing');
+        this.persistChatOverrides(prevKey);
       } else {
+        // When user manually navigates away from /app to another existing chat, discard any stale
+        // tab-local `landing` draft unless a handoff delivery is actively waiting on this tab.
+        if (prevKey === 'landing' && nextKey !== 'landing' && !this.pendingNewChatHandoff && this.chatOverrides && this.chatOverrides.landing) {
+          delete this.chatOverrides.landing;
+        }
         this.conversationKey = nextKey;
       }
 
@@ -3496,7 +3540,12 @@
     const saveChatOverrides = (overridesMap, meta) => {
       if (!isContextAlive() || !hasChromeStorage) return;
       const keyName = D.CHAT_OVERRIDES_KEY || 'gmah_chat_overrides_v1';
-      const metaCopy = meta ? Object.assign({}, meta, { override: meta.override ? Object.assign({}, meta.override) : null }) : null;
+      const metaCopy = meta
+        ? Object.assign({}, meta, {
+            override: meta.override ? Object.assign({}, meta.override) : null,
+            pruneFields: Array.isArray(meta.pruneFields) ? meta.pruneFields.slice() : null
+          })
+        : null;
       const mapCopy = overridesMap && typeof overridesMap === 'object' ? Object.assign({}, overridesMap) : {};
       chatOverridesWriteQueue = chatOverridesWriteQueue.then(() => new Promise((resolve) => {
         if (!isContextAlive() || !hasChromeStorage) {
@@ -3504,6 +3553,66 @@
           return;
         }
         try {
+          if (
+            metaCopy &&
+            Array.isArray(metaCopy.pruneFields) &&
+            metaCopy.pruneFields.length > 0 &&
+            typeof chrome.storage.local.get === 'function'
+          ) {
+            chrome.storage.local.get([keyName], (res) => {
+              if (!isContextAlive()) {
+                resolve();
+                return;
+              }
+              const currentMap =
+                typeof D.sanitizeChatOverridesMap === 'function'
+                  ? D.sanitizeChatOverridesMap(res && res[keyName], undefined, engine.conversationKey)
+                  : {};
+              delete currentMap.landing;
+              let changed = false;
+              for (const chatKey of Object.keys(currentMap)) {
+                const ov = currentMap[chatKey];
+                if (!ov || typeof ov !== 'object') continue;
+                for (const field of metaCopy.pruneFields) {
+                  if (field === 'handoffMode') {
+                    if (ov.handoffMode && ov.handoffMode !== 'off') {
+                      delete ov.handoffMode;
+                      changed = true;
+                    }
+                  } else if (field === '__emptyThinkingShadow') {
+                    if (ov.preferredThinkingLevel === '') {
+                      delete ov.preferredThinkingLevel;
+                      changed = true;
+                    }
+                  } else if (ov[field] === true) {
+                    delete ov[field];
+                    changed = true;
+                  }
+                }
+                if (typeof D.hasChatOverrideChanges === 'function' && !D.hasChatOverrideChanges(ov)) {
+                  delete currentMap[chatKey];
+                }
+              }
+              const finalMap =
+                typeof D.sanitizeChatOverridesMap === 'function'
+                  ? D.sanitizeChatOverridesMap(currentMap, undefined, engine.conversationKey)
+                  : currentMap;
+              if (!changed) {
+                resolve();
+                return;
+              }
+              try {
+                chrome.storage.local.set({ [keyName]: finalMap }, () => {
+                  engine.setChatOverridesMap(finalMap);
+                  resolve();
+                });
+              } catch (_) {
+                teardownStaleContext();
+                resolve();
+              }
+            });
+            return;
+          }
           if (metaCopy && metaCopy.conversationKey && typeof chrome.storage.local.get === 'function') {
             chrome.storage.local.get([keyName], (res) => {
               if (!isContextAlive()) {
@@ -3512,21 +3621,24 @@
               }
               const currentMap =
                 typeof D.sanitizeChatOverridesMap === 'function'
-                  ? D.sanitizeChatOverridesMap(res && res[keyName])
+                  ? D.sanitizeChatOverridesMap(res && res[keyName], undefined, metaCopy.conversationKey)
                   : {};
+              // Never persist ephemeral `landing` key in shared cross-tab storage
+              delete currentMap.landing;
               if (metaCopy.removedKey && metaCopy.removedKey !== metaCopy.conversationKey) {
                 delete currentMap[metaCopy.removedKey];
               }
-              if (metaCopy.override && typeof D.hasChatOverrideChanges === 'function' && D.hasChatOverrideChanges(metaCopy.override)) {
-                currentMap[metaCopy.conversationKey] = D.sanitizeChatOverride(metaCopy.override);
-              } else {
-                delete currentMap[metaCopy.conversationKey];
+              if (metaCopy.conversationKey !== 'landing') {
+                if (metaCopy.override && typeof D.hasChatOverrideChanges === 'function' && D.hasChatOverrideChanges(metaCopy.override)) {
+                  currentMap[metaCopy.conversationKey] = D.sanitizeChatOverride(metaCopy.override);
+                } else {
+                  delete currentMap[metaCopy.conversationKey];
+                }
               }
               const finalMap =
                 typeof D.sanitizeChatOverridesMap === 'function'
-                  ? D.sanitizeChatOverridesMap(currentMap)
+                  ? D.sanitizeChatOverridesMap(currentMap, undefined, metaCopy.conversationKey)
                   : currentMap;
-              engine.chatOverrides = finalMap;
               try {
                 chrome.storage.local.set({ [keyName]: finalMap }, () => {
                   if (engine.pendingChatOverrideWrites && typeof engine.pendingChatOverrideWrites.get === 'function') {
@@ -3548,6 +3660,8 @@
                       }
                     }
                   }
+                  // Merge via setChatOverridesMap so pending writes & tab-local `landing` draft are NEVER clobbered
+                  engine.setChatOverridesMap(finalMap);
                   resolve();
                 });
               } catch (_) {
@@ -3557,14 +3671,16 @@
             });
             return;
           }
+          delete mapCopy.landing;
           const cleaned =
             typeof D.sanitizeChatOverridesMap === 'function'
-              ? D.sanitizeChatOverridesMap(mapCopy)
+              ? D.sanitizeChatOverridesMap(mapCopy, undefined, engine.conversationKey)
               : Object.assign({}, mapCopy);
           chrome.storage.local.set({ [keyName]: cleaned }, () => {
             if (engine && engine.pendingChatOverrideWrites && typeof engine.pendingChatOverrideWrites.clear === 'function') {
               engine.pendingChatOverrideWrites.clear();
             }
+            engine.setChatOverridesMap(cleaned);
             resolve();
           });
         } catch (_) {
@@ -4277,10 +4393,13 @@
             if (!isContextAlive() || settingsReady) return;
             const migratedRes = D.migrateStoredSettings(res && res[D.STORAGE_KEY]);
             engine.globalSettings = migratedRes.settings;
-            engine.chatOverrides =
+            const loadedOverrides =
               typeof D.sanitizeChatOverridesMap === 'function'
-                ? D.sanitizeChatOverridesMap(res && res[chatOverridesKey])
+                ? D.sanitizeChatOverridesMap(res && res[chatOverridesKey], undefined, engine.conversationKey)
                 : {};
+            // Ignore any legacy shared `landing` key so fresh `/app` tabs always start cleanly on global defaults
+            delete loadedOverrides.landing;
+            engine.chatOverrides = loadedOverrides;
             if (res && Array.isArray(res[discoveredModelsKey]) && typeof engine.setDiscoveredModels === 'function') {
               engine.setDiscoveredModels(res[discoveredModelsKey], { persist: false });
             }
@@ -4490,11 +4609,49 @@
       return false;
     }
 
+    let lastNativeModelPickAt = 0;
+    let lastNativeModelPickKey = '';
+    let lastNativeLevelPickAt = 0;
+    let lastNativeLevelPickKey = '';
+
+    function tryCaptureNativeModelOrLevelPick(ev) {
+      const verifiedMenuOptions = extractVerifiedModelMenuOptionsFromEvent(ev, document, window);
+      if (verifiedMenuOptions && verifiedMenuOptions.length > 0) {
+        engine.updateAvailableModelsFromOptions(verifiedMenuOptions);
+      }
+      const pickedModel = extractUserSelectedModelFromEvent(ev, document, window);
+      if (pickedModel) {
+        const nowPick = Date.now();
+        const normPick = D.normalizeModelName(pickedModel);
+        if (!(normPick && normPick === lastNativeModelPickKey && nowPick - lastNativeModelPickAt < 600)) {
+          lastNativeModelPickAt = nowPick;
+          lastNativeModelPickKey = normPick;
+          engine.recordUserSelectedModel(pickedModel, { fromVerifiedMenu: Boolean(verifiedMenuOptions) });
+        }
+        return true;
+      }
+      const pickedLevel = extractUserSelectedThinkingLevelFromEvent(ev, document, window);
+      if (pickedLevel) {
+        const nowPick = Date.now();
+        const normPick = D.normalizeModelName(pickedLevel);
+        if (!(normPick && normPick === lastNativeLevelPickKey && nowPick - lastNativeLevelPickAt < 600)) {
+          lastNativeLevelPickAt = nowPick;
+          lastNativeLevelPickKey = normPick;
+          engine.recordUserSelectedThinkingLevel(pickedLevel);
+        }
+        return true;
+      }
+      return false;
+    }
+
     function handlePointerDown(ev) {
       if (!isContextAlive() || !ev.isTrusted) return;
       if (Date.now() < ignoreTrustedClickUntil) return;
       engine.notifyUserGestureForAudio();
       if (isEventInsideHud(ev)) return;
+      // Capture native Gemini model/thinking-level picks on pointerdown too, because Angular MDC
+      // overlays can detach the clicked menu item before the subsequent `click` event fires.
+      if (tryCaptureNativeModelOrLevelPick(ev)) return;
       const path = typeof ev.composedPath === 'function' ? ev.composedPath() : null;
       const t = (path && path.length > 0 ? path[0] : null) || ev.target;
       engine.recordUserInteraction({ abortAutoModelSwitch: isComposerTarget(t) });
@@ -4527,20 +4684,7 @@
       engine.notifyUserGestureForAudio();
       if (isEventInsideHud(ev)) return;
       if ((ev.key === 'Enter' || ev.key === ' ') && !ev.isComposing) {
-        const verifiedMenuOptions = extractVerifiedModelMenuOptionsFromEvent(ev, document, window);
-        if (verifiedMenuOptions && verifiedMenuOptions.length > 0) {
-          engine.updateAvailableModelsFromOptions(verifiedMenuOptions);
-        }
-        const pickedModel = extractUserSelectedModelFromEvent(ev, document, window);
-        if (pickedModel) {
-          engine.recordUserSelectedModel(pickedModel, { fromVerifiedMenu: Boolean(verifiedMenuOptions) });
-          return;
-        }
-        const pickedLevel = extractUserSelectedThinkingLevelFromEvent(ev, document, window);
-        if (pickedLevel) {
-          engine.recordUserSelectedThinkingLevel(pickedLevel);
-          return;
-        }
+        if (tryCaptureNativeModelOrLevelPick(ev)) return;
       }
       const path = typeof ev.composedPath === 'function' ? ev.composedPath() : null;
       const t = (path && path.length > 0 ? path[0] : null) || ev.target;
@@ -4563,20 +4707,7 @@
       if (!isContextAlive() || !ev.isTrusted) return;
       if (Date.now() < ignoreTrustedClickUntil) return;
       if (isEventInsideHud(ev)) return;
-      const verifiedMenuOptions = extractVerifiedModelMenuOptionsFromEvent(ev, document, window);
-      if (verifiedMenuOptions && verifiedMenuOptions.length > 0) {
-        engine.updateAvailableModelsFromOptions(verifiedMenuOptions);
-      }
-      const pickedModel = extractUserSelectedModelFromEvent(ev, document, window);
-      if (pickedModel) {
-        engine.recordUserSelectedModel(pickedModel, { fromVerifiedMenu: Boolean(verifiedMenuOptions) });
-        return;
-      }
-      const pickedLevel = extractUserSelectedThinkingLevelFromEvent(ev, document, window);
-      if (pickedLevel) {
-        engine.recordUserSelectedThinkingLevel(pickedLevel);
-        return;
-      }
+      if (tryCaptureNativeModelOrLevelPick(ev)) return;
       const clickPath = typeof ev.composedPath === 'function' ? ev.composedPath() : null;
       const clickTarget = (clickPath && clickPath.length > 0 ? clickPath[0] : null) || ev.target;
       engine.recordUserInteraction({ abortAutoModelSwitch: isComposerTarget(clickTarget) });
@@ -5390,8 +5521,8 @@
             sendResponse({ ok: true, skipped: 'background_disabled' });
           }
         } else if (msg.type === 'GMAH_APPLY_SETTINGS' && msg.settings) {
-          const prevPrefModel = engine.globalSettings ? engine.globalSettings.preferredModel : '';
-          const prevPrefLevel = engine.globalSettings ? engine.globalSettings.preferredThinkingLevel : '';
+          const prevEffModel = engine.settings ? engine.settings.preferredModel : '';
+          const prevEffLevel = engine.settings ? engine.settings.preferredThinkingLevel : '';
           engine.updateSettings(msg.settings, false);
           if (!engine.settings.enabled && scanTimer) {
             clearTimeout(scanTimer);
@@ -5407,11 +5538,11 @@
             hidden: Boolean(document.hidden),
             url: window.location ? window.location.href : ''
           });
-          const modelOrLevelChanged =
-            engine.globalSettings.preferredModel !== prevPrefModel ||
-            engine.globalSettings.preferredThinkingLevel !== prevPrefLevel;
+          const effectiveModelOrLevelChanged =
+            engine.settings.preferredModel !== prevEffModel ||
+            engine.settings.preferredThinkingLevel !== prevEffLevel;
           if (
-            modelOrLevelChanged &&
+            effectiveModelOrLevelChanged &&
             engine.settings.enabled &&
             engine.settings.modelLockEnabled &&
             engine.settings.preferredModel &&

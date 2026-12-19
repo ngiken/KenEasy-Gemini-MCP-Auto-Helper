@@ -8,17 +8,17 @@ KenEasy Gemini MCP Auto Helper
 ============================================================
 2. Summary / Short Description (max 132 chars)
 ============================================================
-v5.1.0 Auto-synced live Gemini 4 model lock (4 Helium+), Dual BG anti-freeze (Stealth + CDP), toggle isolation & zero-lag.
+v5.1.1 Auto-synced live Gemini 4 model lock (4 Helium+), Dual BG anti-freeze (Stealth + CDP), toggle isolation & zero-lag.
 
 ============================================================
 3. Detailed Description (Paste everything below into description box)
 ============================================================
 KenEasy Gemini MCP Auto Helper is an open-source productivity extension engineered exclusively for Google Gemini (gemini.google.com).
 
-It automates repetitive MCP (Model Context Protocol) tool permission dialogs and continue action chips while keeping sessions natural, fast, and safe. v5.1.0 delivers a **6-Module Architecture & 20,000-Node Zero-Lag Engine** (>99.7% fewer style/layout reflows in long chats), full **Gemini 4 (`Auto / 4 Hydrogen / 4 Helium / 4 Neon / 4 Carbon / 4 Argon` + live auto-synced models) & Thinking Level Lock**, **Deep Human-Like Anti-Bot Pacing & Instant Unusual-Traffic Breaker**, **Silent Audio Anti-Freeze Keepalive**, **Strict Per-Chat vs Global Default Isolation**, **One-Click GitHub Shortcuts**, and a **10-Second 4-Step Quick Guide**.
+It automates repetitive MCP (Model Context Protocol) tool permission dialogs and continue action chips while keeping sessions natural, fast, and safe. v5.1.1 delivers a **6-Module Architecture & 20,000-Node Zero-Lag Engine** (>99.7% fewer style/layout reflows in long chats), full **Gemini 4 (`Auto / 4 Hydrogen / 4 Helium / 4 Neon / 4 Carbon / 4 Argon` + live auto-synced models) & Thinking Level Lock**, **Deep Human-Like Anti-Bot Pacing & Instant Unusual-Traffic Breaker**, **Silent Audio Anti-Freeze Keepalive**, **Strict Per-Chat vs Global Default Isolation**, **One-Click GitHub Shortcuts**, and a **10-Second 4-Step Quick Guide**.
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-✨ KEY FEATURES (V5.1.0)
+✨ KEY FEATURES (V5.1.1)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 🛡️ 0. DEEP HUMAN-LIKE ANTI-BOT PACING & INSTANT BREAKER 🆕

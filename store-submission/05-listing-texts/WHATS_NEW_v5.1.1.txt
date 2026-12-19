@@ -1,0 +1,5 @@
+KenEasy Gemini MCP Auto Helper v5.1.1 — What's New
+
+• Explicit Per-Chat Model Pinning (Zero Global Drift): Explicitly chosen per-chat models and thinking levels stay pinned even if they currently match Global Defaults, raised MAX_CHAT_OVERRIDES to 250 with active-chat LRU protection, and switched global OFF pruning to targeted field-merge writes so concurrent tabs never overwrite each other's locked models.
+• Tab-Local /app Isolation & Dual-Channel Native Capture: Kept /app landing drafts strictly tab-local (preventing cross-tab leaks or resets) with atomic migration for both /app -> /app/<id> and /gem/<gemId> -> /gem/<gemId>/<chatId>, and added pointerdown + click + keydown capture plus dialog menu support so manual Gemini model switches are never missed.
+• Summarize & Handoff Full Settings Inheritance: Auto-summarize & fresh-chat handoff now carries over the source chat's per-chat model, thinking level, toggles, handoffMode, and @MCP name (excluding emergencyStopped), aligns model + thinking level before sending, and binds to the new chat ID — while keeping Global Defaults untouched for normal new chats. Verified with 222/222 passing automated tests.

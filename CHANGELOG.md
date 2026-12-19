@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.1.1] - 2026-12-19
+
+### 🛡️ Per-Chat Model Pinning (Zero Global Drift), Multi-Tab `/app` Isolation & Handoff Settings Inheritance (`defaults.js`, `content.js`, `src/model-guard.js`, `src/handoff-flow.js`, `tests/test_model_lock.js`, `tests/test_v43_continue_lock_and_handoff.js`)
+- **Explicit Per-Chat Model & Thinking-Level Pinning (`content.js`, `defaults.js`)**:
+  - `updateChatOverride()` now pins explicitly chosen non-empty `preferredModel` and `preferredThinkingLevel` per conversation even when the value currently matches `globalSettings`, preventing later global default changes from hijacking pinned conversations.
+  - Raised `MAX_CHAT_OVERRIDES` to `250` and added `protectedKey` support to `sanitizeChatOverridesMap()` so the active conversation is never evicted by LRU truncation.
+- **Tab-Local `/app` Landing Isolation, Gem Migration & Merge-Safe Pruning (`content.js`, `src/model-guard.js`)**:
+  - Kept ephemeral `/app` (`landing`) overrides strictly tab-local in memory instead of writing `landing` into shared `chrome.storage.local`, stopping concurrent tabs from leaking drafts into fresh chats or deleting each other's `/app` picks; both `/app` → `/app/<id>` and `/gem/<gemId>` → `/gem/<gemId>/<chatId>` migrate and persist atomically on first message.
+  - Replaced blind full-map override writes during global toggle-off pruning with targeted `pruneFields` merge writes (`saveChatOverrides`), preserving other tabs' per-chat model settings and in-flight writes.
+  - Added dual-channel `pointerdown` + `click` + `keydown` native model/thinking-level capture (600ms dedup) plus `MAT-DIALOG-CONTAINER` / `[role="dialog"]` menu recognition, and scoped `GMAH_APPLY_SETTINGS` model re-checks to effective per-chat changes.
+- **Summarize & Handoff Full Settings Inheritance Without Polluting Global Defaults (`src/handoff-flow.js`, `src/model-guard.js`)**:
+  - `navigateToFreshChatForHandoff()` now packages the source chat's per-chat model, thinking level, toggles, `handoffMode`, and `handoffMcpName` into one-shot `inheritedChatOverride` (excluding `emergencyStopped`).
+  - `applyHandoffInheritedOverride()` applies those settings strictly to the new handoff chat (respecting global OFF switches and leaving `globalSettings` untouched), aligns both model and thinking level via `stepModelGuard(..., { bypassDefer: true })` before sending the handoff prompt, and migrates them to `chat:<newId>` while normal manually opened `/app` chats cleanly follow global defaults.
+- **Verification**: Added regression suites covering explicit pinning, multi-tab `/app` isolation, Gem migration, LRU protection, targeted `pruneFields`, dialog menus, and full handoff inheritance; verified **222/222** passing automated tests and rebuilt `v5.1.1` store and manual-install packages.
+
+---
+
 ## [5.1.0] - 2026-12-19
 
 ### ✨ New Model Support (`4 Helium`) & Accurate Auto-Discovery of Live Native Gemini Models (`defaults.js`, `src/model-guard.js`, `content.js`, `hud.js`, `hud.css`, `popup.html`, `popup.js`, `popup.css`, `manifest.json`, `tests/test_model_lock.js`)

@@ -6,7 +6,7 @@
   const CHAT_OVERRIDES_KEY = 'gmah_chat_overrides_v1';
   const DISCOVERED_MODELS_KEY = 'gmah_discovered_models_v1';
   const SETTINGS_VERSION = 15;
-  const MAX_CHAT_OVERRIDES = 100;
+  const MAX_CHAT_OVERRIDES = 250;
   const GITHUB_REPO_URL = 'https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper';
 
   const ANTI_BOT_KEYWORDS = [
@@ -800,9 +800,9 @@
     'zh-CN': {
       langLabel: '简体',
       hudTitle: 'MCP 助手',
-      betaBadge: '5.1.0',
-      betaBadgeTitle: '正式发布版 (5.1.0)',
-      hudTitleTip: '按住左键拖拽 · 点击标题折叠展开 · 5.1.0',
+      betaBadge: '5.1.1',
+      betaBadgeTitle: '正式发布版 (5.1.1)',
+      hudTitleTip: '按住左键拖拽 · 点击标题折叠展开 · 5.1.1',
       minBtnTitle: '最小化 / 展开',
       themeToggleToLight: '切换浅色模式',
       themeToggleToDark: '切换深色模式',
@@ -881,7 +881,7 @@
       inspectAddedAllow: '已加允许 ✓',
       inspectAddCont: '+继续词',
       inspectAddedCont: '已加继续 ✓',
-      logReady: '🚀 Gemini MCP Auto Helper 5.1.0 已就绪',
+      logReady: '🚀 Gemini MCP Auto Helper 5.1.1 已就绪',
       logClickedAllow: '✅ 自动点击[{tag}]：「{label}」',
       logRetriedAllow: '🔁 后台重试点击允许：「{label}」 ({attempt}/{max})',
       logClickedContinue: '▶️ 自动点击继续：「{label}」 ({task}/{max})',
@@ -913,7 +913,7 @@
       tagSingleAllow: '允许',
       popupTitle: 'Gemini MCP 助手',
       popupSubtitle: '后台自动允许 · 无推荐自动续接 · 预设模型锁定',
-      popupBetaNotice: '✅ 正式发布版 (5.1.0)',
+      popupBetaNotice: '✅ 正式发布版 (5.1.1)',
       popupMasterTitle: '总开关',
       popupThemeLight: '浅色模式',
       popupThemeDark: '深色模式',
@@ -1312,9 +1312,9 @@
     'zh-TW': {
       langLabel: '繁體',
       hudTitle: 'MCP 助手',
-      betaBadge: '5.1.0',
-      betaBadgeTitle: '正式發布版 (5.1.0)',
-      hudTitleTip: '按住左鍵拖曳 · 點擊標題折疊展開 · 5.1.0',
+      betaBadge: '5.1.1',
+      betaBadgeTitle: '正式發布版 (5.1.1)',
+      hudTitleTip: '按住左鍵拖曳 · 點擊標題折疊展開 · 5.1.1',
       minBtnTitle: '最小化 / 展開',
       themeToggleToLight: '切換淺色模式',
       themeToggleToDark: '切換深色模式',
@@ -1393,7 +1393,7 @@
       inspectAddedAllow: '已加允許 ✓',
       inspectAddCont: '+繼續詞',
       inspectAddedCont: '已加繼續 ✓',
-      logReady: '🚀 Gemini MCP Auto Helper 5.1.0 已就緒',
+      logReady: '🚀 Gemini MCP Auto Helper 5.1.1 已就緒',
       logClickedAllow: '✅ 自動點擊[{tag}]：「{label}」',
       logRetriedAllow: '🔁 背景重試點擊允許：「{label}」 ({attempt}/{max})',
       logClickedContinue: '▶️ 自動點擊繼續：「{label}」 ({task}/{max})',
@@ -1425,7 +1425,7 @@
       tagSingleAllow: '允許',
       popupTitle: 'Gemini MCP 助手',
       popupSubtitle: '背景自動允許 · 無推薦自動續接 · 預設模型鎖定',
-      popupBetaNotice: '✅ 正式發布版 (5.1.0)',
+      popupBetaNotice: '✅ 正式發布版 (5.1.1)',
       popupMasterTitle: '總開關',
       popupThemeLight: '淺色模式',
       popupThemeDark: '深色模式',
@@ -1824,9 +1824,9 @@
     en: {
       langLabel: 'EN',
       hudTitle: 'MCP Helper',
-      betaBadge: '5.1.0',
-      betaBadgeTitle: 'Stable Release (5.1.0)',
-      hudTitleTip: 'Hold & drag to move · Click title to collapse · 5.1.0',
+      betaBadge: '5.1.1',
+      betaBadgeTitle: 'Stable Release (5.1.1)',
+      hudTitleTip: 'Hold & drag to move · Click title to collapse · 5.1.1',
       minBtnTitle: 'Minimize / Expand',
       themeToggleToLight: 'Switch to Light Mode',
       themeToggleToDark: 'Switch to Dark Mode',
@@ -1905,7 +1905,7 @@
       inspectAddedAllow: 'Added ✓',
       inspectAddCont: '+Continue',
       inspectAddedCont: 'Added ✓',
-      logReady: '🚀 Gemini MCP Auto Helper 5.1.0 ready',
+      logReady: '🚀 Gemini MCP Auto Helper 5.1.1 ready',
       logClickedAllow: '✅ Auto-clicked [{tag}]: "{label}"',
       logRetriedAllow: '🔁 Background retry Allow: "{label}" ({attempt}/{max})',
       logClickedContinue: '▶️ Auto-clicked Continue: "{label}" ({task}/{max})',
@@ -1937,7 +1937,7 @@
       tagSingleAllow: 'Allow',
       popupTitle: 'Gemini MCP Helper',
       popupSubtitle: 'True BG Run · Missing-Chip Auto-Send · Preset Model Lock',
-      popupBetaNotice: '✅ Stable Release (5.1.0)',
+      popupBetaNotice: '✅ Stable Release (5.1.1)',
       popupMasterTitle: 'Master Switch',
       popupThemeLight: 'Light',
       popupThemeDark: 'Dark',
@@ -2336,9 +2336,9 @@
     ja: {
       langLabel: '日本語',
       hudTitle: 'MCP ヘルパー',
-      betaBadge: '5.1.0',
-      betaBadgeTitle: '正式リリース版 (5.1.0)',
-      hudTitleTip: '左押下ドラッグで移動 · クリックで開閉 · 5.1.0',
+      betaBadge: '5.1.1',
+      betaBadgeTitle: '正式リリース版 (5.1.1)',
+      hudTitleTip: '左押下ドラッグで移動 · クリックで開閉 · 5.1.1',
       minBtnTitle: '最小化 / 展開',
       themeToggleToLight: 'ライトモードへ切替',
       themeToggleToDark: 'ダークモードへ切替',
@@ -2417,7 +2417,7 @@
       inspectAddedAllow: '追加済 ✓',
       inspectAddCont: '+続行語',
       inspectAddedCont: '追加済 ✓',
-      logReady: '🚀 Gemini MCP Auto Helper 5.1.0 準備完了',
+      logReady: '🚀 Gemini MCP Auto Helper 5.1.1 準備完了',
       logClickedAllow: '✅ 自動クリック[{tag}]: 「{label}」',
       logRetriedAllow: '🔁 バックグラウンド再試行(許可): 「{label}」 ({attempt}/{max})',
       logClickedContinue: '▶️ 自動続行クリック: 「{label}」 ({task}/{max})',
@@ -2449,7 +2449,7 @@
       tagSingleAllow: '許可',
       popupTitle: 'Gemini MCP ヘルパー',
       popupSubtitle: 'バックグラウンド対応 · 候補欠落時の自動送信 · プリセット固定',
-      popupBetaNotice: '✅ 正式リリース版 (5.1.0)',
+      popupBetaNotice: '✅ 正式リリース版 (5.1.1)',
       popupMasterTitle: 'マスタースイッチ',
       popupThemeLight: 'ライト',
       popupThemeDark: 'ダーク',
@@ -4445,7 +4445,7 @@
     return false;
   }
 
-  function sanitizeChatOverridesMap(raw, maxEntries) {
+  function sanitizeChatOverridesMap(raw, maxEntries, protectedKey) {
     const cap = typeof maxEntries === 'number' && maxEntries > 0 ? Math.round(maxEntries) : MAX_CHAT_OVERRIDES;
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
     const entries = [];
@@ -4456,7 +4456,13 @@
       entries.push([key, cleaned]);
     }
     if (entries.length > cap) {
-      entries.sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0));
+      entries.sort((a, b) => {
+        if (protectedKey) {
+          if (a[0] === protectedKey) return -1;
+          if (b[0] === protectedKey) return 1;
+        }
+        return (b[1].updatedAt || 0) - (a[1].updatedAt || 0);
+      });
       entries.length = cap;
     }
     const out = {};

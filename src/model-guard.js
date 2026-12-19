@@ -1894,8 +1894,14 @@
       if (tag === 'BUTTON') return false;
       const role = (node.getAttribute && node.getAttribute('role') || '').toLowerCase();
       if (MENU_ITEM_ROLE_SET.has(role)) return false;
-      if (tag === 'BARD-MODE-SWITCHER-MENU' || tag === 'MAT-BOTTOM-SHEET-CONTAINER') return true;
-      if (role === 'menu' || role === 'listbox') return true;
+      if (
+        tag === 'BARD-MODE-SWITCHER-MENU' ||
+        tag === 'MAT-BOTTOM-SHEET-CONTAINER' ||
+        tag === 'MAT-DIALOG-CONTAINER'
+      ) {
+        return true;
+      }
+      if (role === 'menu' || role === 'listbox' || role === 'dialog') return true;
       const testId = (node.getAttribute && node.getAttribute('data-test-id') || '').toLowerCase();
       if (
         !testId.includes('button') &&
@@ -2789,7 +2795,8 @@
       return bestLevelOpt;
     }
 
-    stepModelGuard(now, turns, searchRoots) {
+    stepModelGuard(now, turns, searchRoots, guardOpts) {
+      const bypassDefer = Boolean(guardOpts && guardOpts.bypassDefer);
       const info = this.detectCurrentModelInfo(searchRoots);
       const switcher = info.switcher;
       const isManualActive = Boolean(this.modelGuard && this.modelGuard.manual);
@@ -2823,7 +2830,7 @@
       }
 
       // Protect active foreground typing / screen clicking from being interrupted by automatic model switching
-      if (!isManualActive && this.shouldDeferAutoModelSwitch(now, searchRoots)) {
+      if (!isManualActive && !bypassDefer && this.shouldDeferAutoModelSwitch(now, searchRoots)) {
         if (this.modelGuard && !this.modelGuard.manual) {
           this.modelGuard = null;
           if (
@@ -3016,7 +3023,7 @@
                 mg.phaseAt = now;
                 mg.chosenTitle = matchedTitle;
                 mg.mainMenuContainer = openMenu.container;
-                return this.stepModelGuard(now, turns, searchRoots);
+                return this.stepModelGuard(now, turns, searchRoots, guardOpts);
               }
               // 2) Inline thinking-level option rendered directly in the main menu
               const levelOpt = this.findBestThinkingLevelOption(
@@ -3237,7 +3244,7 @@
                 mg.phase = 'selecting_thinking';
                 mg.phaseAt = now;
                 mg.mainMenuContainer = info.openMenu ? info.openMenu.container : null;
-                return this.stepModelGuard(now, turns, searchRoots);
+                return this.stepModelGuard(now, turns, searchRoots, guardOpts);
               }
               if (info.openMenu && info.openMenu.options) {
                 const bestLvl = this.findBestThinkingLevelOption(info.openMenu.options, targetThinkingLevel, mg.optionEl);
@@ -3900,7 +3907,7 @@
 
       // Typing & click-to-write protection (delegates to unified shouldDeferAutoModelSwitch
       // so passive empty composer autofocus does not permanently block model locking)
-      if (!isManualActive && this.shouldDeferAutoModelSwitch(now, searchRoots)) {
+      if (!isManualActive && !bypassDefer && this.shouldDeferAutoModelSwitch(now, searchRoots)) {
         this.modelMismatchActive = Boolean(!switcher.isGeneric);
         return null;
       }
@@ -3966,7 +3973,7 @@
           inspectOnly: false,
           triggerEl: switcher.el
         };
-        return this.stepModelGuard(now, turns, searchRoots);
+        return this.stepModelGuard(now, turns, searchRoots, guardOpts);
       }
 
       if (switcher.disabled) {

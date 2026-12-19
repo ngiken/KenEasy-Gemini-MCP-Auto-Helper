@@ -2933,6 +2933,158 @@ function runTests(test) {
       ['Auto', '4 Hydrogen', '4 Helium', '4 Neon', '4 Krypton', 'Orion']
     );
   });
+
+  // =========================================================================
+  // 20. Per-Chat Model Pinning, Multi-Tab /app Isolation & Protected Eviction
+  // =========================================================================
+  test('per-chat model lock stability: explicit pinning survives global changes, /app drafts stay tab-local, Gem chats migrate & active chat is never evicted', () => {
+    // 1. Explicitly pinning a model equal to current global default survives later global default changes!
+    {
+      const { doc, win } = createEnv(`${GEMINI_ORIGIN}/app/chat-pin-1`);
+      let now = 100000;
+      const engine = new GmahEngine({
+        doc,
+        win,
+        now: () => now,
+        settings: {
+          enabled: true,
+          modelLockEnabled: true,
+          preferredModel: '4 Hydrogen',
+          preferredThinkingLevel: 'High'
+        }
+      });
+
+      // User explicitly sets THIS chat to '4 Hydrogen' + 'High' (same as current global)
+      engine.updateChatOverride({ preferredModel: '4 Hydrogen', preferredThinkingLevel: 'High' }, true);
+      assert.strictEqual(engine.chatOverrides['chat:chat-pin-1'].preferredModel, '4 Hydrogen');
+      assert.strictEqual(engine.chatOverrides['chat:chat-pin-1'].preferredThinkingLevel, 'High');
+
+      // Later user changes Global default to '4 Neon' + 'Medium' -> Chat 1 MUST stay pinned to '4 Hydrogen' + 'High'!
+      engine.updateSettings({ preferredModel: '4 Neon', preferredThinkingLevel: 'Medium' }, false);
+      assert.strictEqual(engine.settings.preferredModel, '4 Hydrogen', 'Pinned chat must NOT drift to new global default model');
+      assert.strictEqual(engine.settings.preferredThinkingLevel, 'High', 'Pinned chat must NOT drift to new global thinking level');
+
+      // An untouched new chat cleanly inherits the updated Global default ('4 Neon' + 'Medium')
+      win.location.href = `${GEMINI_ORIGIN}/app/chat-fresh-2`;
+      engine.onConversationChange(win.location.href);
+      assert.strictEqual(engine.settings.preferredModel, '4 Neon');
+      assert.strictEqual(engine.settings.preferredThinkingLevel, 'Medium');
+    }
+
+    // 2. Multi-tab /app landing isolation: Tab 1's /app draft stays strictly tab-local, never leaks to Tab 2,
+    //    never gets wiped by Tab 2's storage updates, and migrates to /app/<newId> on first message!
+    {
+      const env1 = createEnv(`${GEMINI_ORIGIN}/app`);
+      const env2 = createEnv(`${GEMINI_ORIGIN}/app`);
+      let sharedOverrides = {};
+      let tab1Saves = [];
+      let now = 200000;
+
+      const tab1 = new GmahEngine({
+        doc: env1.doc,
+        win: env1.win,
+        now: () => now,
+        settings: { enabled: true, modelLockEnabled: true, preferredModel: '4 Neon' },
+        onChatOverridesSave: (map, meta) => {
+          tab1Saves.push({ map: JSON.parse(JSON.stringify(map)), meta });
+          if (meta && meta.conversationKey && meta.conversationKey !== 'landing') {
+            sharedOverrides = Object.assign({}, sharedOverrides, { [meta.conversationKey]: meta.override });
+          }
+        }
+      });
+
+      // Tab 1 on /app picks '4 Helium' -> stays tab-local, NOT written to shared storage!
+      tab1.updateChatOverride({ preferredModel: '4 Helium', preferredThinkingLevel: 'XHigh' }, true);
+      assert.strictEqual(tab1.settings.preferredModel, '4 Helium');
+      assert.strictEqual(tab1Saves.length, 0, 'Ephemeral /app landing draft must NOT write to shared cross-tab storage');
+      assert.strictEqual(sharedOverrides.landing, undefined);
+
+      // Tab 2 opens /app from shared storage -> cleanly uses Global default '4 Neon'
+      const tab2 = new GmahEngine({
+        doc: env2.doc,
+        win: env2.win,
+        now: () => now,
+        settings: { enabled: true, modelLockEnabled: true, preferredModel: '4 Neon' },
+        chatOverrides: sharedOverrides
+      });
+      assert.strictEqual(tab2.settings.preferredModel, '4 Neon', 'New /app tab must use Global default, not Tab 1 draft');
+
+      // Tab 2 writes an unrelated chat override & broadcasts storage.onChanged -> Tab 1's local /app draft MUST survive!
+      sharedOverrides['chat:otherTabChat'] = { preferredModel: '4 Carbon', updatedAt: now + 100 };
+      tab1.setChatOverridesMap(sharedOverrides);
+      assert.strictEqual(tab1.settings.preferredModel, '4 Helium', 'Cross-tab storage sync must NOT wipe Tab 1 local /app draft');
+      assert.strictEqual(tab1.settings.preferredThinkingLevel, 'XHigh');
+
+      // Tab 1 sends its first message -> /app/chat-t1 -> migrates local draft to persisted 'chat:chat-t1'!
+      env1.win.location.href = `${GEMINI_ORIGIN}/app/chat-t1`;
+      tab1.onConversationChange(env1.win.location.href);
+      assert.strictEqual(tab1.conversationKey, 'chat:chat-t1');
+      assert.strictEqual(tab1.settings.preferredModel, '4 Helium');
+      assert.strictEqual(tab1.settings.preferredThinkingLevel, 'XHigh');
+      assert.strictEqual(tab1.chatOverrides.landing, undefined);
+      assert.strictEqual(tab1Saves.length, 1);
+      assert.strictEqual(tab1Saves[0].meta.conversationKey, 'chat:chat-t1');
+      assert.strictEqual(tab1Saves[0].meta.override.preferredModel, '4 Helium');
+    }
+
+    // 3. Gem fresh chat migration (/gem/<gemId> -> /gem/<gemId>/<chatId>)
+    {
+      const { doc, win } = createEnv(`${GEMINI_ORIGIN}/gem/coding-bot`);
+      let lastMeta = null;
+      const engine = new GmahEngine({
+        doc,
+        win,
+        settings: { enabled: true, modelLockEnabled: true, preferredModel: '4 Neon' },
+        onChatOverridesSave: (_map, meta) => { lastMeta = meta; }
+      });
+      engine.updateChatOverride({ preferredModel: '4 Carbon' }, true);
+      assert.strictEqual(engine.conversationKey, 'gem:coding-bot');
+      win.location.href = `${GEMINI_ORIGIN}/gem/coding-bot/thread-77`;
+      engine.onConversationChange(win.location.href);
+      assert.strictEqual(engine.conversationKey, 'gem:coding-bot:thread-77');
+      assert.strictEqual(engine.settings.preferredModel, '4 Carbon');
+      assert.strictEqual(lastMeta.conversationKey, 'gem:coding-bot:thread-77');
+      assert.strictEqual(lastMeta.removedKey, 'gem:coding-bot');
+    }
+
+    // 4. Protected key eviction guard (>250 overrides never evicts active conversation) + pruneFields precision + dialog menu capture
+    {
+      const huge = {};
+      huge['chat:active-old'] = { preferredModel: '4 Helium', updatedAt: 1 };
+      for (let i = 0; i < 280; i++) {
+        huge[`chat:newer-${i}`] = { preferredModel: '4 Carbon', updatedAt: 1000 + i };
+      }
+      const sanitized = D.sanitizeChatOverridesMap(huge, undefined, 'chat:active-old');
+      assert.strictEqual(Object.keys(sanitized).length, D.MAX_CHAT_OVERRIDES);
+      assert.ok(sanitized['chat:active-old'], 'Active conversation override must NEVER be evicted by LRU cap');
+      assert.strictEqual(sanitized['chat:active-old'].preferredModel, '4 Helium');
+
+      // Global disable passes targeted pruneFields metadata (never blind full-map overwrite)
+      const { doc, win } = createEnv(`${GEMINI_ORIGIN}/app/prune-check`);
+      let pruneMeta = null;
+      const engine = new GmahEngine({
+        doc,
+        win,
+        settings: { enabled: true, silentAudioKeepalive: true, modelLockEnabled: true, preferredModel: '4 Neon' },
+        chatOverrides: {
+          'chat:prune-check': { silentAudioKeepalive: true, preferredModel: '4 Helium', updatedAt: 500 }
+        },
+        onChatOverridesSave: (_m, meta) => { pruneMeta = meta; }
+      });
+      engine.updateSettings({ silentAudioKeepalive: false }, true);
+      assert.ok(pruneMeta && Array.isArray(pruneMeta.pruneFields) && pruneMeta.pruneFields.includes('silentAudioKeepalive'));
+      assert.strictEqual(engine.settings.preferredModel, '4 Helium', 'Pruning silentAudioKeepalive must preserve per-chat preferredModel');
+
+      // Dialog-hosted model menu (mat-dialog-container / role="dialog") is captured cleanly
+      const dialog = doc.createElement('mat-dialog-container', { attrs: { role: 'dialog' } });
+      const opt1 = doc.createElement('button', { attrs: { role: 'menuitemradio' }, text: '4 Hydrogen' });
+      const opt2 = doc.createElement('button', { attrs: { role: 'menuitemradio' }, text: '4 Helium' });
+      dialog.appendChild(opt1);
+      dialog.appendChild(opt2);
+      doc.body.appendChild(dialog);
+      assert.strictEqual(extractUserSelectedModelFromEvent({ isTrusted: true, target: opt2 }, doc, win), '4 Helium');
+    }
+  });
 }
 
 module.exports = { runTests };

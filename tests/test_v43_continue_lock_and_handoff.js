@@ -1188,6 +1188,218 @@ function runTests(test) {
       assert.strictEqual(branchBtn.clicks, 1);
     }
   });
+
+  // =========================================================================
+  // 8. Summarize & Handoff inherits source chat settings WITHOUT polluting Global Default
+  // =========================================================================
+  test('feature #8: handoff fresh chat inherits per-chat model, thinking level & toggles, aligns before sending, and keeps global defaults clean', () => {
+    const env = createFakeEnv(`${ORIGIN}/app/old-helium-chat`);
+    let activeModel = 'Hydrogen';
+    let activeLevel = 'Medium';
+    let mainMenu = null;
+    let subMenu = null;
+
+    const switcherWrap = new FakeElement('bard-mode-switcher');
+    const triggerBtn = new FakeElement('button', {
+      className: 'input-area-switch',
+      attrs: { 'data-test-id': 'bard-mode-menu-button', 'aria-haspopup': 'menu', 'aria-expanded': 'false' },
+      text: `${activeModel} ${activeLevel}`
+    });
+    switcherWrap.appendChild(triggerBtn);
+    env.body.appendChild(switcherWrap);
+
+    const closeMenus = () => {
+      if (subMenu && subMenu.parentNode) subMenu.remove();
+      if (mainMenu && mainMenu.parentNode) mainMenu.remove();
+      subMenu = null;
+      mainMenu = null;
+      triggerBtn.setAttribute('aria-expanded', 'false');
+    };
+
+    const openSubmenu = (subTrig) => {
+      if (subMenu && subMenu.parentNode) subMenu.remove();
+      subMenu = new FakeElement('div', {
+        id: 'handoff-think-sub',
+        className: 'mat-mdc-menu-panel',
+        attrs: { role: 'menu' }
+      });
+      subTrig.setAttribute('aria-controls', 'handoff-think-sub');
+      for (const lvl of ['Low', 'Medium', 'High', 'XHigh']) {
+        const b = new FakeElement('button', {
+          className: 'mat-mdc-menu-item',
+          attrs: { role: 'menuitemradio', 'aria-checked': lvl === activeLevel ? 'true' : 'false' },
+          text: lvl
+        });
+        b.addEventListener('click', () => {
+          activeLevel = lvl;
+          triggerBtn.textContent = `${activeModel} ${activeLevel}`;
+          closeMenus();
+        });
+        subMenu.appendChild(b);
+      }
+      env.body.appendChild(subMenu);
+    };
+
+    const openMainMenu = () => {
+      closeMenus();
+      triggerBtn.setAttribute('aria-expanded', 'true');
+      mainMenu = new FakeElement('bard-mode-switcher-menu', {
+        className: 'mat-mdc-menu-panel',
+        attrs: { role: 'menu' }
+      });
+      for (const m of [
+        { key: 'Hydrogen', label: '4 Hydrogen' },
+        { key: 'Helium', label: '4 Helium' },
+        { key: 'Neon', label: '4 Neon' }
+      ]) {
+        const b = new FakeElement('button', {
+          className: 'mat-mdc-menu-item bard-mode-list-button',
+          attrs: { role: 'menuitemradio', 'aria-checked': m.key === activeModel ? 'true' : 'false' },
+          text: m.label
+        });
+        b.addEventListener('click', () => {
+          activeModel = m.key;
+          triggerBtn.textContent = `${activeModel} ${activeLevel}`;
+          closeMenus();
+        });
+        mainMenu.appendChild(b);
+      }
+      const subTrig = new FakeElement('button', {
+        className: 'mat-mdc-menu-item mat-mdc-menu-item-submenu-trigger',
+        attrs: { role: 'menuitem', 'aria-haspopup': 'menu' },
+        text: 'Thinking level'
+      });
+      subTrig.addEventListener('click', () => openSubmenu(subTrig));
+      mainMenu.appendChild(subTrig);
+      env.body.appendChild(mainMenu);
+    };
+
+    triggerBtn.addEventListener('click', () => {
+      if (mainMenu) closeMenus();
+      else openMainMenu();
+    });
+
+    const inputEl = new FakeElement('div', {
+      className: 'ql-editor',
+      contenteditable: 'true',
+      role: 'textbox',
+      attrs: { 'aria-label': 'Enter a prompt' }
+    });
+    const sendBtn = new FakeElement('button', { className: 'send-button', ariaLabel: 'Send message' });
+    env.body.appendChild(inputEl);
+    env.body.appendChild(sendBtn);
+
+    let now = 800000;
+    let savedNewChatMeta = null;
+    const engine = new GmahEngine({
+      doc: env.doc,
+      win: env.win,
+      now: () => now,
+      settings: {
+        enabled: true,
+        autoContinue: true,
+        modelLockEnabled: true,
+        preferredModel: '4 Neon',
+        preferredThinkingLevel: 'Medium',
+        silentAudioKeepalive: false,
+        handoffMode: 'semi',
+        humanPacingEnabled: false
+      },
+      chatOverrides: {
+        'chat:old-helium-chat': {
+          preferredModel: '4 Helium',
+          preferredThinkingLevel: 'XHigh',
+          handoffMode: 'auto',
+          handoffMcpName: 'Desktop Commander',
+          silentAudioKeepalive: true, // global is false -> must NOT resurrect on new chat!
+          emergencyStopped: true, // emergencyStopped must NEVER carry over to fresh chat!
+          updatedAt: now - 1000
+        }
+      },
+      onChatOverridesSave: (_map, meta) => { savedNewChatMeta = meta; }
+    });
+
+    // Clear emergency stop on old chat only to trigger handoff navigation cleanly
+    engine.clearBreaker();
+    engine.chatOverrides['chat:old-helium-chat'].emergencyStopped = true;
+    engine.navigateToFreshChatForHandoff(
+      '=== HANDOFF START ===\n1. Done.\n2. Next step.\n=== HANDOFF END ===',
+      'Desktop Commander',
+      true
+    );
+
+    const payload = engine.pendingNewChatHandoff;
+    assert.ok(payload && payload.inheritedChatOverride, 'Handoff payload must carry inheritedChatOverride');
+    assert.strictEqual(payload.inheritedChatOverride.preferredModel, '4 Helium');
+    assert.strictEqual(payload.inheritedChatOverride.preferredThinkingLevel, 'XHigh');
+    assert.strictEqual(payload.inheritedChatOverride.handoffMode, 'auto');
+    assert.strictEqual(payload.inheritedChatOverride.handoffMcpName, 'Desktop Commander');
+    assert.strictEqual(payload.inheritedChatOverride.emergencyStopped, undefined, 'emergencyStopped must NEVER be copied into fresh chat');
+
+    // Simulate landing on fresh /app chat (where Gemini auto-focuses the empty composer AND starts on Hydrogen Medium!)
+    env.win.location.href = `${ORIGIN}/app`;
+    env.doc.activeElement = inputEl;
+    engine.onConversationChange(`${ORIGIN}/app`);
+    engine.markPromptSentGuard(now, 8000); // Even with recent send guard active, handoff alignment must NOT stall!
+
+    // Step 1: Applies inherited override (4 Helium · XHigh, handoffMode='auto', respects global silentAudioKeepalive=false)
+    //         and immediately opens model menu to switch Hydrogen -> 4 Helium BEFORE sending handoff!
+    const rOpen = engine.scanOnce();
+    assert.strictEqual(rOpen.action, 'model_switch_open');
+    assert.strictEqual(engine.settings.preferredModel, '4 Helium');
+    assert.strictEqual(engine.settings.preferredThinkingLevel, 'XHigh');
+    assert.strictEqual(engine.settings.handoffMode, 'auto');
+    assert.strictEqual(engine.settings.handoffMcpName, 'Desktop Commander');
+    assert.strictEqual(engine.settings.silentAudioKeepalive, false, 'Must respect global silentAudioKeepalive=false (never resurrect global OFF)');
+    assert.strictEqual(engine.globalSettings.preferredModel, '4 Neon', 'Global default model MUST remain untouched');
+    assert.strictEqual(engine.globalSettings.preferredThinkingLevel, 'Medium', 'Global default thinking level MUST remain untouched');
+    assert.strictEqual(sendBtn.clicks, 0, 'Must NOT send handoff before aligning inherited model');
+
+    // Step 2: Selects 4 Helium
+    now += 400;
+    const rSel = engine.scanOnce();
+    assert.strictEqual(rSel.action, 'model_switch_select');
+    assert.strictEqual(activeModel, 'Helium');
+
+    // Step 3: Re-opens menu for XHigh thinking level
+    now += 600;
+    assert.strictEqual(engine.scanOnce().action, 'model_switch_open');
+    now += 400;
+    assert.strictEqual(engine.scanOnce().action, 'model_switch_thinking_open');
+    now += 400;
+    assert.strictEqual(engine.scanOnce().action, 'model_switch_thinking_level');
+    assert.strictEqual(activeLevel, 'XHigh');
+    now += 600;
+    assert.strictEqual(engine.scanOnce().action, 'model_switched');
+
+    // Step 4: Now that fresh chat is on Helium XHigh, handoff injects & sends cleanly!
+    now += 300;
+    const rMention = engine.scanOnce();
+    assert.strictEqual(rMention.action, 'handoff_mention_type');
+    now += 1000;
+    const rSent = engine.scanOnce();
+    assert.strictEqual(rSent.action, 'handoff_new_chat_sent');
+    assert.strictEqual(sendBtn.clicks, 1);
+
+    // Step 5: Gemini assigns fresh chat URL /app/new-helium-99 -> inherited settings migrate & persist to chat:new-helium-99!
+    env.win.location.href = `${ORIGIN}/app/new-helium-99`;
+    engine.onConversationChange(`${ORIGIN}/app/new-helium-99`);
+    assert.strictEqual(engine.conversationKey, 'chat:new-helium-99');
+    assert.strictEqual(engine.settings.preferredModel, '4 Helium');
+    assert.strictEqual(engine.settings.preferredThinkingLevel, 'XHigh');
+    assert.strictEqual(engine.settings.handoffMode, 'auto');
+    assert.strictEqual(engine.settings.handoffMcpName, 'Desktop Commander');
+    assert.ok(savedNewChatMeta && savedNewChatMeta.conversationKey === 'chat:new-helium-99');
+    assert.strictEqual(savedNewChatMeta.override.preferredModel, '4 Helium');
+
+    // Step 6: Meanwhile, manually opening a normal brand-new /app chat (NOT via handoff) still uses clean Global default!
+    env.win.location.href = `${ORIGIN}/app`;
+    engine.onConversationChange(`${ORIGIN}/app`);
+    assert.strictEqual(engine.conversationKey, 'landing');
+    assert.strictEqual(engine.settings.preferredModel, '4 Neon', 'Manual new chat must cleanly follow Global default');
+    assert.strictEqual(engine.settings.preferredThinkingLevel, 'Medium');
+    assert.strictEqual(engine.settings.handoffMode, 'semi');
+  });
 }
 
 module.exports = { runTests };

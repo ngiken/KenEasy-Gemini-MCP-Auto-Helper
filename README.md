@@ -21,7 +21,7 @@
   </p>
 
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-v5.1.0-16a34a?logo=googlechrome&logoColor=white">
+    <img alt="Version" src="https://img.shields.io/badge/version-v5.1.1-16a34a?logo=googlechrome&logoColor=white">
     <img alt="Manifest" src="https://img.shields.io/badge/manifest-v3-00aeec">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-27c499">
   </p>
@@ -50,11 +50,11 @@ Running multi-step coding or MCP workflows in Google Gemini usually means babysi
 
 👉 **[Install directly from Chrome Web Store](https://chromewebstore.google.com/detail/keneasy-gemini-mcp-auto-h/dbhnboponfjmdpmkdnbbkdnibghhgmga?hl=zh_CN)** — One click to install, automatic updates, no manual setup required.
 
-### Option 2: Manual Install (Developer Mode · v5.1.0)
+### Option 2: Manual Install (Developer Mode · v5.1.1)
 
 1. **Download & unzip** the latest release:
-   - **[Download v5.1.0 Manual Install Bundle (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.1.0/KenEasy-Gemini-MCP-Auto-Helper-v5.1.0-manual-install.zip)**
-   - [Download Clean Extension Zip (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.1.0/KenEasy-Gemini-MCP-Auto-Helper-v5.1.0-store.zip)
+   - **[Download v5.1.1 Manual Install Bundle (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.1.1/KenEasy-Gemini-MCP-Auto-Helper-v5.1.1-manual-install.zip)**
+   - [Download Clean Extension Zip (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.1.1/KenEasy-Gemini-MCP-Auto-Helper-v5.1.1-store.zip)
 2. Open **`chrome://extensions/`** (or **`edge://extensions/`**), enable **Developer mode** (top-right), and click **Load unpacked**.
 3. Select the extracted folder containing `manifest.json`, then open or refresh **Google Gemini**.
 
@@ -143,11 +143,11 @@ Use the language button (`EN / 简体 / 繁體 / 日本語`) and theme icon (`�
 
 ---
 
-## What's New in v5.1.0
+## What's New in v5.1.1
 
-- **New Model Support (`4 Helium`) & Future Codename Matching**: Added `4 Helium` (with full `Low / Medium / High / XHigh` thinking levels) and upgraded model matching to support future `<version> <codename>` Gemini releases automatically without hardcoding.
-- **Accurate, Pollution-Free Live Model Auto-Discovery**: Passively syncs verified available models from Gemini's native model picker (and supports one-click **Detect** refresh in both HUD and Popup), handling 2-line inverted menus, `NEW/Beta` badges, and deep Angular Material wrappers while strictly filtering icon text, upsell items, and MCP tool menus (`Desktop Commander`).
-- **Cross-Tab & Popup Live Sync**: Persists discovered models (`gmah_discovered_models_v1`) so newly added Gemini models automatically appear as selectable chips in both the floating HUD and Popup. Verified with **220/220** passing automated tests + real Chromium E2E checks.
+- **Explicit Per-Chat Model Pinning & Zero Global Drift**: Models and thinking levels explicitly selected for a conversation stay pinned even if they currently match Global Defaults, raised `MAX_CHAT_OVERRIDES` to 250 with active-chat LRU protection, and switched global toggle pruning to targeted field merges so concurrent tabs never overwrite each other's locked models.
+- **Tab-Local `/app` Isolation & Dual-Channel Native Capture**: Kept `/app` landing drafts strictly tab-local (preventing cross-tab leaks or resets) with atomic migration for both `/app -> /app/<id>` and `/gem/<gemId> -> /gem/<gemId>/<chatId>`, and added `pointerdown` + `click` + `keydown` capture plus dialog menu support so manual Gemini model switches are never missed.
+- **Summarize & Handoff Full Settings Inheritance**: Auto-summarize & fresh-chat handoff now inherits the source conversation's per-chat model, thinking level, toggles, `handoffMode`, and `@MCP` binding (excluding `emergencyStopped`), aligns model + thinking level before sending, and persists to the new chat ID — while normal manually opened `/app` chats cleanly follow Global Defaults. Verified with **222/222** passing automated tests.
 
 See the full release history in [CHANGELOG.md](CHANGELOG.md).
 
