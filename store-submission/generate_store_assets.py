@@ -1,5 +1,5 @@
 """
-Chrome Web Store v4.2.0 Real-UI Asset Generator for KenEasy Gemini MCP Auto Helper.
+Chrome Web Store v5.1.2 Real-UI Asset Generator for KenEasy Gemini MCP Auto Helper.
 Renders actual hud.js / hud.css / popup.html / popup.css in headless Chrome at 2x DPI,
 then downsamples to exact Chrome Web Store 24-bit RGB PNG dimensions:
   - 5 Screenshots: 1280x800
@@ -105,7 +105,7 @@ def build_popup_harness(theme='light'):
 (function() {{
   const theme = {theme!r};
   const globalSettings = {{
-    settingsVersion: 14,
+    settingsVersion: 15,
     language: 'en',
     theme: theme,
     enabled: true,
@@ -122,14 +122,20 @@ def build_popup_harness(theme='light'):
     errorBranchThreshold: 10,
     maxErrorBranchesPerTask: 2,
     backgroundMode: true,
+    bgStealthKeepalive: true,
+    cdpKeepaliveEnabled: false,
     preventTabDiscard: true,
     silentAudioKeepalive: true,
     onboardingCompleted: true,
     showHud: true,
     hudMinimized: false,
     modelLockEnabled: true,
-    preferredModel: '4 Neon',
+    preferredModel: '4 Helium',
     preferredThinkingLevel: 'High',
+    handoffMode: 'semi',
+    handoffTurnThreshold: 15,
+    handoffPressureThreshold: 75,
+    handoffMcpName: 'Desktop Commander',
     maxContinuesPerTask: 10,
     dailyContinueLimit: 0,
     continueCooldownMs: 4000,
@@ -159,8 +165,9 @@ def build_popup_harness(theme='light'):
     isNonChatPage: false,
     stallAlertActive: false,
     stallElapsedMs: 0,
-    detectedModel: '4 Neon',
+    detectedModel: '4 Helium',
     detectedThinkingLevel: 'High',
+    availableModels: ['Auto', '4 Hydrogen', '4 Helium', '4 Neon', '4 Carbon', '4 Argon'],
     circuitBreaker: {{ tripped: false, reasonCode: null, reason: '' }}
   }};
   window.chrome = {{
@@ -171,6 +178,7 @@ def build_popup_harness(theme='light'):
         get: function(_keys, cb) {{
           cb({{
             gmah_settings_v1: globalSettings,
+            gmah_discovered_models_v1: ['Auto', '4 Hydrogen', '4 Helium', '4 Neon', '4 Carbon', '4 Argon'],
             gmah_stats_v1: {{ date: dateKey, allowCount: 24, continueCount: 7 }}
           }});
         }},
@@ -266,7 +274,7 @@ def build_hud_harness(theme='light', panel=None, show_wait=False):
 
 
 def render_screenshot_1(icon_b64):
-    """1280x800: Real Gemini workspace + auto-approved MCP card + real mounted v4.2.0 HUD + Toast."""
+    """1280x800: Real Gemini workspace + auto-approved MCP card + real mounted v5.1.2 HUD + Toast."""
     html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -360,7 +368,7 @@ def render_screenshot_1(icon_b64):
     <div class="brand">
       <img src="{icon_b64}" alt="icon" />
       <div>
-        <div class="t-row"><h1>KenEasy Gemini MCP Auto Helper</h1><span class="v-pill">v4.2.0</span></div>
+        <div class="t-row"><h1>KenEasy Gemini MCP Auto Helper</h1><span class="v-pill">v5.1.2</span></div>
         <p class="sub">Auto-approve MCP permissions, auto-continue long tasks, and lock your Gemini 4 model.</p>
       </div>
     </div>
@@ -451,7 +459,7 @@ def render_screenshot_1(icon_b64):
 
 
 def render_screenshot_2(hud_light_b64, hud_dark_b64):
-    """1280x800: Real v4.2.0 Floating HUD in Light & Dark modes."""
+    """1280x800: Real v5.1.2 Floating HUD in Light & Dark modes."""
     html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -636,7 +644,7 @@ def render_screenshot_3(icon_b64):
 
 
 def render_screenshot_4(popup_light_b64, popup_dark_b64):
-    """1280x800: Real v4.2.0 660px 2-column Notion-style Popup in Light & Dark themes."""
+    """1280x800: Real v5.1.2 660px 2-column Notion-style Popup in Light & Dark themes."""
     html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -817,12 +825,12 @@ def render_screenshot_5(icon_b64):
     <div class="b-left">
       <img src="{icon_b64}" alt="icon" />
       <div>
-        <strong>KenEasy Gemini MCP Auto Helper · v4.2.0</strong>
+        <strong>KenEasy Gemini MCP Auto Helper · v5.1.2</strong>
         <span>Runs exclusively on Google Gemini pages · Open-source MIT License</span>
       </div>
     </div>
     <div class="b-stats">
-      <span><b>187/187</b> Automated Tests</span>
+      <span><b>222/222</b> Automated Tests</span>
       <span><b>20k-Node</b> Zero-Lag Engine</span>
       <span><b>4</b> Languages</span>
     </div>
@@ -868,7 +876,7 @@ def render_small_promo(icon_b64):
         <img src="{icon_b64}" alt="icon" />
         <span style="font-size:12px;font-weight:700;color:#93c5fd;letter-spacing:0.04em;">GOOGLE GEMINI</span>
       </div>
-      <span class="v">v4.2.0</span>
+      <span class="v">v5.1.2</span>
     </div>
     <h1>Gemini MCP<br>Auto Helper</h1>
     <p>Auto-approve MCP tools, auto-continue long tasks &amp; lock Gemini 4 models.</p>
@@ -885,7 +893,7 @@ def render_small_promo(icon_b64):
 
 
 def render_marquee_promo(icon_b64, hud_light_b64, hud_dark_b64):
-    """1400x560: Clean Marquee Promo Tile featuring real v4.2.0 Light & Dark HUDs."""
+    """1400x560: Clean Marquee Promo Tile featuring real v5.1.2 Light & Dark HUDs."""
     html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -925,7 +933,7 @@ def render_marquee_promo(icon_b64, hud_light_b64, hud_dark_b64):
       <div>
         <div style="font-size:12px;font-weight:700;color:#2563eb;letter-spacing:0.07em;text-transform:uppercase;">Google Gemini Automation</div>
         <div class="meta-row">
-          <span class="tag tag-dark">v4.2.0</span>
+          <span class="tag tag-dark">v5.1.2</span>
           <span class="tag">100% Local · MV3</span>
           <span class="tag">EN · 简体 · 繁體 · 日本語</span>
         </div>
@@ -954,7 +962,7 @@ def main():
     icon_b64 = to_b64(os.path.join(ICONS_DIR, 'icon128.png'))
     tmp_files = []
     try:
-        # Capture fresh real v4.2.0 Popup & HUD screenshots (EN)
+        # Capture fresh real v5.1.2 Popup & HUD screenshots (EN)
         p_light_html = os.path.join(ROOT, '_tmp_store_p_l.html')
         p_dark_html = os.path.join(ROOT, '_tmp_store_p_d.html')
         p_light_png = os.path.join(STORE_DIR, '_raw_store_p_l.png')
@@ -1002,7 +1010,7 @@ def main():
         render_small_promo(icon_b64)
         render_marquee_promo(icon_b64, h_l_b64, h_d_b64)
 
-        print('All v4.2.0 Chrome Web Store screenshots & promo tiles generated successfully!')
+        print('All v5.1.2 Chrome Web Store screenshots & promo tiles generated successfully!')
     finally:
         for p in tmp_files:
             if os.path.exists(p):

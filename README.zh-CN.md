@@ -21,7 +21,7 @@
   </p>
 
   <p>
-    <img alt="Version" src="https://img.shields.io/badge/version-v5.1.1-16a34a?logo=googlechrome&logoColor=white">
+    <img alt="Version" src="https://img.shields.io/badge/version-v5.1.2-16a34a?logo=googlechrome&logoColor=white">
     <img alt="Manifest" src="https://img.shields.io/badge/manifest-v3-00aeec">
     <img alt="License" src="https://img.shields.io/badge/license-MIT-27c499">
   </p>
@@ -50,11 +50,11 @@
 
 👉 **[前往 Chrome Web Store 一键安装](https://chromewebstore.google.com/detail/keneasy-gemini-mcp-auto-h/dbhnboponfjmdpmkdnbbkdnibghhgmga?hl=zh_CN)** — 点一下直接装好并自动接收更新，不用解压也不用开开发者模式。
 
-### 方式二：本地开发者模式手动安装（v5.1.1）
+### 方式二：本地开发者模式手动安装（v5.1.2）
 
 1. **点击直接下载并解压**安装包：
-   - **[下载 v5.1.1 手动安装完整包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.1.1/KenEasy-Gemini-MCP-Auto-Helper-v5.1.1-manual-install.zip)**
-   - [下载纯净扩展包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.1.1/KenEasy-Gemini-MCP-Auto-Helper-v5.1.1-store.zip)
+   - **[下载 v5.1.2 手动安装完整包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.1.2/KenEasy-Gemini-MCP-Auto-Helper-v5.1.2-manual-install.zip)**
+   - [下载纯净扩展包 (.zip)](https://github.com/ngiken/KenEasy-Gemini-MCP-Auto-Helper/releases/download/v5.1.2/KenEasy-Gemini-MCP-Auto-Helper-v5.1.2-store.zip)
 2. 打开浏览器扩展页 **`chrome://extensions/`**（Edge 为 **`edge://extensions/`**），开启右上角 **开发者模式**，点击左上角 **加载已解压的扩展程序**。
 3. 选中解压后包含 `manifest.json` 的文件夹，然后打开或刷新 **Google Gemini** 即可开始使用。
 
@@ -143,11 +143,11 @@ Chrome 会自动冻结切到后台超过 5 分钟的普通网页，导致 Gemini
 
 ---
 
-## v5.1.1 主要更新
+## v5.1.2 主要更新
 
-- **单对话模型显式钉死、彻底防止回弹全局默认**：在单对话中选定的模型与思考等级即使恰好与当前全局默认同名也不再删钉（后续改全局默认绝不劫持本对话）；覆盖上限提升至 250 并保护当前活跃对话不被淘汰；全局关开关裁剪改用精准字段合并写入，杜绝多标签页并发互相冲刷。
-- **多标签页 `/app` 彻底隔离与双通道原生菜单捕获**：`/app` 落地页草稿改为仅本标签页内存隔离，互不污染且支持 `/app -> /app/<id>` 与 `/gem/<gemId> -> /gem/<gemId>/<chatId>` 首条消息自动迁移落盘；新增 `pointerdown + click + keydown` 双通道捕获与 `dialog` 模型菜单支持，彻底避免手选模型漏记后自动弹回全局默认。
-- **「总结换新对话」完整继承原对话设定且不损坏全局默认**：换新对话自动携带原对话的独立模型、思考等级、单对话开关、`handoffMode` 与 `@MCP` 绑定（剔除紧急停止），进入新对话后先对齐模型＋思考等级再发送交接单并绑定到新会话 ID；而手动普通新开的 `/app` 对话依然干净遵循全局默认。全量 **222/222** 项自动化测试通过。
+- **Chrome 应用商店全套审核合规与实机宣传图更新**：补齐 `PRIVACY.md`、`store-submission` 全部 6 项权限审查说明（含默认关闭、仅限 Gemini 标签页的可选 Mode 2 CDP `debugger` 权限说明）与最新本地存储键清单，全面重构 4 语种商店文案并重新渲染 5 张 `1280×800` 实机截图及宣传横幅。
+- **单对话模型显式钉死、多标签页 `/app` 隔离与原生菜单精准捕获**：单对话选定的模型与思考等级即使与全局默认同名也不再删钉（250 条上限＋当前活跃对话防淘汰），`/app` 草稿严格本标签页内存隔离并支持 `/app` 与 `/gem` 原子迁移，新增 `pointerdown + click + keydown` 与 `dialog` 原生菜单捕获。
+- **`4 Helium` 等实时模型自动探测 +「总结换新对话」完整设置继承**：打开原生模型菜单或一键「探测」即可干净同步页面真实模型（严防图标乱码与 MCP 污染）；换新对话自动继承原对话的模型、思考等级、开关与 `@MCP` 绑定并先对齐再发送，普通新开 `/app` 对话依然干净遵循全局默认。全量 **222/222** 项自动化测试通过。
 
 完整历史版本记录请查看 [CHANGELOG.md](CHANGELOG.md)。
 

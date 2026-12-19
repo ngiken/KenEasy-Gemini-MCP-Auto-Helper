@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "KenEasy Gemini MCP Auto Helper",
-  "version": "5.1.1",
-  "description": "Google Gemini MCP 自动化助手 v5.1.1：单对话模型钉死防回弹、换新对话继承原设置、4 Helium与实时模型探测及双后台防冻结。",
+  "version": "5.1.2",
+  "description": "Google Gemini MCP 自动化助手 v5.1.2：单对话模型钉死防回弹、换新对话继承原设置、4 Helium与实时模型探测及双后台防冻结。",
   "permissions": [
     "storage",
     "tabs",

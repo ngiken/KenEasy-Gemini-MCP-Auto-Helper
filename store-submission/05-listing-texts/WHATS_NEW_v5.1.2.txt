@@ -1,0 +1,5 @@
+KenEasy Gemini MCP Auto Helper v5.1.2 — What's New
+
+• Complete Chrome Web Store Compliance & Permission Transparency: Updated PRIVACY.md, store-submission reviewer justifications, and submission guide to fully document all 6 Manifest V3 permissions (including opt-in Mode 2 CDP `debugger` strictly scoped to active Gemini tabs) and local-only storage keys (`gmah_discovered_models_v1`, `gmah_pending_handoff_v1`, `gmah_chat_overrides_v1`).
+• Refreshed Store Screenshots & 4-Locale Listings: Regenerated all 5 1280×800 Chrome Web Store screenshots and both promotional tiles (440×280 & 1400×560) directly from the latest v5.1.2 minimalist HUD, 4-tab Popup, and live Gemini 4 (`4 Helium`+) model discovery UI, and cleaned up all 4 locale listings (EN / 简体中文 / 繁體中文 / 日本語).
+• Verified All-in-One Release: Builds on v5.1.0 live model auto-discovery (`4 Helium`+) and v5.1.1 explicit per-chat model pinning, tab-local `/app` isolation, and full Summarize & Handoff settings inheritance; 222/222 automated tests passing with rebuilt Store and Manual Install zip packages.

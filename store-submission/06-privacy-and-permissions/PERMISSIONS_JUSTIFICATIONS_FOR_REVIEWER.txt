@@ -1,21 +1,21 @@
 ================================================================================
-Chrome Web Store Reviewer - Permissions Justifications (v4.3.1)
+Chrome Web Store Reviewer - Permissions Justifications (v5.1.2)
 (直接复制每一项后面的英文文本粘贴到 Chrome 开发者后台对应权限说明输入框)
 ================================================================================
 
 1. Single Purpose Description (单一用途说明):
 --------------------------------------------------------------------------------
-Automates MCP (Model Context Protocol) tool permission approvals, continuation confirmation chips, per-conversation controls with isolated emergency stops, background/minimized/sleep continuation, and stall auto-recovery exclusively on the Google Gemini web application.
+Automates MCP (Model Context Protocol) tool permission approvals, continuation confirmation chips, Gemini 4 model & thinking-level locking, per-conversation controls with isolated emergency stops, background/minimized anti-freeze continuation, summarize-and-handoff continuity, and stall auto-recovery exclusively on the Google Gemini web application.
 
 
 2. Host Permissions Justification (主机权限说明 - https://gemini.google.com/*):
 --------------------------------------------------------------------------------
-The extension exclusively interacts with Google Gemini (https://gemini.google.com/*) to detect MCP approval dialogs, click confirmation chips, enforce per-conversation toggles and isolated emergency stops, maintain background/minimized continuation, and render an on-page draggable status HUD. The extension requests no access to any other website or domain.
+The extension exclusively interacts with Google Gemini (https://gemini.google.com/*) to detect MCP approval dialogs, click continuation chips, auto-discover native Gemini models, enforce per-conversation model/toggle locks and isolated emergency stops, maintain background/minimized continuation, assist summarize-and-handoff workflows, and render an on-page draggable status HUD. The extension requests no access to any other website or domain.
 
 
 3. Permission: storage (存储权限):
 --------------------------------------------------------------------------------
-Required to persist global user preferences (cooldown intervals, breaker thresholds, HUD position coordinates, theme/language, and custom keyword lists), daily local click counters, and per-conversation override settings / isolated emergency-stop flags (gmah_chat_overrides_v1) locally on the device via chrome.storage.local.
+Required solely to persist local user preferences (gmah_settings_v1: cooldowns, breaker thresholds, HUD position coordinates, theme/language, custom keywords), daily local click counters (gmah_stats_v1), per-conversation overrides / isolated emergency stops (gmah_chat_overrides_v1), locally discovered Gemini model labels (gmah_discovered_models_v1), and short-lived one-shot handoff state (gmah_pending_handoff_v1) on the user's device via chrome.storage.local.
 
 
 4. Permission: tabs (标签页权限):
@@ -30,7 +30,7 @@ Required to maintain periodic keepalive heartbeats, minimized-window follow-up w
 
 6. Permission: scripting (脚本注入权限):
 --------------------------------------------------------------------------------
-Required to (1) dynamically inject bundled local content scripts (defaults.js, src/*.js, hud.js, content.js) into already-opened https://gemini.google.com/* tabs upon extension install or update without requiring a browser restart, and (2) execute strictly local, self-contained world: "MAIN" helpers (mainWorldClickByToken, mainWorldFillPromptByToken, and mainWorldInstallOrFlushHiddenRafBridge) exclusively on Gemini tabs when background, minimized, or unfocused tab throttling affects isolated-world clicks, prompt submission, or Angular rendering. No remote code is fetched or executed, and no arbitrary page data is extracted.
+Required to (1) dynamically inject bundled local content scripts (defaults.js, src/*.js, hud.js, content.js) into already-opened https://gemini.google.com/* tabs upon extension install or update without requiring a browser restart, and (2) execute strictly local, self-contained world: "MAIN" helpers (mainWorldClickByToken, mainWorldFillPromptByToken, mainWorldInstallOrFlushHiddenRafBridge, and optional Stealth visibility keepalive) exclusively on Gemini tabs when background, minimized, or unfocused tab throttling affects isolated-world clicks, prompt submission, or Angular rendering. No remote code is fetched or executed, and no arbitrary page data is extracted.
 
 
 7. Permission: notifications (桌面通知权限):
@@ -38,6 +38,11 @@ Required to (1) dynamically inject bundled local content scripts (defaults.js, s
 Required solely to display native desktop alert notifications when an MCP tool execution or Gemini text generation hangs/stalls longer than the user-configured timeout threshold (default 5 minutes) or when a safety circuit breaker trips, allowing the user to click the alert and jump straight back to the corresponding Gemini tab.
 
 
-8. Remote Code Execution Declaration (远程代码执行声明):
+8. Permission: debugger (Chrome DevTools Protocol 后台防冻结权限):
 --------------------------------------------------------------------------------
-The extension does NOT use or execute any remote code. All JavaScript files, CSS stylesheets, and HTML documents (including the local MAIN-world click helper function) are fully bundled locally within the extension zip package, in strict compliance with Chrome Web Store Manifest V3 security guidelines.
+Required strictly for the user opt-in "Mode 2: CDP Background Anti-Freeze Engine" (disabled by default until explicitly enabled by the user). Because Chrome rejects "debugger" in optional_permissions, it is declared in manifest permissions while remaining completely dormant unless the user toggles CDP Mode ON. When enabled, it attaches exclusively to active https://gemini.google.com/* tabs to send local lifecycle/focus/input commands (Page.setWebLifecycleState, Emulation.setFocusEmulationEnabled, and Input.dispatchMouseEvent) so minimized or occluded Gemini tabs do not freeze during long MCP tasks and automated clicks remain reliable. It detaches immediately when CDP Mode or Background Mode is disabled, paused, or when a tab navigates away from Gemini. It never inspects network requests, cookies, or credentials, and sends zero data off-device.
+
+
+9. Remote Code Execution Declaration (远程代码执行声明):
+--------------------------------------------------------------------------------
+The extension does NOT use or execute any remote code. All JavaScript files, CSS stylesheets, and HTML documents (including all local MAIN-world helpers) are fully bundled locally within the extension zip package, in strict compliance with Chrome Web Store Manifest V3 security guidelines.

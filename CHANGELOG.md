@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.1.2] - 2026-12-20
+
+### 📦 Chrome Web Store Compliance, Permission Transparency & Refreshed Release Assets (`PRIVACY.md`, `store-submission/*`, `manifest.json`, `defaults.js`, `popup.html`, `README.md`, `README.zh-CN.md`, `tests/test_manifest_and_assets.js`, `tests/test_engine_and_background.js`)
+- **Complete Privacy Policy & Reviewer Permission Justifications (`PRIVACY.md`, `store-submission/06-privacy-and-permissions/*`, `store-submission/00_CHROME_STORE_SUBMISSION_GUIDE.md`)**:
+  - Updated `PRIVACY.md` and `store-submission/06-privacy-and-permissions/PRIVACY_POLICY.md` to `v5.1.2`, documenting all 6 Manifest V3 permissions — including opt-in Mode 2 CDP (`debugger`) strictly scoped to active `https://gemini.google.com/*` tabs — and all local-only `chrome.storage.local` keys (`gmah_settings_v1`, `gmah_stats_v1`, `gmah_chat_overrides_v1`, `gmah_discovered_models_v1`, `gmah_pending_handoff_v1`).
+  - Added dedicated `debugger` permission justification to `PERMISSIONS_JUSTIFICATIONS_FOR_REVIEWER.txt` and refreshed `DATA_DISCLOSURE_DECLARATION.txt` and `00_CHROME_STORE_SUBMISSION_GUIDE.md` to `v5.1.2`.
+- **Cleaned 4-Locale Store Listings & Fresh Real-UI Screenshots (`store-submission/05-listing-texts/*`, `store-submission/generate_store_assets.py`, `store-submission/03-screenshots/*`, `store-submission/04-promotional-tiles/*`)**:
+  - Rewrote and normalized section numbering across all 4 Chrome Web Store listing files (`en`, `zh-CN`, `zh-TW`, `ja`), verified strict title (≤45) & summary (≤132) limits, and added `WHATS_NEW_v5.1.2.txt`.
+  - Upgraded `store-submission/generate_store_assets.py` to `v5.1.2` (`settingsVersion: 15`, `4 Helium` live model catalog, `222/222` test badge) and re-rendered all 5 `1280×800` store screenshots and both promotional tiles (`440×280` & `1400×560`) in headless Chrome.
+- **Verification & Release Packaging**: Verified **222/222** passing automated tests and rebuilt `v5.1.2` Chrome Web Store and Manual Install zip packages.
+
+---
+
 ## [5.1.1] - 2026-12-19
 
 ### 🛡️ Per-Chat Model Pinning (Zero Global Drift), Multi-Tab `/app` Isolation & Handoff Settings Inheritance (`defaults.js`, `content.js`, `src/model-guard.js`, `src/handoff-flow.js`, `tests/test_model_lock.js`, `tests/test_v43_continue_lock_and_handoff.js`)

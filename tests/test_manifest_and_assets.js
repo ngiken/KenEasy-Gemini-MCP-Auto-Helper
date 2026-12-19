@@ -21,7 +21,7 @@ function runTests(test) {
     const manifestPath = path.join(ROOT, 'manifest.json');
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
     assert.strictEqual(manifest.manifest_version, 3);
-    assert.strictEqual(manifest.version, '5.1.1', "manifest.json version must be '5.1.1'");
+    assert.strictEqual(manifest.version, '5.1.2', "manifest.json version must be '5.1.2'");
     assert.ok(manifest.name.length <= 45, `manifest.name exceeds CWS 45-char limit (${manifest.name.length})`);
     assert.ok(manifest.description.length <= 132, `manifest.description exceeds CWS 132-char limit (${manifest.description.length})`);
     assert.ok(manifest.permissions.includes('storage'));
@@ -196,18 +196,18 @@ function runTests(test) {
     }
   });
 
-  test('version is 5.1.1 official release in manifest, popup, and HUD', () => {
+  test('version is 5.1.2 official release in manifest, popup, and HUD', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
-    assert.strictEqual(manifest.version, '5.1.1', "manifest.json must have version '5.1.1'");
+    assert.strictEqual(manifest.version, '5.1.2', "manifest.json must have version '5.1.2'");
 
     const popupHtml = fs.readFileSync(path.join(ROOT, 'popup.html'), 'utf8');
-    assert.ok(popupHtml.includes('v5.1.1'), 'popup.html must clearly display v5.1.1 badge');
-    assert.ok(/Stable Release|正式发布版|正式發布版|正式リリース版/i.test(popupHtml), 'popup.html must indicate v5.1.1 official release');
+    assert.ok(popupHtml.includes('v5.1.2'), 'popup.html must clearly display v5.1.2 badge');
+    assert.ok(/Stable Release|正式发布版|正式發布版|正式リリース版/i.test(popupHtml), 'popup.html must indicate v5.1.2 official release');
 
     const defaultsJs = fs.readFileSync(path.join(ROOT, 'defaults.js'), 'utf8');
     const hudJs = fs.readFileSync(path.join(ROOT, 'hud.js'), 'utf8');
-    assert.ok(defaultsJs.includes("betaBadge: '5.1.1'") && hudJs.includes("tr('betaBadge')"), 'HUD must display 5.1.1 badge from defaults');
-    assert.ok(/Stable Release \(5\.1\.1\)|正式发布版 \(5\.1\.1\)/i.test(defaultsJs), 'defaults.js must indicate 5.1.1 official release');
+    assert.ok(defaultsJs.includes("betaBadge: '5.1.2'") && hudJs.includes("tr('betaBadge')"), 'HUD must display 5.1.2 badge from defaults');
+    assert.ok(/Stable Release \(5\.1\.2\)|正式发布版 \(5\.1\.2\)/i.test(defaultsJs), 'defaults.js must indicate 5.1.2 official release');
   });
 
   test('all asset images referenced in README.md and README.zh-CN.md exist in assets/ and have valid non-empty sizes', () => {
